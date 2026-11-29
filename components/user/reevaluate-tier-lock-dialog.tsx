@@ -10,6 +10,7 @@ import { formatDateTime } from "@/lib/utils";
 import {
   TierLockReevaluationPreview,
   TierLockReevaluationResult,
+  TierLockRepricing,
   TierLockThresholds,
   TierLockThresholdsSource,
   TierLockTrancheValueSource,
@@ -46,7 +47,37 @@ const PRICES_SOURCE_LABEL: Record<TierLockThresholdsSource, string> = {
   "lock-time": "the price on the day it was locked",
   admin: "entered here",
   live: "today's price — the price when it was locked was not on record",
+  "top-up":
+    "lowered just now for a top-up that was locked while the lock cost less",
 };
+
+/**
+ * Every time a top-up lowered the lock's prices, oldest first.
+ *
+ * Shown so support can answer "why am I Ultra for 420,000 when I locked at
+ * 600,000?" — and the opposite question — without reading the database.
+ */
+function RepricingHistory({
+  repricings,
+}: {
+  repricings: TierLockRepricing[] | undefined;
+}) {
+  if (!repricings?.length) return null;
+
+  return (
+    <div className="space-y-1.5 rounded-md border border-gray-100 bg-gray-50 p-3 text-xs text-gray-600">
+      <p className="font-medium text-gray-900">Lowered by a top-up</p>
+      <ul className="space-y-1">
+        {repricings.map((repricing) => (
+          <li key={`${repricing.at}-${repricing.trancheLockedAt}`}>
+            {formatPrices(repricing.from)} → {formatPrices(repricing.to)}, for
+            the top-up locked {formatDateTime(repricing.trancheLockedAt)}.
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 /**
  * The two prices support typed, or why they cannot be pinned.
@@ -95,7 +126,9 @@ function parsePrices(
  * It also writes the lock's record when it has none — the app never confirmed
  * the lock — and that record pins the lock's prices for the rest of its term.
  * They are the prices on the day it was locked, never today's; when that day's
- * price is not on record, this dialog asks for it rather than guess.
+ * price is not on record, this dialog asks for it rather than guess. They are
+ * never raised afterwards, and a top-up locked while the lock cost less lowers
+ * them to that day's price; the dialog shows each time one did.
  */
 export default function ReevaluateTierLockDialog({
   userId,
@@ -317,11 +350,14 @@ function PricesSection({
 
   if (preview.recorded) {
     return (
-      <p className="rounded-md border border-gray-100 bg-gray-50 p-3 text-xs text-gray-600">
-        {preview.pinnedThresholds
-          ? `Prices pinned on the lock's record: ${formatPrices(preview.pinnedThresholds)}. They stay as they are.`
-          : "The lock's record has no pinned prices, so it is graded at today's price."}
-      </p>
+      <>
+        <p className="rounded-md border border-gray-100 bg-gray-50 p-3 text-xs text-gray-600">
+          {preview.pinnedThresholds
+            ? `Prices pinned on the lock's record: ${formatPrices(preview.pinnedThresholds)}. They are never raised. A top-up locked while the lock costs less lowers them to that day's price — including one this re-evaluation finds unrecorded.`
+            : "The lock's record has no pinned prices, so it is graded at today's price."}
+        </p>
+        <RepricingHistory repricings={preview.repricings} />
+      </>
     );
   }
 
@@ -418,6 +454,8 @@ function ReevaluationOutcome({
           .
         </p>
       )}
+
+      <RepricingHistory repricings={result.repricings} />
 
       {result.tranches.length > 0 ? (
         <ul className="space-y-2">
