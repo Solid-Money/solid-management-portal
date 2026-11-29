@@ -32,6 +32,7 @@ export interface TransferContext {
 interface TransferActivity {
   type: string;
   title?: string;
+  symbol?: string;
   status: string;
   fromAddress?: string;
   toAddress?: string;
@@ -94,6 +95,17 @@ const isTransfer = (type: string) =>
 /** "Send USDC.e", "Receive EURC", "Send 10 USDC" — a title nobody chose. */
 const BARE_TRANSFER_TITLE = /^(send|receive)(\s+[\d.,]+)?\s+\S+$/i;
 
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
+/** As the app shows a token in a title: USDC.e, soUSD, otherwise as stored. */
+const displayMintSymbol = (symbol?: string) => {
+  const trimmed = symbol?.trim();
+  if (!trimmed) return "";
+  if (trimmed.toLowerCase() === "usdc.e") return "USDC.e";
+  if (trimmed.toLowerCase() === "sousd") return "soUSD";
+  return trimmed;
+};
+
 const shortAddress = (address: string) =>
   `${address.slice(0, 6)}...${address.slice(-4)}`;
 
@@ -142,6 +154,15 @@ export function getTransferTitle(
       : activity.fromAddress
   )?.trim();
   if (!counterparty) return title;
+  // Minted rather than sent (a bridge's or cross-chain swap's output): an
+  // address of zeroes names nobody. Mirrors the app.
+  if (
+    activity.type === TransactionType.RECEIVE &&
+    counterparty.toLowerCase() === ZERO_ADDRESS
+  ) {
+    const symbol = displayMintSymbol(activity.symbol);
+    return symbol ? `Received ${symbol}` : "Received";
+  }
 
   const who = names?.get(counterparty.toLowerCase()) || shortAddress(counterparty);
   if (activity.type === TransactionType.RECEIVE) return `Received from ${who}`;

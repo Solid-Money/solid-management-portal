@@ -57,6 +57,21 @@ describe("getTransferTitle with the user's counterparty names", () => {
   });
 });
 
+describe("getTransferTitle for a mint", () => {
+  it('says what arrived rather than "Received from 0x0000...0000"', () => {
+    expect(
+      getTransferTitle({
+        type: TransactionType.RECEIVE,
+        title: "Receive USDC.E",
+        symbol: "USDC.E",
+        status: TransactionStatus.SUCCESS,
+        fromAddress: "0x0000000000000000000000000000000000000000",
+        toAddress: SAFE,
+      }),
+    ).toBe("Received USDC.e");
+  });
+});
+
 describe("buildCounterpartyNames", () => {
   it("skips anything malformed rather than rendering it", () => {
     const names = buildCounterpartyNames([

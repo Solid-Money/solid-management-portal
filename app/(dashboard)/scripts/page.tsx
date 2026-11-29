@@ -6,6 +6,7 @@ import { Play, Calendar, AlertCircle, CheckCircle } from "lucide-react";
 import { toast } from "sonner";
 import { AtoActivityCleanup } from "@/components/scripts/ato-activity-cleanup";
 import { HiddenActivityRestore } from "@/components/scripts/hidden-activity-restore";
+import { DepositActivityRepair } from "@/components/scripts/deposit-activity-repair";
 
 export default function ScriptsPage() {
   const [loading, setLoading] = useState(false);
@@ -63,6 +64,31 @@ export default function ScriptsPage() {
           </p>
         </div>
         <HiddenActivityRestore />
+      </section>
+
+      <section
+        id="deposit-activity-repair"
+        aria-labelledby="deposit-activity-repair-heading"
+        className="rounded-lg bg-white p-6 shadow space-y-5"
+      >
+        <div>
+          <h2
+            id="deposit-activity-repair-heading"
+            className="text-lg font-medium text-gray-900"
+          >
+            Repair deposit activity
+          </h2>
+          <p className="mt-2 max-w-3xl text-sm text-gray-600">
+            Fixes deposit rows written before the app showed each deposit once:
+            savings deposits stuck on “Confirming amount…” get their savings
+            transaction and the soUSD (or other share) actually received; swap
+            outputs on Fuse titled “Deposit soUSD to Savings” become plain
+            receives; and share mints shown as a second deposit beside a direct
+            deposit are folded into it. Preview, review, then repair. Safe to run
+            again: rows already repaired are left alone.
+          </p>
+        </div>
+        <DepositActivityRepair />
       </section>
 
       <AtoActivityCleanup />

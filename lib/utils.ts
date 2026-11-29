@@ -1,6 +1,7 @@
 import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { Activity, TransactionStatus } from "@/types";
+import { foldDepositSiblings } from "@/lib/deposit-siblings";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -235,9 +236,10 @@ export const groupTransactionsByTime = (
   transactions: Activity[],
   showStuck: boolean = false
 ): TimeGroup[] => {
+  // The user view shows each deposit once, as the customer's app does.
   const filteredTransactions = showStuck
     ? transactions
-    : transactions.filter((tx) => {
+    : foldDepositSiblings(transactions).filter((tx) => {
         const isPending = tx.status === TransactionStatus.PENDING;
         const isCancelled = tx.status === TransactionStatus.CANCELLED;
         const isFailed = tx.status === TransactionStatus.FAILED;
