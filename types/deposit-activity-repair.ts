@@ -34,6 +34,10 @@ export interface DepositActivityRepairPreview {
    * judged yet. Absent from servers older than the field: read as false.
    */
   scanTruncated?: boolean;
+  /** The cursor this preview was read from (null: from the oldest rows). Sent back on apply. */
+  after?: string | null;
+  /** When the scan stopped early: the cursor to preview the rows past those read. */
+  nextCursor?: string | null;
   canApply: boolean;
   previewToken: string;
   entries: DepositActivityRepairEntry[];

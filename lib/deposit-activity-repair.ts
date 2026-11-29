@@ -63,6 +63,17 @@ function isRepairFailure(
   return isString(failure.clientTxId) && isString(failure.userId);
 }
 
+/** A continuation cursor as the server writes it (base64url), or none. */
+const CURSOR = /^[A-Za-z0-9_-]{1,512}$/;
+
+function isOptionalCursor(value: unknown): boolean {
+  return (
+    value === undefined ||
+    value === null ||
+    (isString(value) && CURSOR.test(value))
+  );
+}
+
 /** A preview the page can render, checked field by field rather than trusted. */
 export function isDepositActivityRepairPreview(
   value: unknown,
@@ -82,6 +93,8 @@ export function isDepositActivityRepairPreview(
     typeof preview.hasMore === "boolean" &&
     (preview.scanTruncated === undefined ||
       typeof preview.scanTruncated === "boolean") &&
+    isOptionalCursor(preview.after) &&
+    isOptionalCursor(preview.nextCursor) &&
     typeof preview.canApply === "boolean" &&
     isString(preview.previewToken) &&
     Array.isArray(preview.entries) &&

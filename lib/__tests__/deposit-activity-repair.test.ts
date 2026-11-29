@@ -32,6 +32,18 @@ describe("isDepositActivityRepairPreview", () => {
     ).toBe(true);
   });
 
+  it("accepts a cursor the server wrote, and refuses anything else", () => {
+    expect(
+      isDepositActivityRepairPreview(
+        preview({ after: null, nextCursor: "eyJzIjpudWxsfQ" }),
+      ),
+    ).toBe(true);
+    expect(
+      isDepositActivityRepairPreview(preview({ nextCursor: "not a cursor" })),
+    ).toBe(false);
+    expect(isDepositActivityRepairPreview(preview({ after: 42 }))).toBe(false);
+  });
+
   it("refuses a skipped entry it could not render", () => {
     expect(isDepositActivityRepairPreview(preview({ skipped: [null] }))).toBe(
       false,

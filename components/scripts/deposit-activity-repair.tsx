@@ -62,7 +62,8 @@ export function DepositActivityRepair() {
   const scope = userFilter.trim() || undefined;
   const filterInvalid = !!scope && !USER_ID.test(scope);
 
-  async function loadPreview() {
+  /** `after`: a previous preview's `nextCursor`, to check the rows past those it read. */
+  async function loadPreview(after?: string) {
     if (inFlight.current || filterInvalid) return;
     inFlight.current = true;
     setPending("preview");
@@ -73,7 +74,13 @@ export function DepositActivityRepair() {
     try {
       const response = await api.get<DepositActivityRepairPreview>(
         "/admin/v1/activities/deposit-repair/preview",
-        { params: scope ? { userId: scope } : {}, quietErrors: true },
+        {
+          params: {
+            ...(scope ? { userId: scope } : {}),
+            ...(after ? { after } : {}),
+          },
+          quietErrors: true,
+        },
       );
       if (!isDepositActivityRepairPreview(response.data)) {
         throw new Error("Invalid preview response");
@@ -98,9 +105,10 @@ export function DepositActivityRepair() {
       const response = await api.post<unknown>(
         "/admin/v1/activities/deposit-repair/apply",
         {
-          // The scope the preview was read with: the server refuses a token
-          // previewed for another one.
+          // The scope and window the preview was read with: the server
+          // refuses a token previewed for another one.
           ...(preview.userId ? { userId: preview.userId } : {}),
+          ...(preview.after ? { after: preview.after } : {}),
           previewToken: preview.previewToken,
           confirm: true,
         },
@@ -161,7 +169,7 @@ export function DepositActivityRepair() {
 
       <button
         type="button"
-        onClick={loadPreview}
+        onClick={() => loadPreview()}
         disabled={pending !== null || filterInvalid}
         className="inline-flex items-center gap-2 rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-50"
       >
@@ -272,12 +280,26 @@ export function DepositActivityRepair() {
           </dl>
 
           {preview.scanTruncated ? (
-            <p className="rounded-md bg-blue-50 p-4 text-sm text-blue-900">
-              The preview stopped at the most rows it checks at once, so rows
-              after those were not checked. Repairing this batch makes room for
-              more. If this stays with nothing to repair, the rows it keeps
-              reading are ones it cannot repair: ask engineering to look.
-            </p>
+            <div className="space-y-3 rounded-md bg-blue-50 p-4 text-sm text-blue-900">
+              <p>
+                The preview stopped at the most rows it checks at once, so rows
+                after those were not checked yet.
+                {preview.canApply
+                  ? " Repair this batch, or check the rows after these first."
+                  : " None of these can be repaired: check the rows after them."}
+              </p>
+              {preview.nextCursor && (
+                <button
+                  type="button"
+                  onClick={() => loadPreview(preview.nextCursor ?? undefined)}
+                  disabled={pending !== null}
+                  className="inline-flex items-center gap-2 rounded-md border border-blue-300 bg-white px-3 py-1.5 text-sm font-medium text-blue-900 hover:bg-blue-100 disabled:opacity-50"
+                >
+                  <Eye className="h-4 w-4" aria-hidden="true" />
+                  Check the next rows
+                </button>
+              )}
+            </div>
           ) : (
             preview.hasMore && (
               <p className="rounded-md bg-blue-50 p-4 text-sm text-blue-900">
