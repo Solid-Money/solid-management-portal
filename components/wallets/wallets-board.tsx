@@ -673,7 +673,7 @@ function WalletCard({
             <AddressChip address={wallet.address} />
             {rows
               .slice(0, 4)
-              .map(({ chain, reading, verdict, refill, runwayDays }) => (
+              .map(({ chain, reading, verdict, refill, runwayDays, plan }) => (
                 <AssetChip
                   key={`${chain.chainId}:${reading.asset}`}
                   label={reading.label}
@@ -683,6 +683,7 @@ function WalletCard({
                   plan={refill}
                   verdict={verdict}
                   runwayDays={runwayDays}
+                  daysToFloor={plan?.forecast?.daysToFloor}
                 />
               ))}
             {rows.length > 4 && (
@@ -1215,6 +1216,20 @@ function GapsNotice({ plans }: { plans: WalletPlansResponse }) {
   );
 }
 
+/**
+ * Whether an asset reaches its floor within the heads-up window — the test
+ * the backend's `info` urgency applies (`daysToFloor <= headsUpDays`). False
+ * with no measured forecast or no settings yet: neutral, not a guess.
+ */
+function withinHeadsUp(
+  daysToFloor: number | undefined,
+  headsUpDays: number | undefined
+): boolean {
+  return (
+    daysToFloor != null && headsUpDays != null && daysToFloor <= headsUpDays
+  );
+}
+
 function RunwayCell({
   plan,
   flow,
@@ -1261,15 +1276,17 @@ function RunwayCell({
     );
   }
 
-  // Cover inside the heads-up window (a Treasury setting) is worth planning
-  // around whatever the threshold says — a wallet at 3x its floor with two
-  // days left needs money soon. Red is kept for a CRITICAL verdict only: red
-  // runway beside a status that says OK or LOW read as the page contradicting
-  // itself. Neutral until the settings load, rather than a guessed window.
+  // Amber once the asset reaches its floor within the heads-up window (a
+  // Treasury setting) — the same days-to-floor and the same comparison the
+  // backend's heads-up note uses, so the note and the colour cannot disagree.
+  // Red is kept for a CRITICAL verdict only: red runway beside a status that
+  // says OK or LOW read as the page contradicting itself. Neutral with no
+  // measured forecast, and until the settings load, rather than a guess.
+  const daysToFloor = plan?.forecast?.daysToFloor;
   const tone =
     verdict === "CRITICAL"
       ? "font-medium text-red-700"
-      : headsUpDays != null && runwayDays < headsUpDays
+      : withinHeadsUp(daysToFloor, headsUpDays)
       ? "font-medium text-amber-700"
       : "text-gray-700";
   return (
@@ -1304,6 +1321,7 @@ function AssetChip({
   plan,
   verdict,
   runwayDays,
+  daysToFloor,
 }: {
   label: string;
   chainName: string;
@@ -1312,6 +1330,8 @@ function AssetChip({
   plan?: WalletRefillPlan;
   verdict: BalanceStatus;
   runwayDays?: number;
+  /** Days until it reaches its floor, from the backend's forecast. */
+  daysToFloor?: number;
 }) {
   const headsUpDays = useTreasurySettings()?.headsUpDays;
   const tone =
@@ -1336,9 +1356,7 @@ function AssetChip({
     >
       {label} {formatAmount(balance)}
       <span className="opacity-60"> / {formatAmount(floor)}</span>
-      {runwayDays != null &&
-        headsUpDays != null &&
-        runwayDays < headsUpDays && (
+      {runwayDays != null && withinHeadsUp(daysToFloor, headsUpDays) && (
         /* "left", so a duration next to two amounts cannot be read as a third. */
         <span className="ml-1 font-medium">
           · {formatRunway(runwayDays)} left
