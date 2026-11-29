@@ -223,6 +223,17 @@ export default function WalletsBoard({
   );
   const criticalCount = severities.filter((s) => s === 0).length;
   const lowCount = severities.filter((s) => s === 1).length;
+  // A token is coloured from the live status only when it has no plan row:
+  // the plans are still loading or failed, or it is on an inactive wallet
+  // the plans skip. Any token with a plan takes its colour from the plan.
+  const statusColoured = shown.some((wallet) =>
+    wallet.chains.some((chain) =>
+      monitoredAssets(chain).some(
+        (reading) =>
+          !planIndex.has(planKey(wallet.name, chain.chainId, reading.asset))
+      )
+    )
+  );
 
   return (
     // Lands on its own anchors (opening the card, pinging the row), so the
@@ -232,9 +243,10 @@ export default function WalletsBoard({
           the page, and says so. Without this, a 3-day floor an admin just set
           to 5 reads as the edit not having saved. Worded for the response
           that fell back: the plans carry every verdict, floor and refill
-          amount, while the status alone only colours a token with no
-          measured cost (a fixed threshold's critical share). An opened card
-          reads its own detail, and says so inside the card. */}
+          amount, while the status only colours a token that has no plan row
+          (against a fixed threshold's critical share), so its notice shows
+          only when such a token is on screen. An opened card reads its own
+          detail, and says so inside the card. */}
       {plans?.settingsUnavailable ? (
         <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           The Treasury settings could not be read just now, so the colours,
@@ -242,10 +254,10 @@ export default function WalletsBoard({
           than the saved ones. The saved settings apply again on the next
           refresh once they can be read.
         </div>
-      ) : data.settingsUnavailable ? (
+      ) : data.settingsUnavailable && statusColoured ? (
         <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           The Treasury settings could not be read for the live balances just
-          now, so a token with no measured cost yet is coloured against the
+          now, so a token below without a cover plan is coloured against the
           starting critical share of its threshold rather than the saved one.
         </div>
       ) : null}
@@ -736,15 +748,18 @@ function WalletCard({
               hot-asset ordering are missing. Balances below are live.
             </p>
           )}
-          {/* The board's notice covers the plans; this card's floors and
-              refill amounts can come from its own detail read instead. */}
-          {flow?.settingsUnavailable && (
-            <p className="px-4 py-2 text-xs text-amber-700">
-              The Treasury settings could not be read for this wallet just
-              now, so its floors and refill amounts below use their starting
-              values rather than the saved ones.
-            </p>
-          )}
+          {/* The board's notice covers the plans. A row reads this card's
+              own detail only when it has no plan row, so the notice shows
+              only when such a row is in the table. */}
+          {flow?.settingsUnavailable &&
+            rows.some((row) => !row.plan && row.flow) && (
+              <p className="px-4 py-2 text-xs text-amber-700">
+                The Treasury settings could not be read for this wallet just
+                now, so the colours, floors and refill amounts of the tokens
+                below without a cover plan use their starting values rather
+                than the saved ones.
+              </p>
+            )}
           <table className="w-full text-sm">
             <thead className="bg-gray-50 text-left text-xs uppercase text-gray-500">
               <tr>
