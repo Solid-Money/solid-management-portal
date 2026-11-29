@@ -230,15 +230,25 @@ export default function WalletsBoard({
     <div data-anchor-self className="space-y-5">
       {/* The backend falls back to the starting settings rather than failing
           the page, and says so. Without this, a 3-day floor an admin just set
-          to 5 reads as the edit not having saved. */}
-      {(plans?.settingsUnavailable || data.settingsUnavailable) && (
+          to 5 reads as the edit not having saved. Worded for the response
+          that fell back: the plans carry every verdict, floor and refill
+          amount, while the status alone only colours a token with no
+          measured cost (a fixed threshold's critical share). An opened card
+          reads its own detail, and says so inside the card. */}
+      {plans?.settingsUnavailable ? (
         <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           The Treasury settings could not be read just now, so the colours,
           floors and refill amounts below use their starting values rather
           than the saved ones. The saved settings apply again on the next
           refresh once they can be read.
         </div>
-      )}
+      ) : data.settingsUnavailable ? (
+        <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          The Treasury settings could not be read for the live balances just
+          now, so a token with no measured cost yet is coloured against the
+          starting critical share of its threshold rather than the saved one.
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-gray-500">
           Balances as of {new Date(data.lastUpdated).toLocaleString()}
@@ -724,6 +734,15 @@ function WalletCard({
             <p className="px-4 py-2 text-xs text-amber-700">
               Transfer history is unavailable right now, so burn rate and the
               hot-asset ordering are missing. Balances below are live.
+            </p>
+          )}
+          {/* The board's notice covers the plans; this card's floors and
+              refill amounts can come from its own detail read instead. */}
+          {flow?.settingsUnavailable && (
+            <p className="px-4 py-2 text-xs text-amber-700">
+              The Treasury settings could not be read for this wallet just
+              now, so its floors and refill amounts below use their starting
+              values rather than the saved ones.
             </p>
           )}
           <table className="w-full text-sm">
