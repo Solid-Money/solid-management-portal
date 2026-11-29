@@ -276,8 +276,8 @@ export default function WalletsBoard({
           amount, while the status only colours a token that neither a plan
           row nor its card's flow gives a verdict (against a fixed threshold's
           critical share), so its notice shows only when such a token is on
-          screen. An opened card reads its own detail, and says so inside the
-          card. */}
+          screen. A card that has read its own detail says so in its header,
+          opened or not. */}
       {plans?.settingsUnavailable ? (
         <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           The Treasury settings could not be read just now, so the colours,
@@ -734,6 +734,21 @@ function WalletCard({
             </p>
           )}
 
+          {/* The board's notice covers the plans. A row reads this card's
+              own detail only when it has no plan row, so the notice shows
+              only when such a row exists. In the header rather than the
+              opened section: a collapsed card keeps colouring its chips from
+              the detail it read. */}
+          {flow?.settingsUnavailable &&
+            rows.some((row) => !row.plan && row.flow) && (
+              <p className="mt-1 text-xs text-amber-700">
+                The Treasury settings could not be read for this wallet just
+                now, so the colours, floors and refill amounts of its tokens
+                without a cover plan use their starting values rather than the
+                saved ones.
+              </p>
+            )}
+
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <AddressChip address={wallet.address} />
             {rows
@@ -780,18 +795,6 @@ function WalletCard({
               hot-asset ordering are missing. Balances below are live.
             </p>
           )}
-          {/* The board's notice covers the plans. A row reads this card's
-              own detail only when it has no plan row, so the notice shows
-              only when such a row is in the table. */}
-          {flow?.settingsUnavailable &&
-            rows.some((row) => !row.plan && row.flow) && (
-              <p className="px-4 py-2 text-xs text-amber-700">
-                The Treasury settings could not be read for this wallet just
-                now, so the colours, floors and refill amounts of the tokens
-                below without a cover plan use their starting values rather
-                than the saved ones.
-              </p>
-            )}
           <table className="w-full text-sm">
             <thead className="bg-gray-50 text-left text-xs uppercase text-gray-500">
               <tr>
