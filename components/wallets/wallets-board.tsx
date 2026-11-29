@@ -228,6 +228,17 @@ export default function WalletsBoard({
     // Lands on its own anchors (opening the card, pinging the row), so the
     // page-wide section scroller leaves everything in here alone.
     <div data-anchor-self className="space-y-5">
+      {/* The backend falls back to the starting settings rather than failing
+          the page, and says so. Without this, a 3-day floor an admin just set
+          to 5 reads as the edit not having saved. */}
+      {(plans?.settingsUnavailable || data.settingsUnavailable) && (
+        <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          The Treasury settings could not be read just now, so the colours,
+          floors and refill amounts below use their starting values rather
+          than the saved ones. The saved settings apply again on the next
+          refresh once they can be read.
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-gray-500">
           Balances as of {new Date(data.lastUpdated).toLocaleString()}

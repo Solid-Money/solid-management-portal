@@ -1155,6 +1155,11 @@ export interface WalletTreasurySettings {
 }
 
 export interface WalletPlansResponse {
+  /**
+   * Set when the backend could not read the Treasury settings and judged this
+   * against their starting values instead of the saved ones.
+   */
+  settingsUnavailable?: boolean;
   windowDays: number;
   assets: WalletAssetPlan[];
   /**
@@ -1221,6 +1226,11 @@ export interface WalletAssetFlow {
 }
 
 export interface WalletFlowResponse {
+  /**
+   * Set when the backend could not read the Treasury settings and judged this
+   * against their starting values instead of the saved ones.
+   */
+  settingsUnavailable?: boolean;
   walletName: string;
   address: string;
   windowDays: number;
@@ -1304,6 +1314,11 @@ export interface FundingLedgerResponse {
 
 /** A prepaid balance held with a third party, as last recorded by a person. */
 export interface ExternalAccountStatus {
+  /**
+   * Set when the backend could not read the Treasury settings and judged this
+   * against their starting values instead of the saved ones.
+   */
+  settingsUnavailable?: boolean;
   name: string;
   provider: string;
   role: WalletRole | "Unclassified";
@@ -1336,6 +1351,11 @@ export interface ExternalAccountsResponse {
 export interface WalletStatusResponse {
   wallets: WalletInfo[];
   lastUpdated: string;
+  /**
+   * Set when the backend could not read the Treasury settings and judged this
+   * against their starting values instead of the saved ones.
+   */
+  settingsUnavailable?: boolean;
 }
 
 export type WalletFilter = "active" | "inactive" | "all";
