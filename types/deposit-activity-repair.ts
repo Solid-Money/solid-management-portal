@@ -29,13 +29,27 @@ export interface DepositActivityRepairPreview {
   accounts: number;
   batchLimit: number;
   hasMore: boolean;
+  /**
+   * The preview stopped reading candidates before the end, so rows past that point were not
+   * judged yet. Absent from servers older than the field: read as false.
+   */
+  scanTruncated?: boolean;
   canApply: boolean;
   previewToken: string;
   entries: DepositActivityRepairEntry[];
 }
 
+export interface DepositActivityRepairFailure {
+  clientTxId: string;
+  userId: string;
+}
+
 export interface DepositActivityRepairResult {
   repaired: number;
   accounts: number;
+  /** Rows the database did not take the write for; preview again to retry them. */
+  failed: DepositActivityRepairFailure[];
+  /** Accounts repaired without their audit entry (the record of the rows before). */
+  auditFailedUserIds: string[];
   preview: DepositActivityRepairPreview | null;
 }

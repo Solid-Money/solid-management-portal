@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { foldDepositSiblings } from "@/lib/deposit-siblings";
-import { groupTransactionsByTime } from "@/lib/utils";
+import { ActivityGroup, groupTransactionsByTime } from "@/lib/utils";
 import { Activity, TransactionStatus, TransactionType } from "@/types";
 
 const row = (overrides: Partial<Activity>): Activity => ({
@@ -16,7 +16,10 @@ const row = (overrides: Partial<Activity>): Activity => ({
 });
 
 describe("foldDepositSiblings", () => {
-  const deposit = row({ clientTxId: "mwzdyj3l-z3y6upcl", title: "Deposit USDC" });
+  const deposit = row({
+    clientTxId: "mwzdyj3l-z3y6upcl",
+    title: "Deposit USDC",
+  });
 
   it("shows a savings deposit once, as its deposit row", () => {
     const ids = foldDepositSiblings([
@@ -82,9 +85,10 @@ describe("foldDepositSiblings", () => {
     const savings = row({ clientTxId: "mwzdyj3l-z3y6upcl_savings" });
     const count = (showStuck: boolean) =>
       groupTransactionsByTime([deposit, savings], showStuck).filter(
-        (item) => !("title" in item && item.type === "header"),
+        (item) => item.type !== ActivityGroup.HEADER,
       ).length;
 
-    expect(count(true)).toBeGreaterThan(count(false));
+    expect(count(true)).toBe(2);
+    expect(count(false)).toBe(1);
   });
 });

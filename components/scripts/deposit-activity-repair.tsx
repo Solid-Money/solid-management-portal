@@ -9,6 +9,7 @@ import { formatDateTime } from "@/lib/utils";
 import {
   DEPOSIT_REPAIR_KIND_LABELS,
   isDepositActivityRepairPreview,
+  parseDepositActivityRepairResult,
   repairTotal,
 } from "@/lib/deposit-activity-repair";
 import type {
@@ -94,7 +95,7 @@ export function DepositActivityRepair() {
     setResult(null);
     setError(null);
     try {
-      const response = await api.post<DepositActivityRepairResult>(
+      const response = await api.post<unknown>(
         "/admin/v1/activities/deposit-repair/apply",
         {
           // The scope the preview was read with: the server refuses a token
@@ -105,19 +106,17 @@ export function DepositActivityRepair() {
         },
         { quietErrors: true },
       );
-      const data = response.data;
-      if (typeof data?.repaired !== "number") {
+      const data = parseDepositActivityRepairResult(response.data);
+      if (!data) {
+        // The repair may have been written: only a new preview tells.
         setPreview(null);
         setError(
           "The server did not return the repair state. Preview again to check whether the rows were repaired.",
         );
         return;
       }
-      const after = isDepositActivityRepairPreview(data.preview)
-        ? data.preview
-        : null;
-      setResult({ ...data, preview: after });
-      setPreview(after);
+      setResult(data);
+      setPreview(data.preview);
     } catch (error: unknown) {
       // An interrupted response can follow a repair that was written. Force a
       // new read so the operator sees the actual state before any retry.
@@ -198,15 +197,68 @@ export function DepositActivityRepair() {
         </p>
       )}
 
+      {result && result.failed.length > 0 && (
+        <div
+          role="alert"
+          className="space-y-2 rounded-md bg-red-50 p-4 text-sm text-red-800"
+        >
+          <p className="flex items-start gap-2">
+            <AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
+            {result.failed.length} row{result.failed.length === 1 ? "" : "s"}{" "}
+            could not be written (the database did not take the change). They
+            are as they were; preview again to retry them.
+          </p>
+          <ul className="max-h-40 overflow-auto pl-7 text-xs">
+            {result.failed.map((failure) => (
+              <li key={failure.clientTxId}>
+                <span className="font-mono">{failure.clientTxId}</span> ·{" "}
+                <Link href={`/users/${failure.userId}`} className="underline">
+                  {failure.userId}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {result && result.auditFailedUserIds.length > 0 && (
+        <div
+          role="alert"
+          className="space-y-2 rounded-md bg-amber-50 p-4 text-sm text-amber-900"
+        >
+          <p className="flex items-start gap-2">
+            <AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
+            Repaired, but the audit entry was not saved for{" "}
+            {result.auditFailedUserIds.length} account
+            {result.auditFailedUserIds.length === 1 ? "" : "s"}. What those rows
+            were before is in the accounts service log.
+          </p>
+          <ul className="max-h-40 overflow-auto pl-7 text-xs">
+            {result.auditFailedUserIds.map((userId) => (
+              <li key={userId}>
+                <Link href={`/users/${userId}`} className="underline">
+                  {userId}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {preview && (
         <div className="space-y-4" aria-live="polite">
           <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             {[
               ...(
-                Object.keys(DEPOSIT_REPAIR_KIND_LABELS) as DepositActivityRepairKind[]
+                Object.keys(
+                  DEPOSIT_REPAIR_KIND_LABELS,
+                ) as DepositActivityRepairKind[]
               ).map(
                 (kind) =>
-                  [DEPOSIT_REPAIR_KIND_LABELS[kind], preview.counts[kind]] as const,
+                  [
+                    DEPOSIT_REPAIR_KIND_LABELS[kind],
+                    preview.counts[kind],
+                  ] as const,
               ),
               ["Accounts", preview.accounts] as const,
             ].map(([label, count]) => (
@@ -219,11 +271,20 @@ export function DepositActivityRepair() {
             ))}
           </dl>
 
-          {preview.hasMore && (
+          {preview.scanTruncated ? (
             <p className="rounded-md bg-blue-50 p-4 text-sm text-blue-900">
-              More rows qualify than one batch repairs ({preview.batchLimit}).
-              Repair this batch, then the next one is previewed for you.
+              The preview stopped at the most rows it checks at once, so rows
+              after those were not checked. Repairing this batch makes room for
+              more. If this stays with nothing to repair, the rows it keeps
+              reading are ones it cannot repair: ask engineering to look.
             </p>
+          ) : (
+            preview.hasMore && (
+              <p className="rounded-md bg-blue-50 p-4 text-sm text-blue-900">
+                More rows qualify than one batch repairs ({preview.batchLimit}).
+                Repair this batch, then the next one is previewed for you.
+              </p>
+            )
           )}
 
           {!preview.canApply ? (
@@ -280,17 +341,22 @@ export function DepositActivityRepair() {
                 <table className="w-full text-left text-xs">
                   <thead className="sticky top-0 bg-gray-50 text-gray-700">
                     <tr>
-                      {["Activity", "Account", "Created", "Repair", "Now", "After"].map(
-                        (label) => (
-                          <th
-                            key={label}
-                            scope="col"
-                            className="px-4 py-3 font-medium"
-                          >
-                            {label}
-                          </th>
-                        ),
-                      )}
+                      {[
+                        "Activity",
+                        "Account",
+                        "Created",
+                        "Repair",
+                        "Now",
+                        "After",
+                      ].map((label) => (
+                        <th
+                          key={label}
+                          scope="col"
+                          className="px-4 py-3 font-medium"
+                        >
+                          {label}
+                        </th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
