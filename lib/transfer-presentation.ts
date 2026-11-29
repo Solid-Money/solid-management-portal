@@ -98,12 +98,37 @@ const shortAddress = (address: string) =>
   `${address.slice(0, 6)}...${address.slice(-4)}`;
 
 /**
+ * The names the user's app gives counterparties, by lowercased address: their
+ * contacts over their own wallets ("your wallet") and Solid's ("Solid
+ * Cashback"). Mirrors the app's `ContactNames`.
+ */
+export type CounterpartyNames = ReadonlyMap<string, string>;
+
+/** Builds `CounterpartyNames` from `GET /admin/v1/users/:id/counterparty-names`, skipping anything malformed. */
+export function buildCounterpartyNames(
+  entries: unknown,
+): CounterpartyNames {
+  const names = new Map<string, string>();
+  if (!Array.isArray(entries)) return names;
+  for (const entry of entries) {
+    if (!entry || typeof entry !== "object") continue;
+    const { address, name } = entry as { address?: unknown; name?: unknown };
+    if (typeof address !== "string" || !address) continue;
+    if (typeof name !== "string" || !name.trim()) continue;
+    names.set(address.toLowerCase(), name.trim());
+  }
+  return names;
+}
+
+/**
  * The title a send or receive shows: the backend's own name for one it
- * recognised ("Refund from UBER"), "Sent to 0x…" / "Received from 0x…" for a
- * plain transfer, and the stored title for anything else.
+ * recognised ("Refund from UBER"), "Sent to Alice" / "Received from 0x…" for a
+ * plain transfer — named as the user's app names it when `names` is given —
+ * and the stored title for anything else.
  */
 export function getTransferTitle(
   activity: TransferActivity,
+  names?: CounterpartyNames,
 ): string | undefined {
   const title = activity.title;
   if (!isTransfer(activity.type)) return title;
@@ -118,7 +143,7 @@ export function getTransferTitle(
   )?.trim();
   if (!counterparty) return title;
 
-  const who = shortAddress(counterparty);
+  const who = names?.get(counterparty.toLowerCase()) || shortAddress(counterparty);
   if (activity.type === TransactionType.RECEIVE) return `Received from ${who}`;
   if (
     activity.status === TransactionStatus.PENDING ||

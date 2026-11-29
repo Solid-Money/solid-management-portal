@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect } from "react";
+import { use, useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import {
@@ -13,7 +13,8 @@ import {
   Snowflake,
 } from "lucide-react";
 
-import api, { getUserCard } from "@/lib/api";
+import api, { getUserCard, getUserCounterpartyNames } from "@/lib/api";
+import { buildCounterpartyNames } from "@/lib/transfer-presentation";
 import { Activity, Balance, User, UserCardOverview } from "@/types";
 import ActivityList from "@/components/activity-list";
 import ResyncActivityDialog from "@/components/user/resync-activity-dialog";
@@ -115,6 +116,20 @@ export default function UserDetailPage({
         })
       ).data,
   });
+
+  // How the user's app names transfer counterparties (contacts, their own
+  // wallets, Solid's), so the activity tab reads "Sent to Alice" where they do.
+  // Best-effort: without it the titles fall back to short addresses.
+  const { data: counterpartyNameList } = useQuery({
+    queryKey: ["user-counterparty-names", id],
+    queryFn: async () => (await getUserCounterpartyNames(id)).data.data,
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  });
+  const counterpartyNames = useMemo(
+    () => buildCounterpartyNames(counterpartyNameList),
+    [counterpartyNameList],
+  );
 
   // Every profile opened goes on the admin's recent list, however it was
   // reached — search, a referral link, the activity feed, a pasted URL.
@@ -295,7 +310,10 @@ export default function UserDetailPage({
             </div>
           ) : (
             <div id="user-activity" className="h-[calc(100vh-25rem)] min-h-96">
-              <ActivityList activities={activity?.docs ?? []} />
+              <ActivityList
+                activities={activity?.docs ?? []}
+                counterpartyNames={counterpartyNames}
+              />
             </div>
           )}
         </TabsContent>

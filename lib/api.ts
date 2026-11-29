@@ -214,6 +214,13 @@ api.interceptors.response.use(
 export const getUserCard = (userId: string) =>
   api.get(`/admin/v1/users/${userId}/card`);
 
+/**
+ * The names the user's app gives transfer counterparties (their contacts, their
+ * own wallets, Solid's), so the activity tab reads like the user's feed.
+ */
+export const getUserCounterpartyNames = (userId: string) =>
+  api.get<{ data: unknown }>(`/admin/v1/users/${userId}/counterparty-names`);
+
 export const getUserSavings = (userId: string) =>
   api.get(`/admin/v1/users/${userId}/savings`);
 
