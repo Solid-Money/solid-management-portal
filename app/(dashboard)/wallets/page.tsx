@@ -60,10 +60,22 @@ function describeSettingChange(
       : "Urgent balance alerts will not mention anyone";
   }
   if (sent.criticalDays !== undefined) {
-    return `Tokens are urgent at ${next.criticalDays} days of cover or less`;
+    return `Tokens are red and critical at ${next.criticalDays} days of cover or less`;
   }
   if (sent.lowDays !== undefined) {
-    return `Tokens are low at ${next.lowDays} days of cover or less`;
+    return `Tokens are yellow and low at ${next.lowDays} days of cover or less`;
+  }
+  if (sent.configuredCriticalPercent !== undefined) {
+    return `With no cost measured yet, tokens are red under ${next.configuredCriticalPercent}% of their threshold`;
+  }
+  if (sent.floorDays !== undefined) {
+    return `Every wallet's floor is now ${next.floorDays} days of cover`;
+  }
+  if (sent.targetDays !== undefined) {
+    return `Refills now bring a wallet to ${next.targetDays} days of cover`;
+  }
+  if (sent.headsUpDays !== undefined) {
+    return `Heads-up for tokens reaching their floor within ${next.headsUpDays} days`;
   }
   if (sent.alertIntervalMinutes !== undefined) {
     return `Slack will hear at most every ${next.alertIntervalMinutes} minutes`;

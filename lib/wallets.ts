@@ -118,7 +118,14 @@ export const updateTreasurySettings = (
   body: Partial<
     Pick<
       WalletTreasurySettings,
-      "pingOnUrgent" | "criticalDays" | "lowDays" | "alertIntervalMinutes"
+      | "pingOnUrgent"
+      | "criticalDays"
+      | "lowDays"
+      | "floorDays"
+      | "targetDays"
+      | "configuredCriticalPercent"
+      | "headsUpDays"
+      | "alertIntervalMinutes"
     >
   >
 ) =>

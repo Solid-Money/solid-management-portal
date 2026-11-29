@@ -57,6 +57,7 @@ import {
 import WalletAssetModal from "@/components/wallets/wallet-asset-modal";
 import ThresholdEditor from "@/components/wallets/threshold-editor";
 import { useAnchorPing } from "@/components/wallets/use-anchor-ping";
+import { useTreasurySettings } from "@/components/wallets/use-treasury-settings";
 import {
   anchorNamesWallet,
   assetAnchorId,
@@ -86,6 +87,7 @@ export default function WalletsBoard({
 }) {
   const [target, setTarget] = useState<AssetTarget | null>(null);
   const { anchor, pinging } = useAnchorPing();
+  const settings = useTreasurySettings();
 
   /**
    * The open popup's flow, read live rather than captured at click time.
@@ -243,17 +245,25 @@ export default function WalletsBoard({
         {plansReady && criticalCount > 0 && (
           <span
             className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white"
-            title="Inside a day of running out, or holding funds that should have moved on."
+            title={
+              settings
+                ? `At or under ${settings.criticalDays} days of cover (Critical at), or holding funds that should have moved on. The only level that reaches Slack.`
+                : "At or under the critical days of cover set on this page, or holding funds that should have moved on. The only level that reaches Slack."
+            }
           >
-            {criticalCount} need funding today
+            {criticalCount} critical
           </span>
         )}
         {plansReady && lowCount > 0 && (
           <span
             className="rounded-full bg-yellow-100 px-2 py-0.5 text-xs font-medium text-yellow-800"
-            title="Inside its floor — worth funding this week."
+            title={
+              settings
+                ? `At or under ${settings.lowDays} days of cover (Low at). Worth funding soon; never sent to Slack.`
+                : "At or under the low days of cover set on this page. Worth funding soon; never sent to Slack."
+            }
           >
-            {lowCount} need funding this week
+            {lowCount} low
           </span>
         )}
         <span className="ml-auto text-xs text-gray-500">
@@ -520,7 +530,8 @@ function WalletCard({
   const worstCause = rows.find((row) => row.plan?.cause)?.plan?.cause;
 
   /**
-   * A healthy asset heading for its floor inside the week.
+   * A healthy asset heading for its floor inside the heads-up window, which
+   * the backend applies when it marks the row's urgency `info`.
    *
    * Only shown when nothing is already wrong: on a card that is red, a note
    * about next Tuesday is noise competing with today's problem.
@@ -1215,9 +1226,10 @@ function RunwayCell({
   runwayDays?: number;
   verdict: BalanceStatus;
 }) {
+  const headsUpDays = useTreasurySettings()?.headsUpDays;
   // Same read as the chip above it, which already quotes days of cover on
-  // anything inside a week. Two different runways for one asset on one screen
-  // is the contradiction this page exists to remove.
+  // anything inside the heads-up window. Two different runways for one asset
+  // on one screen is the contradiction this page exists to remove.
   const reading = assetReading(plan, flow);
   const snapshotCount = reading?.snapshotCount;
   const basis = reading?.runwayBasis;
@@ -1249,14 +1261,15 @@ function RunwayCell({
     );
   }
 
-  // Under a week of cover is worth planning around whatever the threshold
-  // says — a wallet at 3x its floor with two days left needs money soon. Red
-  // is kept for a CRITICAL verdict, though: red runway beside a status that
-  // says OK read as the page contradicting itself.
+  // Cover inside the heads-up window (a Treasury setting) is worth planning
+  // around whatever the threshold says — a wallet at 3x its floor with two
+  // days left needs money soon. Red is kept for a CRITICAL verdict only: red
+  // runway beside a status that says OK or LOW read as the page contradicting
+  // itself. Neutral until the settings load, rather than a guessed window.
   const tone =
     verdict === "CRITICAL"
       ? "font-medium text-red-700"
-      : runwayDays < 7
+      : headsUpDays != null && runwayDays < headsUpDays
       ? "font-medium text-amber-700"
       : "text-gray-700";
   return (
@@ -1300,6 +1313,7 @@ function AssetChip({
   verdict: BalanceStatus;
   runwayDays?: number;
 }) {
+  const headsUpDays = useTreasurySettings()?.headsUpDays;
   const tone =
     verdict === "CRITICAL"
       ? "bg-red-100 text-red-900 border-red-200"
@@ -1322,7 +1336,9 @@ function AssetChip({
     >
       {label} {formatAmount(balance)}
       <span className="opacity-60"> / {formatAmount(floor)}</span>
-      {runwayDays != null && runwayDays < 7 && (
+      {runwayDays != null &&
+        headsUpDays != null &&
+        runwayDays < headsUpDays && (
         /* "left", so a duration next to two amounts cannot be read as a third. */
         <span className="ml-1 font-medium">
           · {formatRunway(runwayDays)} left
