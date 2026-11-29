@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
   AlertTriangle,
@@ -195,6 +195,27 @@ export default function WalletsBoard({
     );
   }, [data, filter, planIndex, plansReady, anchor]);
 
+  /**
+   * The detail each shown card has read, if it has read one.
+   *
+   * The cards' own cache entries, watched and never fetched from here, so the
+   * board sees the same flow a card colours its tokens from (a card keeps
+   * using its flow after it is collapsed). Used to tell which tokens take
+   * their colour from the live status alone.
+   */
+  const shownWallets = useMemo(
+    () => groups.flatMap((group) => group.wallets),
+    [groups]
+  );
+  const cardFlows = useQueries({
+    queries: shownWallets.map((wallet) => ({
+      queryKey: ["wallet-flow", wallet.name],
+      queryFn: () => getWalletFlow(wallet.name, 7),
+      enabled: false,
+      staleTime: 5 * 60 * 1000,
+    })),
+  });
+
   if (isLoading) {
     return (
       <div className="flex h-64 items-center justify-center">
@@ -215,7 +236,7 @@ export default function WalletsBoard({
     return <Notice>No wallets configured.</Notice>;
   }
 
-  const shown = groups.flatMap((group) => group.wallets);
+  const shown = shownWallets;
   const severities = shown.map(
     (wallet) =>
       walletVerdictSeverity(wallet, planIndex, plansReady) ??
@@ -223,17 +244,26 @@ export default function WalletsBoard({
   );
   const criticalCount = severities.filter((s) => s === 0).length;
   const lowCount = severities.filter((s) => s === 1).length;
-  // A token is coloured from the live status only when it has no plan row:
-  // the plans are still loading or failed, or it is on an inactive wallet
-  // the plans skip. Any token with a plan takes its colour from the plan.
-  const statusColoured = shown.some((wallet) =>
-    wallet.chains.some((chain) =>
+  // A token is coloured from the live status only when neither a plan row
+  // nor its card's flow gives it a verdict, in the order `assetVerdict`
+  // reads them: the plans are still loading or failed, or it is on an
+  // inactive wallet the plans skip, and its card has not read a verdict.
+  const flowByWallet = new Map(
+    shownWallets.map((wallet, index) => [wallet.name, cardFlows[index]?.data])
+  );
+  const statusColoured = shown.some((wallet) => {
+    const flow = flowByWallet.get(wallet.name);
+    return wallet.chains.some((chain) =>
       monitoredAssets(chain).some(
         (reading) =>
-          !planIndex.has(planKey(wallet.name, chain.chainId, reading.asset))
+          !planIndex.has(planKey(wallet.name, chain.chainId, reading.asset)) &&
+          flow?.assets.find(
+            (asset) =>
+              asset.chainId === chain.chainId && asset.asset === reading.asset
+          )?.verdict == null
       )
-    )
-  );
+    );
+  });
 
   return (
     // Lands on its own anchors (opening the card, pinging the row), so the
@@ -243,10 +273,11 @@ export default function WalletsBoard({
           the page, and says so. Without this, a 3-day floor an admin just set
           to 5 reads as the edit not having saved. Worded for the response
           that fell back: the plans carry every verdict, floor and refill
-          amount, while the status only colours a token that has no plan row
-          (against a fixed threshold's critical share), so its notice shows
-          only when such a token is on screen. An opened card reads its own
-          detail, and says so inside the card. */}
+          amount, while the status only colours a token that neither a plan
+          row nor its card's flow gives a verdict (against a fixed threshold's
+          critical share), so its notice shows only when such a token is on
+          screen. An opened card reads its own detail, and says so inside the
+          card. */}
       {plans?.settingsUnavailable ? (
         <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           The Treasury settings could not be read just now, so the colours,
@@ -257,8 +288,9 @@ export default function WalletsBoard({
       ) : data.settingsUnavailable && statusColoured ? (
         <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           The Treasury settings could not be read for the live balances just
-          now, so a token below without a cover plan is coloured against the
-          starting critical share of its threshold rather than the saved one.
+          now, so a token below with no cover plan, and no verdict from its
+          opened card, is coloured against the starting critical share of its
+          threshold rather than the saved one.
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
