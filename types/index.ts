@@ -226,6 +226,8 @@ export interface Balance {
 export interface Activity {
   id: string;
   _id: string;
+  /** The row's own id: the app's tracking id, `${trackingId}_savings`, `blockscout_…`. */
+  clientTxId?: string;
   type: string;
   amount: string;
   symbol: string;
