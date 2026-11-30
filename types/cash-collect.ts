@@ -47,4 +47,6 @@ export interface CollectSettlementResult {
   uniqueOperationId: string;
   amountUsd: number;
   sweepWorkflowId?: string;
+  /** The sweep started, but tidying up after it did not; says what is left to do. */
+  cleanupWarning?: string;
 }

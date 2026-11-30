@@ -68,10 +68,14 @@ export default function CollectSettlementDialog({
         reason: reason.trim(),
         ...(shortfall && { force: true }),
       }),
-    onSuccess: () => {
+    onSuccess: (response) => {
       toast.success(
         `Collecting ${formatUsd(settlement.amountUsd)} from ${username}'s Safe. The sweep confirms in a few seconds.`,
       );
+      // The collection is running; this is housekeeping it could not finish.
+      if (response.data.cleanupWarning) {
+        toast.warning(response.data.cleanupWarning, { duration: 15000 });
+      }
       setOpen(false);
       setReason("");
       setConfirmedShortfall(false);
