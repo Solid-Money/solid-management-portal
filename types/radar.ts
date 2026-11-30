@@ -60,6 +60,7 @@ export const RADAR_DETECTORS = [
   "card_decline_spike",
   "support_cluster",
   "rewards_above_revenue",
+  "ai_api_pricing",
 ] as const;
 export type RadarDetector = (typeof RADAR_DETECTORS)[number];
 
@@ -145,6 +146,14 @@ export interface RadarAction {
   href: string;
 }
 
+/** An account behind an item, for the item view. */
+export interface RadarAccount {
+  id: string;
+  username: string | null;
+  country: string | null;
+  signedUpAt: string | null;
+}
+
 export interface AttentionItemView {
   id: string;
   level: RadarLevel;
@@ -154,6 +163,10 @@ export interface AttentionItemView {
   title: string;
   /** One line of numbers under the title. */
   metaLine: string;
+  /** What the finding means and what to check, in plain words. */
+  about: string;
+  /** The accounts behind it (up to 50); only on a single item's read. */
+  accounts?: RadarAccount[];
   /** The short tag beside the title ("Security", "Abuse", …). */
   tag: string;
   flows: RadarFlow[];
@@ -205,8 +218,17 @@ export interface AttentionListResponse {
   generatedAt: string;
 }
 
+/** An outside address many honest users pay (an exchange); the cash-out check leaves it out. */
+export interface RadarKnownService {
+  address: string;
+  name: string;
+  addedBy: string;
+  addedAt: string;
+}
+
 export const ATTENTION_QUERY_KEYS = {
   all: ["attention"] as const,
+  knownServices: ["attention", "known-services"] as const,
   list: (tab: RadarTab) => ["attention", "list", tab] as const,
   item: (id: string) => ["attention", "item", id] as const,
 };

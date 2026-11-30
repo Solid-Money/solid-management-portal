@@ -15,6 +15,16 @@ export type AiApiChargeFailure =
 
 export type AiApiCashbackStatus = "none" | "pending" | "paid" | "failed";
 
+/** Tokens by how they are priced. */
+export interface AiApiTokenSplit {
+  input: number;
+  /** Input read from the prompt cache. */
+  cachedInput: number;
+  /** Input written to the prompt cache. */
+  cacheWrite: number;
+  output: number;
+}
+
 /** GET /admin/v1/ai-api — totals over a date range. */
 export interface AiApiAdminOverview {
   from: string;
@@ -48,6 +58,18 @@ export interface AiApiAdminOverview {
     tokens: number;
     costUsd: number;
     billedUsd: number;
+    /**
+     * Average output tokens per second while streaming, over the range's
+     * streamed requests. Null when too few ran to say; absent from older
+     * backends.
+     */
+    tokensPerSecond?: number | null;
+    /**
+     * Average time from the request to the first generated output (text,
+     * reasoning or tool arguments), ms, over the same requests. Null when too
+     * few ran; absent from older backends.
+     */
+    timeToFirstTokenMs?: number | null;
   }[];
   byDay: { day: string; requests: number; billedUsd: number; users: number }[];
 }
@@ -61,6 +83,23 @@ export interface AiApiAdminUserRow {
   requestsThisMonth: number;
   paused: boolean;
   pausedReason: AiApiPauseReason | null;
+  /** The user's active keys' monthly limits added up, USD. Absent from older backends. */
+  limitUsd?: number;
+  /**
+   * The active key that has used the largest share of its monthly limit this
+   * month. Null when there is none; absent from older backends.
+   */
+  closestKey?: AiApiClosestKey | null;
+}
+
+/** A key's spend this month against its monthly limit. */
+export interface AiApiClosestKey {
+  keyId: string;
+  name: string;
+  spentUsd: number;
+  limitUsd: number;
+  /** `spentUsd / limitUsd`: 0.82 is 82%. */
+  usedShare: number;
 }
 
 export interface AiApiAdminUsersPage {
@@ -76,6 +115,8 @@ export interface AiApiAdminKey {
   spentThisMonthUsd: number;
   cashbackThisMonthUsd: number;
   requestsThisMonth: number;
+  /** This month's tokens through the key. Absent from older backends. */
+  tokensThisMonth?: AiApiTokenSplit;
   status: AiApiKeyStatus;
   lastUsedAt: string | null;
   createdAt: string;
@@ -104,6 +145,8 @@ export interface AiApiAdminCharge {
   cashbackPayoutAt: string | null;
   cashbackPaidAt: string | null;
   cashbackTxHash: string | null;
+  /** The chain `cashbackTxHash` is on: Base (8453) or Fuse (122). Optional for older backends. */
+  cashbackChainId?: number | null;
   cashbackLastError: string | null;
 }
 
@@ -131,6 +174,8 @@ export interface AiApiAdminUser {
     spentUsd: number;
     cashbackUsd: number;
     requests: number;
+    /** Tokens across all the user's keys this month. Absent from older backends. */
+    tokens?: AiApiTokenSplit;
     resetsAt: string;
   };
   daily: { day: string; spentUsd: number }[];
@@ -159,6 +204,12 @@ export interface AiApiAdminUser {
      * request: the proxy refuses requests until funds arrive (no pause).
      */
     walletShort: boolean;
+    /**
+     * How much the Wallet must receive for requests to be served again, USD,
+     * rounded up to the cent: 0 when not short, null when the balance can't be
+     * read. Absent from a backend that predates it.
+     */
+    walletShortfallUsd?: number | null;
   };
   account: {
     paused: boolean;
@@ -189,7 +240,88 @@ export interface AiApiModelConfig {
   cachedInputUsdPerMTok?: number;
   cacheWriteUsdPerMTok?: number;
   aliases?: string[];
+  /** Who makes it, as the app's price list groups it: "Anthropic". */
+  provider?: string;
+  /** Uploaded to Vercel Blob from this page; the app shows it beside the model. */
+  logoUrl?: string;
+  /** The model maker's list prices, for the app's "vs official price" badge. */
+  officialInputUsdPerMTok?: number;
+  officialOutputUsdPerMTok?: number;
   enabled: boolean;
+  /**
+   * Price it from AntSeed's rates instead: the fixed prices above then apply
+   * only until AntSeed's rates are first read for it.
+   */
+  autoPricing?: AiApiAutoPricing;
+}
+
+/** A model priced as a multiple of what AntSeed's sellers typically charge. */
+export interface AiApiAutoPricing {
+  enabled: boolean;
+  /**
+   * Our price over AntSeed's typical seller rate: 4 is 4×. Unset, the model
+   * follows the default markup (`AiApiSettings.defaultMarkup`).
+   */
+  markup?: number;
+  /** Never below these, USD per million tokens. */
+  minInputUsdPerMTok?: number;
+  minOutputUsdPerMTok?: number;
+  /** Never above these. Unset, the official price is the ceiling. */
+  maxInputUsdPerMTok?: number;
+  maxOutputUsdPerMTok?: number;
+}
+
+/** USD per million tokens, one rate per kind of token AntSeed prices. */
+export interface AiApiTokenRates {
+  inputUsdPerMTok: number;
+  outputUsdPerMTok: number;
+  cachedInputUsdPerMTok: number;
+}
+
+/** What the pricing pass last read of a model on AntSeed, and the prices it set. */
+export interface AiApiModelPriceState {
+  upstreamModel: string;
+  /** Whether AntSeed listed it at the last read. */
+  listed: boolean;
+  unlistedSince?: string;
+  /** The median seller's rates; zero when every seller gives it away. */
+  reference: (AiApiTokenRates & { sellers: number }) | null;
+  moved?: { at: string; from: AiApiTokenRates; to: AiApiTokenRates };
+  /** The prices set from it, for a model priced from AntSeed. */
+  prices?: AiApiTokenRates;
+  pricedAt?: string;
+}
+
+/** How the last pricing pass went; null until one has run since the service started. */
+export interface AiApiPricingRun {
+  at: string;
+  ok: boolean;
+  error: string | null;
+  repriced: string[];
+}
+
+/** One seller's offer of a model on AntSeed, USD per million tokens. */
+export interface AiApiUpstreamOffer {
+  peerId: string;
+  seller: string | null;
+  /** Pinning to this seller is `<peerId>@<serviceId>`. */
+  serviceId: string;
+  inputUsdPerMTok: number;
+  outputUsdPerMTok: number;
+  cachedInputUsdPerMTok: number | null;
+}
+
+/** A model on the AntSeed network: its gateway id and its sellers, cheapest first. */
+export interface AiApiUpstreamModel {
+  id: string;
+  name: string;
+  aliases: string[];
+  offers: AiApiUpstreamOffer[];
+}
+
+export interface AiApiUpstreamCatalog {
+  models: AiApiUpstreamModel[];
+  fetchedAt: string;
 }
 
 /** One tier's AI cashback. Tier 1 is Core, 2 Prime, 3 Ultra. */
@@ -217,10 +349,27 @@ export interface AiApiSettings {
   chargeThresholdUsd: number;
   maxUnpaidUsd: number;
   balanceHeadroomUsd: number;
+  /**
+   * The markup over AntSeed's rate (2 is 2×) for every model priced from
+   * AntSeed without a markup of its own. Absent from an older API, which needs
+   * a markup on every such model.
+   */
+  defaultMarkup?: number;
+  /** As saved, with their fixed prices; what users pay now is in `autoPrices`. */
   models: AiApiModelConfig[];
+  /** What the pricing pass last read from AntSeed, by model id. Absent from an older API. */
+  autoPrices?: Record<string, AiApiModelPriceState>;
+  pricingRun?: AiApiPricingRun | null;
   /** From the environment; read-only here. */
   cohortOnly: boolean;
+  /** The paid AntSeed key, which every model priced above 0 goes under. */
   upstreamConfigured: boolean;
+  /**
+   * The free-only AntSeed key (spend limits 0), which free models alone go
+   * under. Without it free models are refused; they never fall back to the
+   * paid key. Absent from older backends.
+   */
+  freeUpstreamConfigured?: boolean;
   upstreamBaseUrl: string;
   publicBaseUrl: string | null;
 }
@@ -233,6 +382,7 @@ export interface AiApiSettingsPatch {
   chargeThresholdUsd?: number;
   maxUnpaidUsd?: number;
   balanceHeadroomUsd?: number;
+  defaultMarkup?: number;
   models?: AiApiModelConfig[];
 }
 

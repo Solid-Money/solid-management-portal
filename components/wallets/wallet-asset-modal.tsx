@@ -12,15 +12,19 @@ import {
   X,
 } from "lucide-react";
 import {
+  RefundQueueItem,
+  RefundQueueResponse,
   WalletAsset,
   WalletAssetFlow,
   WalletFailureEvent,
   WalletInfo,
+  WalletOwedNow,
   WalletTransfer,
 } from "@/types";
 import {
   formatAge,
   formatAmount,
+  formatAtLeast,
   formatDateTime,
   formatRunway,
   formatWalletUsd,
@@ -103,20 +107,31 @@ export default function WalletAssetModal({
         />
 
         <div className="flex gap-1 border-b border-gray-200 px-5">
-          {TABS.map((entry) => (
-            <button
-              key={entry.key}
-              title={entry.hint}
-              onClick={() => setTab(entry.key)}
-              className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
-                tab === entry.key
-                  ? "border-indigo-600 text-indigo-700"
-                  : "border-transparent text-gray-500 hover:text-gray-800"
-              }`}
-            >
-              {entry.label}
-            </button>
-          ))}
+          {TABS.map((entry) => {
+            // On the refund wallet the forecast is the list of refunds still
+            // owed, and that is what an operator comes here looking for.
+            const isRefundQueue =
+              entry.key === "forecast" &&
+              wallet.forecastSource === "card_refund";
+            return (
+              <button
+                key={entry.key}
+                title={
+                  isRefundQueue
+                    ? "Every card refund owed and not yet paid"
+                    : entry.hint
+                }
+                onClick={() => setTab(entry.key)}
+                className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
+                  tab === entry.key
+                    ? "border-indigo-600 text-indigo-700"
+                    : "border-transparent text-gray-500 hover:text-gray-800"
+                }`}
+              >
+                {isRefundQueue ? "Refund queue" : entry.label}
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4">
@@ -147,6 +162,7 @@ function Header({
   onClose,
 }: Omit<Props, "onClose"> & { onClose: () => void }) {
   const label = flow?.symbol ?? target.asset;
+  const toFloor = flow ? floorShortfall(flow) : undefined;
 
   return (
     <div className="border-b border-gray-200 px-5 py-4">
@@ -165,7 +181,9 @@ function Header({
                 className="ml-2 text-sm font-normal text-gray-600"
                 title={
                   flow.plan
-                    ? `${flow.plan.floorDays} days at the measured cost. The configured threshold is ${formatAmount(flow.threshold)}.`
+                    ? flow.plan.floorBasis === "minimum"
+                      ? "The minimum set on this asset, which is above its days of cover at the measured cost."
+                      : `${flow.plan.floorDays} days at the measured cost. The configured threshold is ${formatAmount(flow.threshold)}.`
                     : "Its configured threshold — no cost has been measured yet."
                 }
               >
@@ -201,13 +219,23 @@ function Header({
                 : "—"
             }
             note={
-              flow.realCostPerDay != null
+              (flow.realCostPerDay != null
                 ? "measured net of top-ups — what we actually spend"
+                : flow.transferHistory && !flow.transferHistory.complete
+                ? "not measured — the transfer history is incomplete"
                 : flow.isFloat
                 ? "not measured yet; outflow here is users' money, not cost"
                 : flow.outflowPerDay > 0
                 ? "from transfers out — excludes gas spent as fees"
-                : "nothing observed leaving in the window"
+                : "nothing observed leaving in the window") +
+              (flow.observedDays != null && flow.observedDays < 6.5
+                ? ` · over ${flow.observedDays.toFixed(1)} days watched`
+                : "") +
+              (flow.excludedOneOff
+                ? ` · leaves out a one-off ${formatAmount(
+                    flow.excludedOneOff.amount
+                  )} on ${flow.excludedOneOff.timestamp.slice(0, 10)}`
+                : "")
             }
           />
           <Stat
@@ -220,6 +248,8 @@ function Header({
                 ? "at the observed outflow — likely optimistic"
                 : flow.snapshotCount < 2
                 ? "needs a few hours of balance history"
+                : flow.transferHistory && !flow.transferHistory.complete
+                ? "no cost measured yet — see below"
                 : "not draining"
             }
           />
@@ -247,6 +277,47 @@ function Header({
         </div>
       )}
 
+      {flow?.owedNow && flow.owedNow.count + flow.owedNow.failedCount > 0 && (
+        <OwedNowNote owed={flow.owedNow} label={label} />
+      )}
+
+      {/* The figures above count every top-up between two balance readings;
+          one missing from the history would read as money spent. So where
+          the history does not reach back far enough, say so beside them. */}
+      {flow?.transferHistory && !flow.transferHistory.complete && (
+        <p className="mt-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <strong>Transfer history incomplete.</strong>{" "}
+          {flow.transferHistory.note}
+          {flow.transferHistory.updatedAt && (
+            <>
+              {" "}
+              Last brought up to date{" "}
+              {formatDateTime(flow.transferHistory.updatedAt)}.
+            </>
+          )}
+        </p>
+      )}
+
+      {flow?.excludedOneOff && (
+        <p className="mt-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <strong>
+            One transfer of {formatAmount(flow.excludedOneOff.amount)} {label}
+          </strong>{" "}
+          on {formatDateTime(flow.excludedOneOff.timestamp)} was{" "}
+          {Math.round(flow.excludedOneOff.share * 100)}% of everything that left
+          in the window, so the daily rate leaves it out — it is not what this
+          wallet spends each day.{" "}
+          <a
+            href={flow.excludedOneOff.explorerUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-amber-900 underline"
+          >
+            View <ExternalLink className="h-3 w-3" />
+          </a>
+        </p>
+      )}
+
       {flow?.plan && (
         <div
           className={`mt-3 rounded border px-3 py-2 text-xs ${
@@ -257,20 +328,62 @@ function Header({
         >
           {flow.plan.refillAmount > 0 ? (
             <>
+              {/* The floor first: it is the least that stops this being
+                  urgent, and the cover figure below is a target, not a
+                  minimum. */}
+              {toFloor != null && (
+                <span className="block">
+                  <strong>
+                    Send at least {formatAtLeast(toFloor)} {label}
+                  </strong>{" "}
+                  to reach the{" "}
+                  {flow.plan.floorBasis === "minimum"
+                    ? "minimum set on this asset"
+                    : `${flow.plan.floorDays}-day floor`}
+                  , or
+                </span>
+              )}
               <strong>
-                Send {formatAmount(flow.plan.refillAmount)} {label}
+                Send {formatAtLeast(flow.plan.refillAmount)} {label}
               </strong>{" "}
-              to reach {flow.plan.targetDays} days of cover (
-              {formatAmount(flow.plan.targetAmount)} {label}).
+              {flow.plan.floorBasis === "minimum" ? (
+                <>
+                  to reach {formatAmount(flow.plan.targetAmount)} {label}, the
+                  minimum plus {flow.plan.targetDays - flow.plan.floorDays} days
+                  of cover.
+                </>
+              ) : (
+                <>
+                  to reach {flow.plan.targetDays} days of cover (
+                  {formatAmount(flow.plan.targetAmount)} {label})
+                  {flow.plan.owedAmount
+                    ? `, on top of ${formatAmount(flow.plan.owedAmount)} ${label} for the queued refunds`
+                    : ""}
+                  .
+                </>
+              )}
             </>
           ) : (
             <>
-              Covered past {flow.plan.targetDays} days. Nothing to send.
+              Covered past{" "}
+              {flow.plan.floorBasis === "minimum"
+                ? `${formatAmount(flow.plan.targetAmount)} ${label}`
+                : `${flow.plan.targetDays} days`}
+              . Nothing to send.
             </>
           )}{" "}
           <span className="opacity-80">
-            Floor is {flow.plan.floorDays} days ={" "}
-            {formatAmount(flow.plan.floorAmount)} {label}.
+            {flow.plan.floorBasis === "minimum" ? (
+              <>
+                Floor is the {formatAmount(flow.plan.floorAmount)} {label}{" "}
+                minimum set on this asset.
+              </>
+            ) : (
+              <>
+                Floor is {flow.plan.floorDays} days ={" "}
+                {formatAmount(flow.plan.floorAmount)} {label}.
+              </>
+            )}
           </span>
         </div>
       )}
@@ -282,6 +395,79 @@ function Header({
       )}
     </div>
   );
+}
+
+/**
+ * Payouts already queued behind this balance, said before anything about
+ * cover: it is the smallest send that gets somebody paid.
+ */
+function OwedNowNote({ owed, label }: { owed: WalletOwedNow; label: string }) {
+  const short = owed.clearAmount > 0;
+  const what = owed.count === 1 ? "refund" : "refunds";
+
+  return (
+    <div
+      className={`mt-3 rounded border px-3 py-2 text-xs ${
+        short
+          ? "border-red-200 bg-red-50 text-red-900"
+          : "border-gray-200 bg-gray-50 text-gray-700"
+      }`}
+    >
+      {owed.count > 0 &&
+        (short ? (
+          <>
+            <strong>
+              {owed.count} queued {what} ({formatAmount(owed.amount)} {label})
+              cannot be paid.
+            </strong>{" "}
+            Send at least{" "}
+            <strong>
+              {formatAtLeast(owed.clearAmount)} {label}
+            </strong>{" "}
+            to clear {owed.count === 1 ? "it" : "them"}
+            {owed.oldestAt ? `; the oldest has waited ${formatAge(owed.oldestAt)}` : ""}.
+          </>
+        ) : (
+          <>
+            {owed.count} queued {what} ({formatAmount(owed.amount)} {label}) —
+            covered, and set aside before the cover below is counted. They pay on
+            the next run.
+          </>
+        ))}
+      {owed.failedCount > 0 && (
+        <span className="block opacity-80">
+          {owed.failedCount} more {owed.failedCount === 1 ? "waits" : "wait"} on
+          an operator and {owed.failedCount === 1 ? "is" : "are"} not counted.
+        </span>
+      )}
+      {owed.unpricedCount > 0 && (
+        <span className="block opacity-80">
+          {owed.unpricedCount} could not be converted to {label} right now and{" "}
+          {owed.unpricedCount === 1 ? "is" : "are"} not in the total.
+        </span>
+      )}
+      <span className="block opacity-80">
+        The Refund queue tab lists every one of them.
+      </span>
+    </div>
+  );
+}
+
+/**
+ * The least that lifts this asset back to its floor, or nothing when it is
+ * not under it — or when that would be the whole refill anyway. Net of queued
+ * payouts, as the plan's own `belowFloor` is.
+ */
+function floorShortfall(flow: WalletAssetFlow): number | undefined {
+  const plan = flow.plan;
+  if (!plan) return undefined;
+  const shortfall =
+    plan.floorAmount - (Number(flow.balance) - (plan.owedAmount ?? 0));
+  return Number.isFinite(shortfall) &&
+    shortfall > 0 &&
+    shortfall < plan.refillAmount
+    ? shortfall
+    : undefined;
 }
 
 function Stat({
@@ -623,6 +809,10 @@ function ForecastTab({ wallet }: { wallet: WalletInfo }) {
     );
   }
 
+  if (data.refundQueue) {
+    return <RefundQueuePanel queue={data.refundQueue} note={data.note} />;
+  }
+
   const shortfall = data.coverage?.shortfallUsd ?? 0;
   const maxBucket = Math.max(...data.byDueDate.map((b) => b.usd), 1);
 
@@ -723,6 +913,166 @@ function ForecastTab({ wallet }: { wallet: WalletInfo }) {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Every card refund owed and not yet paid, oldest first.
+ *
+ * The list there was no home for: a refund queued behind an empty payout
+ * wallet only surfaced under "Affected users" once it had already failed, and
+ * one waiting quietly for its first attempt did not surface at all.
+ */
+function RefundQueuePanel({
+  queue,
+  note,
+}: {
+  queue: RefundQueueResponse;
+  note?: string;
+}) {
+  const usd = queue.owed.byCurrency.USD;
+  const eur = queue.owed.byCurrency.EUR;
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Stat
+          label="Owed now"
+          value={formatWalletUsd(queue.owed.usd)}
+          note={
+            queue.owed.oldestAt
+              ? `${queue.owed.count} refunds; oldest waiting ${formatAge(queue.owed.oldestAt)}`
+              : `${queue.owed.count} refunds waiting`
+          }
+        />
+        <Stat
+          label="In USDC"
+          value={formatAmount(usd.tokenAmount)}
+          note={`${usd.count} paid back in dollars`}
+        />
+        <Stat
+          label="In EURC"
+          value={formatAmount(eur.tokenAmount)}
+          note={
+            eur.unpricedCount > 0
+              ? `${eur.count} in euros; ${eur.unpricedCount} not priced`
+              : `${eur.count} paid back in euros`
+          }
+        />
+        <Stat
+          label="Needs an operator"
+          value={String(queue.failed.count)}
+          note={
+            queue.failed.count > 0
+              ? `${formatWalletUsd(queue.failed.usd)} stopped retrying`
+              : "nothing stopped retrying"
+          }
+        />
+      </div>
+
+      {note && <p className="text-xs text-gray-500">{note}</p>}
+      {queue.owedIncomplete ? (
+        <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          More refunds are queued than could be read — the totals above count
+          only the oldest of them, so the amount owed is at least this and the
+          full total is unknown.
+        </p>
+      ) : (
+        queue.truncated && (
+          <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            More refunds are waiting than this list shows — the oldest{" "}
+            {queue.items.length} are listed. The totals above count every refund
+            the cron will pay.
+          </p>
+        )
+      )}
+
+      {queue.items.length === 0 ? (
+        <Empty>No refunds are waiting. Every refund recorded has been paid.</Empty>
+      ) : (
+        <table className="w-full text-sm">
+          <thead className="border-b border-gray-200 text-left text-xs uppercase text-gray-500">
+            <tr>
+              <th className="py-2 pr-3">Waiting</th>
+              <th className="py-2 pr-3">Amount</th>
+              <th className="py-2 pr-3">Status</th>
+              <th className="py-2">Cardholder · last error</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100">
+            {queue.items.map((item) => (
+              <RefundQueueRow key={item.uniqueOperationId} item={item} />
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+function RefundQueueRow({ item }: { item: RefundQueueItem }) {
+  return (
+    <tr className="align-top">
+      <td className="py-2 pr-3 whitespace-nowrap text-gray-600">
+        <div>{formatAge(item.createdAt)}</div>
+        <div className="text-[11px] text-gray-400">
+          {item.createdAt ? formatDateTime(item.createdAt) : "—"}
+        </div>
+      </td>
+      <td className="py-2 pr-3 whitespace-nowrap">
+        <div className="font-medium text-gray-900">
+          {item.tokenAmount != null
+            ? `${formatAmount(item.tokenAmount)} ${item.symbol}`
+            : `— ${item.symbol}`}
+        </div>
+        <div className="text-[11px] text-gray-500">
+          {formatWalletUsd(item.amountUsd)}
+          {item.reason ? ` · ${item.reason}` : ""}
+        </div>
+      </td>
+      <td className="py-2 pr-3 whitespace-nowrap text-xs">
+        <span
+          className={`rounded px-1.5 py-0.5 font-medium ${
+            item.autoPayable
+              ? "bg-amber-100 text-amber-800"
+              : "bg-red-100 text-red-800"
+          }`}
+        >
+          {item.autoPayable ? item.status : `${item.status} · operator`}
+        </span>
+        <div className="mt-1 text-[11px] text-gray-500">
+          {item.attempts} attempt{item.attempts === 1 ? "" : "s"}
+          {item.nextAttemptAt && item.autoPayable
+            ? ` · next ${formatDateTime(item.nextAttemptAt)}`
+            : ""}
+        </div>
+      </td>
+      <td className="py-2 text-xs">
+        {item.userId ? (
+          <a
+            href={`/users/${item.userId}`}
+            className="font-mono text-indigo-600 hover:underline"
+          >
+            {item.userId}
+          </a>
+        ) : (
+          <span className="text-gray-400">no user on record</span>
+        )}
+        {item.lastError && (
+          <p className="mt-1 break-words text-gray-700">
+            {item.attributedToBalance && (
+              <span className="mr-1 inline-flex items-center gap-1 rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-medium text-red-800">
+                <AlertCircle className="h-3 w-3" /> out of funds
+              </span>
+            )}
+            {item.lastError}
+          </p>
+        )}
+        <p className="mt-1 font-mono text-[11px] text-gray-400">
+          {item.uniqueOperationId}
+        </p>
+      </td>
+    </tr>
   );
 }
 
