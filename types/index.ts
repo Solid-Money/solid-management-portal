@@ -1570,6 +1570,97 @@ export const CARD_TRANSACTION_CATEGORIES = [
   { value: "refund", label: "Refund" },
 ] as const;
 
+/** Where an Apple Pay / Google Pay top-up is, from quote to payout. */
+export type WalletTopupStatus =
+  | "quoted"
+  | "pending"
+  | "confirmed"
+  | "completed"
+  | "failed"
+  | "expired"
+  | "review";
+
+/** Where our payout of a top-up is. Independent of its status. */
+export type WalletTopupPayoutStatus =
+  | "none"
+  | "queued"
+  | "paid"
+  | "failed"
+  | "held";
+
+/**
+ * One Apple Pay / Google Pay top-up through Wirex, as
+ * `GET /admin/v1/wallet-topups` lists it: every quote, including those that
+ * expired unpaid and never reached the activity feed.
+ */
+export interface WalletTopup {
+  id: string;
+  /** Wirex's id for the top-up — what Wirex support asks for. */
+  estimationId: string;
+  userId: string | null;
+  username: string | null;
+  email: string | null;
+  paymentMethod: "apple_pay" | "google_pay" | null;
+  platform: "ios" | "android" | "web" | null;
+  currency: "USD" | "EUR" | null;
+  /** What the user asked to receive, in `currency`. */
+  amount: string;
+  payoutToken: "USDC" | "EURC" | null;
+  /** What the card was charged, fee included, in `sourceCurrency`. */
+  sourceAmount: string | null;
+  sourceCurrency: string | null;
+  feeAmount: string | null;
+  feeCurrency: string | null;
+  provider: string | null;
+  status: WalletTopupStatus;
+  wirexStatus: string | null;
+  wirexStatusReason: string | null;
+  activitySteps: { type?: string; status?: string }[];
+  reviewReason: string | null;
+  reviewDetail: string | null;
+  payoutStatus: WalletTopupPayoutStatus;
+  /** On Base: the confirmed payout, else the one broadcast. */
+  payoutTxHash: string | null;
+  lastError: string | null;
+  walletAddress: string | null;
+  safeAddress: string | null;
+  quoteExpiresAt: string | null;
+  wirexCreatedAt: string | null;
+  paidAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface WalletTopupsResponse {
+  data: WalletTopup[];
+  meta: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
+}
+
+export interface WalletTopupFilters {
+  status: string;
+  /** Part of an estimation id, address, username or email; or a user id. */
+  search: string;
+  order: "asc" | "desc";
+  page: number;
+  limit: number;
+}
+
+export const WALLET_TOPUP_STATUSES = [
+  { value: "", label: "All statuses" },
+  { value: "quoted", label: "Quoted" },
+  { value: "pending", label: "Pending at Wirex" },
+  { value: "confirmed", label: "Confirmed, paying out" },
+  { value: "completed", label: "Completed" },
+  { value: "failed", label: "Failed" },
+  { value: "expired", label: "Expired unpaid" },
+  { value: "review", label: "In review" },
+] as const;
+
 /**
  * Mirrors `CashbackStatus` in accounts-service. Five of the nine were missing,
  * so an escrowed, refunded, cancelled or debt-deducted cashback rendered with

@@ -30,6 +30,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Star,
   Terminal,
@@ -152,6 +153,13 @@ export const NAV_GROUPS: NavGroup[] = [
         label: "Card Transactions",
         description: "Card spend with cashback and the fees charged on it",
         icon: CreditCard,
+      },
+      {
+        href: "/wallet-topups",
+        label: "Wallet Top-ups",
+        description:
+          "Apple Pay and Google Pay top-ups through Wirex, with their estimation ids",
+        icon: Smartphone,
       },
       {
         href: "/errors",
