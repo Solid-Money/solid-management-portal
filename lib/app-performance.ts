@@ -477,8 +477,9 @@ const VAULT_NAMES: Record<string, string> = {
   eur: "EUR Yield",
 };
 
-const vaultName = (key: string | undefined): string =>
-  (key && own(VAULT_NAMES, key)) || (key ? key.toUpperCase() : "A vault");
+/** The product name for a vault key the portal knows, else undefined. */
+const vaultName = (key: string | undefined): string | undefined =>
+  key === undefined ? undefined : own(VAULT_NAMES, key);
 
 const SAVINGS_PARTS: Record<string, string> = {
   balance: "share balance unreadable",
@@ -508,25 +509,30 @@ const FIXED_GAPS: Record<string, string> = {
 export function describePortfolioGap(gap: string): string {
   const fixed = own(FIXED_GAPS, gap);
   if (fixed) return fixed;
-  const [kind, first, second] = gap.split(".");
+  // Only an id of exactly a known shape is put in words: an extra segment, an unknown vault or
+  // an unknown part means the app sent something this portal doesn't know yet, shown as sent.
+  const parts = gap.split(".");
+  const [kind, first, second] = parts;
+  const vault = vaultName(first);
   switch (kind) {
     case "savings": {
-      if (second === undefined) return `${vaultName(first)}: value unknown`;
-      const part = own(SAVINGS_PARTS, second);
-      // A part this portal doesn't know yet reads as the app sent it.
-      return part ? `${vaultName(first)}: ${part}` : gap;
+      if (!vault) return gap;
+      if (parts.length === 2) return `${vault}: value unknown`;
+      const part = parts.length === 3 ? own(SAVINGS_PARTS, second) : undefined;
+      return part ? `${vault}: ${part}` : gap;
     }
     case "bridged":
-      return `${vaultName(first)}: shares on other networks have no price`;
+      return vault && parts.length === 2
+        ? `${vault}: shares on other networks have no price`
+        : gap;
     case "collateral":
-      return `${vaultName(first)}: credit collateral has no price`;
+      return vault && parts.length === 2 ? `${vault}: credit collateral has no price` : gap;
     case "unpriced":
-      return `${first ?? "A token"} has no price`;
+      return parts.length === 2 && first ? `${first} has no price` : gap;
     case "wallet":
-      if (first === "chain" && second && /^\d+$/.test(second)) {
-        return `Wallet: ${chainName(Number(second))} read failed`;
-      }
-      return gap;
+      return parts.length === 3 && first === "chain" && /^\d+$/.test(second)
+        ? `Wallet: ${chainName(Number(second))} read failed`
+        : gap;
     default:
       return gap;
   }

@@ -792,6 +792,16 @@ describe("describePortfolioGap", () => {
   it("passes an id it does not know through as it is", () => {
     expect(describePortfolioGap("something.new")).toBe("something.new");
     expect(describePortfolioGap("savings.eth.newPart")).toBe("savings.eth.newPart");
+    // Anything beyond a known shape is shown as sent: an extra segment, or an unknown vault.
+    expect(describePortfolioGap("savings.eth.price.future")).toBe("savings.eth.price.future");
+    expect(describePortfolioGap("savings.xyz.price")).toBe("savings.xyz.price");
+    expect(describePortfolioGap("savings.xyz")).toBe("savings.xyz");
+    expect(describePortfolioGap("bridged.xyz")).toBe("bridged.xyz");
+    expect(describePortfolioGap("collateral.eth.extra")).toBe("collateral.eth.extra");
+    expect(describePortfolioGap("unpriced.WBTC.extra")).toBe("unpriced.WBTC.extra");
+    expect(describePortfolioGap("unpriced")).toBe("unpriced");
+    expect(describePortfolioGap("wallet.chain.8453.extra")).toBe("wallet.chain.8453.extra");
+    expect(describePortfolioGap("savings.constructor.price")).toBe("savings.constructor.price");
     expect(describePortfolioGap("savings.eth.constructor")).toBe("savings.eth.constructor");
     expect(describePortfolioGap("wallet.chain.base")).toBe("wallet.chain.base");
     // Never a prototype key read as a description.
