@@ -42,8 +42,8 @@ export default function InternalTeamPage() {
           get internal-only rewards notifications and are skipped by
           card-waitlist emails. Team-only features — the Wirex EUR account, the
           Credit &amp; Smart spend modes, the new deposit tokens, the Hold in
-          Earn tier route — are assigned to each member separately below.
-          Changes take effect within a minute.
+          Earn tier route, cashback bands — are assigned to each member
+          separately below. Changes take effect within a minute.
         </p>
       </div>
 

@@ -1,5 +1,10 @@
-import { formatCurrency } from "@/lib/utils";
-import { CASHBACK_PERCENTAGE_SOURCE_LABELS, CashbackCurrency } from "@/types";
+import { cashbackCurrencyOf } from "@/lib/card-transactions";
+import { formatCurrency, formatUsd } from "@/lib/utils";
+import {
+  CASHBACK_PERCENTAGE_SOURCE_LABELS,
+  CashbackCurrency,
+  CashbackRowBand,
+} from "@/types";
 
 /**
  * Cashback rates are stored as fractions everywhere — 0.03 is 3%, the same way
@@ -80,4 +85,108 @@ export function formatMonthlyCap(
   });
 
   return `${amount}/mo cap`;
+}
+
+/**
+ * A cashback band amount in USD: "$1,000" for a whole amount, as the limits
+ * are configured, and "$200.50" when there are cents.
+ */
+export function formatBandUsd(value: number): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  return formatUsd(safe, Number.isInteger(Number(safe.toFixed(2))) ? 0 : 2);
+}
+
+/**
+ * How a cashback row counted toward its month's band, for a cardholder on
+ * the bands: a short `label` where the cap used to be ("3% + 1%", "1% (past
+ * band)") and the `detail` behind it ("$200 at 3%, $300 at 1%").
+ *
+ * The row's own `cashbackPercentage` is the blended rate the amount is paid
+ * at; this is the split it was blended from. A row the band did not price —
+ * category, campaign or a pinned rate, which keep their own rate — only says
+ * it counted toward the band. Every rate and limit is the row's own.
+ */
+export function describeCashbackRowBand(band: CashbackRowBand): {
+  label: string;
+  detail: string;
+} {
+  const spend = formatBandUsd(band.spendUsd);
+  const before =
+    band.spendBeforeUsd > 0
+      ? `; ${formatBandUsd(band.spendBeforeUsd)} was counted before it`
+      : "";
+
+  if (!band.priced) {
+    return {
+      label: "Counts toward band",
+      detail: `${spend} counted toward the ${band.month} band${before}. Earns its own rate.`,
+    };
+  }
+  if (band.pending) {
+    return {
+      label: "Band split pending",
+      detail: `${spend} counted toward the ${band.month} band${before}. The split is filled in once the tier is read.`,
+    };
+  }
+
+  const full = band.fullRate;
+  const base = band.baseRate;
+  const fullRate = formatCashbackRate(full);
+  const baseRate = formatCashbackRate(base);
+  const fullSpend = band.fullRateSpendUsd ?? 0;
+  const baseSpend = band.baseRateSpendUsd ?? 0;
+  const limit =
+    band.limitUsd !== undefined && Number.isFinite(band.limitUsd)
+      ? formatBandUsd(band.limitUsd)
+      : "band";
+
+  if (fullSpend > 0 && baseSpend > 0) {
+    return {
+      label: `${fullRate} + ${baseRate}`,
+      detail: `${formatBandUsd(fullSpend)} at ${fullRate}, ${formatBandUsd(baseSpend)} at ${baseRate}: crossed the monthly ${limit} at ${fullRate}${before}.`,
+    };
+  }
+  if (fullSpend > 0) {
+    return {
+      label: `${fullRate} (in band)`,
+      detail: `${formatBandUsd(fullSpend)} at ${fullRate}, inside the monthly ${limit}${before}.`,
+    };
+  }
+  if (baseSpend > 0) {
+    return {
+      label: `${baseRate} (past band)`,
+      detail: `${formatBandUsd(baseSpend)} at ${baseRate}: past the monthly ${limit} at ${fullRate}${before}.`,
+    };
+  }
+  return {
+    label: "No spend counted",
+    detail: `Nothing counted toward the ${band.month} band.`,
+  };
+}
+
+/** The row fields {@link cashbackRowTerms} reads. */
+interface CashbackTermsRow {
+  currency?: CashbackCurrency | string | null;
+  monthlyCapUsd?: number;
+  monthlyCapEur?: number;
+  cashbackBand?: CashbackRowBand;
+}
+
+/**
+ * The terms a cashback row was made on, shown after its rate: the band split
+ * when the cardholder is on the cashback bands (there is no cap then), else
+ * the monthly cap frozen on the row, in the row's own currency. `undefined`
+ * for an older row with neither.
+ */
+export function cashbackRowTerms(
+  row?: CashbackTermsRow | null
+): { label: string; detail?: string } | undefined {
+  if (!row) return undefined;
+  if (row.cashbackBand) return describeCashbackRowBand(row.cashbackBand);
+
+  const cap =
+    cashbackCurrencyOf(row) === "EUR"
+      ? formatMonthlyCap(row.monthlyCapEur, "EUR")
+      : formatMonthlyCap(row.monthlyCapUsd);
+  return cap ? { label: cap } : undefined;
 }

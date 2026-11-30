@@ -1439,6 +1439,11 @@ export interface CardTransactionCashback extends CashbackRowCurrencyFields {
    * before the cap was stored. A EUR row carries `monthlyCapEur` instead.
    */
   monthlyCapUsd?: number;
+  /**
+   * How the purchase counted toward its month's cashback band, for a
+   * cardholder on the bands (no monthly cap then). Absent otherwise.
+   */
+  cashbackBand?: CashbackRowBand;
 }
 
 /**
@@ -2656,6 +2661,233 @@ export interface TierBalanceReevaluationPreview {
   changes: string[];
 }
 
+// --- Cashback bands (T-284) --------------------------------------------------
+
+/**
+ * Spend bands in place of the monthly cashback caps: each tier earns its full
+ * rate (the `cashback.tierN.percentage` config) on the first `tierNLimitUsd` of
+ * eligible card spend in a calendar month (UTC), then `baseRate` on the rest,
+ * with no cap. Staged to internal team members tagged `cashback_bands` until
+ * the audience is switched to `everyone`. Every number is admin config.
+ * Rates are FRACTIONS on the admin endpoints (0.01 = 1%).
+ */
+export type CashbackBandsTier = "core" | "prime" | "ultra";
+
+/** `team` = only members tagged `cashback_bands` on Config → Internal team. */
+export type CashbackBandsAudience = "team" | "everyone";
+
+/** The bands' admin config (`GET/PATCH /admin/v1/cashback-bands`). */
+export interface CashbackBandsConfig {
+  /** Master switch. */
+  enabled: boolean;
+  audience: CashbackBandsAudience;
+  /** ISO; purchases before it stay on the caps. Null: no restriction. */
+  startsAt: string | null;
+  /** The rate past the band, as a fraction. */
+  baseRate: number;
+  /** Core: USD of eligible spend a month earned at the full rate. */
+  tier1LimitUsd: number;
+  /** Prime. */
+  tier2LimitUsd: number;
+  /** Ultra. */
+  tier3LimitUsd: number;
+  /** Category cashback purchases (keeping their own rate) count toward the band. */
+  countCategorySpend: boolean;
+  /** Campaign purchases (keeping their own rate) count toward the band. */
+  countCampaignSpend: boolean;
+  /** Paid Prime members keep the capped terms until their renewal. */
+  grandfatherPaidPrime: boolean;
+  /** ISO cutoff for the above. Null: uses `startsAt` (nobody if both are null). */
+  grandfatherSubscribedBefore: string | null;
+}
+
+export type CashbackBandsConfigField = keyof CashbackBandsConfig;
+
+/**
+ * A config save: only the fields that change, with the admin's reason, and the
+ * revision the preview was computed against. The server refuses the save (409)
+ * when the settings have changed since, so nothing lands that was not previewed.
+ */
+export type CashbackBandsConfigUpdate = Partial<CashbackBandsConfig> & {
+  expectedRevision: string;
+  reason?: string;
+};
+
+/**
+ * A preview: the fields that would change, and optionally the purchase month
+ * to simulate ('YYYY-MM'; the server's default is the last full month).
+ */
+export type CashbackBandsPreviewRequest = Partial<CashbackBandsConfig> & {
+  month?: string;
+};
+
+export interface CashbackBandsOverview {
+  config: CashbackBandsConfig;
+  /** Passed back as `expectedRevision` when saving. */
+  revision: string;
+  updatedAt: string | null;
+  /**
+   * The full rates (fractions), read-only here: edited in Rewards config →
+   * Cashback on Card Transactions, as each tier's cashback percentage.
+   */
+  tierRates: { tier1: number; tier2: number; tier3: number };
+  status: {
+    /** The current 'YYYY-MM' (UTC). */
+    month: string;
+    /** Users with spend counted this month. */
+    countedUsers: number;
+    countedSpendUsd: number;
+    /** Users past their full-rate band this month. */
+    usersPastBand: number;
+    /** Internal team members tagged `cashback_bands`. */
+    taggedMembers: number;
+    /** Paid Prime subscriptions that keep the caps now. */
+    grandfatheredSubscriptions: number;
+  };
+}
+
+/** One tier's share of a preview's simulated month. */
+export interface CashbackBandsImpactTier {
+  tier: CashbackBandsTier;
+  users: number;
+  spendUsd: number;
+  /** Today's model: rate × spend, held to the monthly cap. */
+  capsCashbackUsd: number;
+  /** The proposed bands. */
+  bandsCashbackUsd: number;
+  usersOverBand: number;
+  usersEarningLess: number;
+  usersEarningMore: number;
+}
+
+/** What a config change would do, computed by the server without saving it. */
+export interface CashbackBandsPreview {
+  current: CashbackBandsConfig;
+  proposed: CashbackBandsConfig;
+  changes: Array<{
+    field: CashbackBandsConfigField;
+    from: unknown;
+    to: unknown;
+  }>;
+  warnings: string[];
+  /** Of `current`: sent back as `expectedRevision` to save. */
+  revision: string;
+  impact: {
+    /** The simulated purchase month, 'YYYY-MM'. */
+    month: string;
+    /** The rate used for euro rows lacking a USD figure. */
+    eurToUsd: number;
+    /** Every cardholder with eligible spend that month, as if released to everyone. */
+    users: number;
+    spendUsd: number;
+    capsCashbackUsd: number;
+    bandsCashbackUsd: number;
+    /** Bands − caps; negative is cheaper. */
+    differenceUsd: number;
+    usersOverBand: number;
+    usersEarningLess: number;
+    usersEarningMore: number;
+    byTier: CashbackBandsImpactTier[];
+  };
+}
+
+/** Why a user is, or is not, on the bands. */
+export type CashbackBandsUserReason =
+  | "team"
+  | "everyone"
+  | "not-tagged"
+  | "disabled"
+  | "not-started"
+  | "grandfathered"
+  | "custom-rate";
+
+/** One purchase counted toward a user's band this month. */
+export interface CashbackBandsUserPurchase {
+  transactionId: string;
+  /** ISO. */
+  countedAt: string;
+  spendUsd: number;
+  /** The month's counted spend before it. */
+  spendBeforeUsd: number;
+  /** Taken back out (refunds, or found ineligible). */
+  releasedUsd: number;
+}
+
+/** One user's band (`GET /admin/v1/cashback-bands/users/:userId`). Fractions. */
+export interface CashbackBandsUserView {
+  userId: string;
+  onBands: boolean;
+  reason: CashbackBandsUserReason;
+  /** Grandfathered: when their capped terms end (ISO). */
+  grandfatheredUntil: string | null;
+  /** 'YYYY-MM' (UTC). */
+  month: string;
+  /** ISO, the first instant of next month (UTC). */
+  resetsAt: string;
+  tier: CashbackBandsTier;
+  spentUsd: number;
+  limitUsd: number;
+  remainingFullRateUsd: number;
+  fullRate: number;
+  baseRate: number;
+  /** What the next purchase earns. */
+  currentRate: number;
+  /** This month's counted purchases, newest first. */
+  purchases: CashbackBandsUserPurchase[];
+}
+
+/**
+ * How a cashback row counted toward its month's band, on admin and app
+ * cashback rows alike. Rates are FRACTIONS (0.03 = 3%), like the row's own
+ * `cashbackPercentage` — which on a priced row is the blended effective rate.
+ */
+export interface CashbackRowBand {
+  /** 'YYYY-MM' the purchase counted in. */
+  month: string;
+  /** Eligible spend this purchase counted, USD. */
+  spendUsd: number;
+  /** The month's counted spend before it, USD. */
+  spendBeforeUsd: number;
+  /**
+   * True: the row's rate comes from the band split. False: a category,
+   * campaign or custom-rate row that only counts toward the band.
+   */
+  priced: boolean;
+  /** The tier could not be read yet; the split is filled in later. */
+  pending?: boolean;
+  tier?: CashbackBandsTier;
+  limitUsd?: number;
+  fullRate?: number;
+  baseRate?: number;
+  /** The part of `spendUsd` earning `fullRate`. */
+  fullRateSpendUsd?: number;
+  /** The part of `spendUsd` earning `baseRate`. */
+  baseRateSpendUsd?: number;
+}
+
+/**
+ * The bands as the app's rewards screen reads them, on the rewards payload.
+ * Rates are PERCENTAGE POINTS here (3 = 3%), like `cashbackRate`. Present only
+ * for a user on the bands; absent means the capped terms.
+ */
+export interface CashbackBandsRewards {
+  /** 'YYYY-MM' (UTC) the counter covers. */
+  month: string;
+  /** ISO, the first instant of next month (UTC). */
+  resetsAt: string;
+  tier: CashbackBandsTier;
+  spentUsd: number;
+  limitUsd: number;
+  remainingFullRateUsd: number;
+  fullRate: number;
+  baseRate: number;
+  /** What the next purchase earns: `fullRate` inside the band, `baseRate` after. */
+  currentRate: number;
+  state: "inside" | "after";
+  /** Every tier, for the tier pages' bands table; `baseRate` is shared. */
+  tiers: Array<{ tier: CashbackBandsTier; fullRate: number; limitUsd: number }>;
+}
+
 // Campaign Types
 export type CampaignStatus = "Draft" | "Active" | "Paused" | "Ended";
 
@@ -3600,6 +3832,12 @@ export interface UserRewardsData {
     cashbackCapThisMonth: number;
     cashbackHeadroomThisMonth: number;
   };
+  /**
+   * The user's cashback band this month, when they are on the bands. Its
+   * presence means there is no cap: the cap fields above (and in
+   * `cashbackEur`) are not shown then. Percentage points, like `cashbackRate`.
+   */
+  cashbackBands?: CashbackBandsRewards;
   referralPoints: number;
   hasCard: boolean;
   hasOptedIn: boolean;
@@ -3784,6 +4022,8 @@ export interface CashbackEntry extends CashbackRowCurrencyFields {
   cashbackPercentageSource?: CashbackPercentageSource;
   /** The monthly cap frozen on the row with that rate, in USD. */
   monthlyCapUsd?: number;
+  /** How the purchase counted toward its month's cashback band (no cap then). */
+  cashbackBand?: CashbackRowBand;
 }
 
 /**
@@ -4758,7 +4998,8 @@ export type InternalTeamFeatureKey =
   | "ai_api"
   | "referral_v4"
   | "wallet_topup"
-  | "tier_balance_route";
+  | "tier_balance_route"
+  | "cashback_bands";
 
 export interface InternalTeamFeature {
   key: InternalTeamFeatureKey;

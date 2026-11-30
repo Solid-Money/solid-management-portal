@@ -29,6 +29,9 @@ import {
   TierGrid,
   ToggleField,
 } from "@/components/config/config-fields";
+import CashbackBandsConfigSection, {
+  CashbackBandsCapsNote,
+} from "@/components/config/cashback-bands-config";
 import ReferralV4ConfigSection from "@/components/config/referral-v4-config";
 import TierBalanceConfigSection from "@/components/config/tier-balance-config";
 import TierEmailModal from "@/components/tier-email-modal";
@@ -1397,6 +1400,10 @@ export default function RewardsConfigPage() {
               />
             </TierCard>
           </TierGrid>
+          {/* The caps stay: cardholders the bands do not cover are still
+              held to them. The tier percentages above are the bands' full
+              rates too. */}
+          <CashbackBandsCapsNote />
           <button
             onClick={saveCashbackConfig}
             disabled={saving || !hasChanges("cashback")}
@@ -1406,6 +1413,10 @@ export default function RewardsConfigPage() {
             Save Cashback Config
           </button>
         </ConfigSection>
+
+        {/* Spend bands in place of the caps above (T-284). Their own
+            endpoints, with a server preview before every save. */}
+        <CashbackBandsConfigSection />
 
         {/* Yield Boost */}
         <ConfigSection

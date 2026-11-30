@@ -71,6 +71,11 @@ import {
   TierBalanceRunRequest,
   TierBalanceRunResult,
   TierBalanceUserView,
+  CashbackBandsConfigUpdate,
+  CashbackBandsOverview,
+  CashbackBandsPreview,
+  CashbackBandsPreviewRequest,
+  CashbackBandsUserView,
 } from "@/types";
 
 declare module "axios" {
@@ -1276,6 +1281,54 @@ export const updateTierBalanceConfig = (body: TierBalanceConfigUpdate) =>
  */
 export const runTierBalance = (body: TierBalanceRunRequest) =>
   api.post<{ data: TierBalanceRunResult }>("/admin/v1/tier-balance/run", body);
+
+// --- Config → Rewards: Cashback bands (T-284) --------------------------------
+
+/**
+ * The cashback bands' config and where they stand this month: users and spend
+ * counted, users past their band, tagged team members, grandfathered paid
+ * Prime subscriptions, and the tiers' full rates (read-only here).
+ *
+ * Quiet: the section says so itself when the backend does not serve it yet.
+ */
+export const getCashbackBandsOverview = () =>
+  api.get<{ data: CashbackBandsOverview }>("/admin/v1/cashback-bands", {
+    quietErrors: true,
+  });
+
+/**
+ * What saving these changes would do — the changes, warnings, and a month of
+ * purchases priced on the caps and on the proposed bands — without saving.
+ * `month` ('YYYY-MM') picks the simulated month; omit it for the server's
+ * default (the last full month).
+ */
+export const previewCashbackBandsConfig = (body: CashbackBandsPreviewRequest) =>
+  api.post<{ data: CashbackBandsPreview }>(
+    "/admin/v1/cashback-bands/preview",
+    body,
+  );
+
+/**
+ * Save config changes. Only send what was previewed, with the preview's
+ * `revision` as `expectedRevision`: the server answers 409 when the settings
+ * changed since. The admin identity comes from the Firebase token server-side.
+ */
+export const updateCashbackBandsConfig = (body: CashbackBandsConfigUpdate) =>
+  api.patch<{ data: CashbackBandsOverview }>("/admin/v1/cashback-bands", body);
+
+/**
+ * This user's band this month: whether they are on the bands and why, their
+ * spend against the tier's limit, the rate they earn now, and the purchases
+ * counted, newest first.
+ *
+ * Quiet: a side card on the user page, which shows its own state when the read
+ * fails (or the backend predates the bands).
+ */
+export const getUserCashbackBands = (userId: string) =>
+  api.get<{ data: CashbackBandsUserView }>(
+    `/admin/v1/cashback-bands/users/${encodeURIComponent(userId)}`,
+    { quietErrors: true },
+  );
 
 // --- Config → Countries ----------------------------------------------------
 

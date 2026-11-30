@@ -25,6 +25,7 @@ import DepositSummaryCard from "@/components/deposit-summary-card";
 import UserErrors from "@/components/errors/user-errors";
 import UserCardPanel from "@/components/user/user-card-panel";
 import UserCardCreditCard from "@/components/user/user-card-credit-card";
+import UserCashbackBandsCard from "@/components/user/user-cashback-bands-card";
 import UserCashbackCard from "@/components/user/user-cashback-card";
 import UserRtfCard from "@/components/user/user-rtf-card";
 import UserSafeRecoveryCard from "@/components/user/user-safe-recovery-card";
@@ -407,6 +408,11 @@ export default function UserDetailPage({
               "I hold enough in Earn, why am I not Prime?" is answered here. */}
           <SectionAnchor id="user-tier-balance">
             <UserTierBalanceCard userId={id} />
+          </SectionAnchor>
+          {/* The month's cashback band beside the tier that sets it: "why did
+              this purchase only earn 1%?" is answered here. */}
+          <SectionAnchor id="user-cashback-bands">
+            <UserCashbackBandsCard userId={id} />
           </SectionAnchor>
 
           <SectionAnchor id="user-tier-trial">
