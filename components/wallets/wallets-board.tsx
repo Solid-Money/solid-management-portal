@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
   AlertTriangle,
@@ -31,16 +31,23 @@ import {
   chainStatuses,
   formatAge,
   formatAmount,
+  formatAtLeast,
   formatRunway,
   getWalletFlow,
   getWalletPlans,
   groupByRole,
+  groupPlanGaps,
   indexPlans,
+  listJoin,
   monitoredAssets,
   planKey,
   severityOf,
   truncateAddress,
   assetVerdict,
+  assetCostPerDay,
+  assetHistoryNote,
+  assetOwedNow,
+  assetReading,
   assetRefillPlan,
   assetRunwayDays,
   walletSeverity,
@@ -50,6 +57,7 @@ import {
 import WalletAssetModal from "@/components/wallets/wallet-asset-modal";
 import ThresholdEditor from "@/components/wallets/threshold-editor";
 import { useAnchorPing } from "@/components/wallets/use-anchor-ping";
+import { useTreasurySettings } from "@/components/wallets/use-treasury-settings";
 import {
   anchorNamesWallet,
   assetAnchorId,
@@ -78,8 +86,33 @@ export default function WalletsBoard({
   onRefillableChange?: (items: WalletAssetPlan[]) => void;
 }) {
   const [target, setTarget] = useState<AssetTarget | null>(null);
-  const [flowForTarget, setFlowForTarget] = useState<WalletAssetFlow | undefined>();
   const { anchor, pinging } = useAnchorPing();
+  const settings = useTreasurySettings();
+
+  /**
+   * The open popup's flow, read live rather than captured at click time.
+   *
+   * Same query key as the card's own flow call, so this shares its cache and
+   * fetches nothing extra. Captured at click, a popup opened before that call
+   * finished kept an empty flow — and with it no queued-refund warning and no
+   * send amount — until it was closed and reopened.
+   */
+  const { data: targetWalletFlow } = useQuery({
+    queryKey: ["wallet-flow", target?.wallet.name],
+    queryFn: () => getWalletFlow(target?.wallet.name ?? "", 7),
+    enabled: target != null,
+    staleTime: 5 * 60 * 1000,
+  });
+  const flowForTarget = useMemo(
+    () =>
+      target
+        ? targetWalletFlow?.assets.find(
+            (asset) =>
+              asset.chainId === target.chainId && asset.asset === target.asset
+          )
+        : undefined,
+    [target, targetWalletFlow]
+  );
 
   const { data, isLoading, error } = useQuery<WalletStatusResponse>({
     queryKey: ["wallets"],
@@ -162,6 +195,27 @@ export default function WalletsBoard({
     );
   }, [data, filter, planIndex, plansReady, anchor]);
 
+  /**
+   * The detail each shown card has read, if it has read one.
+   *
+   * The cards' own cache entries, watched and never fetched from here, so the
+   * board sees the same flow a card colours its tokens from (a card keeps
+   * using its flow after it is collapsed). Used to tell which tokens take
+   * their colour from the live status alone.
+   */
+  const shownWallets = useMemo(
+    () => groups.flatMap((group) => group.wallets),
+    [groups]
+  );
+  const cardFlows = useQueries({
+    queries: shownWallets.map((wallet) => ({
+      queryKey: ["wallet-flow", wallet.name],
+      queryFn: () => getWalletFlow(wallet.name, 7),
+      enabled: false,
+      staleTime: 5 * 60 * 1000,
+    })),
+  });
+
   if (isLoading) {
     return (
       <div className="flex h-64 items-center justify-center">
@@ -182,7 +236,7 @@ export default function WalletsBoard({
     return <Notice>No wallets configured.</Notice>;
   }
 
-  const shown = groups.flatMap((group) => group.wallets);
+  const shown = shownWallets;
   const severities = shown.map(
     (wallet) =>
       walletVerdictSeverity(wallet, planIndex, plansReady) ??
@@ -190,11 +244,55 @@ export default function WalletsBoard({
   );
   const criticalCount = severities.filter((s) => s === 0).length;
   const lowCount = severities.filter((s) => s === 1).length;
+  // A token is coloured from the live status only when neither a plan row
+  // nor its card's flow gives it a verdict, in the order `assetVerdict`
+  // reads them: the plans are still loading or failed, or it is on an
+  // inactive wallet the plans skip, and its card has not read a verdict.
+  const flowByWallet = new Map(
+    shownWallets.map((wallet, index) => [wallet.name, cardFlows[index]?.data])
+  );
+  const statusColoured = shown.some((wallet) => {
+    const flow = flowByWallet.get(wallet.name);
+    return wallet.chains.some((chain) =>
+      monitoredAssets(chain).some(
+        (reading) =>
+          !planIndex.has(planKey(wallet.name, chain.chainId, reading.asset)) &&
+          flow?.assets.find(
+            (asset) =>
+              asset.chainId === chain.chainId && asset.asset === reading.asset
+          )?.verdict == null
+      )
+    );
+  });
 
   return (
     // Lands on its own anchors (opening the card, pinging the row), so the
     // page-wide section scroller leaves everything in here alone.
     <div data-anchor-self className="space-y-5">
+      {/* The backend falls back to the starting settings rather than failing
+          the page, and says so. Without this, a 3-day floor an admin just set
+          to 5 reads as the edit not having saved. Worded for the response
+          that fell back: the plans carry every verdict, floor and refill
+          amount, while the status only colours a token that neither a plan
+          row nor its card's flow gives a verdict (against a fixed threshold's
+          critical share), so its notice shows only when such a token is on
+          screen. A card that has read its own detail says so in its header,
+          opened or not. */}
+      {plans?.settingsUnavailable ? (
+        <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          The Treasury settings could not be read just now, so the colours,
+          floors and refill amounts below use their starting values rather
+          than the saved ones. The saved settings apply again on the next
+          refresh once they can be read.
+        </div>
+      ) : data.settingsUnavailable && statusColoured ? (
+        <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          The Treasury settings could not be read for the live balances just
+          now, so a token below with no cover plan, and no verdict from its
+          opened card, is coloured against the starting critical share of its
+          threshold rather than the saved one.
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-gray-500">
           Balances as of {new Date(data.lastUpdated).toLocaleString()}
@@ -212,17 +310,25 @@ export default function WalletsBoard({
         {plansReady && criticalCount > 0 && (
           <span
             className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white"
-            title="Inside a day of running out, or holding funds that should have moved on."
+            title={
+              settings
+                ? `At or under ${settings.criticalDays} days of cover (Critical at), or holding funds that should have moved on. The only level that reaches Slack.`
+                : "At or under the critical days of cover set on this page, or holding funds that should have moved on. The only level that reaches Slack."
+            }
           >
-            {criticalCount} need funding today
+            {criticalCount} critical
           </span>
         )}
         {plansReady && lowCount > 0 && (
           <span
             className="rounded-full bg-yellow-100 px-2 py-0.5 text-xs font-medium text-yellow-800"
-            title="Inside its floor — worth funding this week."
+            title={
+              settings
+                ? `At or under ${settings.lowDays} days of cover (Low at). Worth funding soon; never sent to Slack.`
+                : "At or under the low days of cover set on this page. Worth funding soon; never sent to Slack."
+            }
           >
-            {lowCount} need funding this week
+            {lowCount} low
           </span>
         )}
         <span className="ml-auto text-xs text-gray-500">
@@ -240,14 +346,7 @@ export default function WalletsBoard({
         </div>
       )}
 
-      {plans && plans.gaps.length > 0 && (
-        <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
-          No transfer history for{" "}
-          {plans.gaps.map((gap) => gap.walletName).join(", ")}, so{" "}
-          {plans.gaps.length === 1 ? "it is" : "they are"} judged against
-          configured thresholds rather than days of cover.
-        </div>
-      )}
+      {plans && plans.gaps.length > 0 && <GapsNotice plans={plans} />}
 
       {shown.length === 0 && <Notice>No {filter} wallets to display.</Notice>}
 
@@ -271,14 +370,13 @@ export default function WalletsBoard({
                 plansReady={plansReady}
                 anchor={anchor}
                 pinging={pinging}
-                onOpenAsset={(chain, asset, flow) => {
+                onOpenAsset={(chain, asset) => {
                   setTarget({
                     wallet,
                     chainId: chain.chainId,
                     chainName: chain.chainName,
                     asset,
                   });
-                  setFlowForTarget(flow);
                 }}
               />
             ))}
@@ -316,11 +414,7 @@ function WalletCard({
   /** The row a Slack link asked for, if this page was opened by one. */
   anchor?: string;
   pinging: boolean;
-  onOpenAsset: (
-    chain: ChainBalance,
-    asset: WalletAsset,
-    flow?: WalletAssetFlow
-  ) => void;
+  onOpenAsset: (chain: ChainBalance, asset: WalletAsset) => void;
 }) {
   /**
    * Null until somebody clicks, then their choice.
@@ -403,10 +497,34 @@ function WalletCard({
       wallet.chains.some((chain) =>
         monitoredAssets(chain).some(
           (reading) =>
-            assetRefillPlan(planFor(chain.chainId, reading.asset))?.belowFloor
+            assetRefillPlan(
+              planFor(chain.chainId, reading.asset),
+              flowByKey.get(`${chain.chainId}:${reading.asset}`)
+            )?.belowFloor
         )
       ),
-    [wallet.chains, planFor]
+    [wallet.chains, planFor, flowByKey]
+  );
+
+  /**
+   * Whether any asset has queued refunds its balance cannot pay.
+   *
+   * Read from the flow when there is no plan, so the warning still shows when
+   * the board-wide plans call has failed and the card's own flow says
+   * refunds are waiting — a live status can read OK while they are.
+   */
+  const queueShort = useMemo(
+    () =>
+      wallet.chains.some((chain) =>
+        monitoredAssets(chain).some(
+          (reading) =>
+            (assetOwedNow(
+              planFor(chain.chainId, reading.asset),
+              flowByKey.get(`${chain.chainId}:${reading.asset}`)
+            )?.clearAmount ?? 0) > 0
+        )
+      ),
+    [wallet.chains, planFor, flowByKey]
   );
 
   /**
@@ -477,7 +595,8 @@ function WalletCard({
   const worstCause = rows.find((row) => row.plan?.cause)?.plan?.cause;
 
   /**
-   * A healthy asset heading for its floor inside the week.
+   * A healthy asset heading for its floor inside the heads-up window, which
+   * the backend applies when it marks the row's urgency `info`.
    *
    * Only shown when nothing is already wrong: on a card that is red, a note
    * about next Tuesday is noise competing with today's problem.
@@ -615,11 +734,26 @@ function WalletCard({
             </p>
           )}
 
+          {/* The board's notice covers the plans. A row reads this card's
+              own detail only when it has no plan row, so the notice shows
+              only when such a row exists. In the header rather than the
+              opened section: a collapsed card keeps colouring its chips from
+              the detail it read. */}
+          {flow?.settingsUnavailable &&
+            rows.some((row) => !row.plan && row.flow) && (
+              <p className="mt-1 text-xs text-amber-700">
+                The Treasury settings could not be read for this wallet just
+                now, so the colours, floors and refill amounts of its tokens
+                without a cover plan use their starting values rather than the
+                saved ones.
+              </p>
+            )}
+
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <AddressChip address={wallet.address} />
             {rows
               .slice(0, 4)
-              .map(({ chain, reading, verdict, refill, runwayDays }) => (
+              .map(({ chain, reading, verdict, refill, runwayDays, plan }) => (
                 <AssetChip
                   key={`${chain.chainId}:${reading.asset}`}
                   label={reading.label}
@@ -629,6 +763,7 @@ function WalletCard({
                   plan={refill}
                   verdict={verdict}
                   runwayDays={runwayDays}
+                  daysToFloor={plan?.forecast?.daysToFloor}
                 />
               ))}
             {rows.length > 4 && (
@@ -694,7 +829,7 @@ function WalletCard({
                     chain.chainId,
                     reading.asset
                   )}
-                  onClick={() => onOpenAsset(chain, reading.asset, assetFlow)}
+                  onClick={() => onOpenAsset(chain, reading.asset)}
                   className={`cursor-pointer scroll-mt-24 hover:bg-indigo-50/50 ${
                     anchor ===
                     assetAnchorId(wallet.name, chain.chainId, reading.asset)
@@ -739,12 +874,18 @@ function WalletCard({
                            made a wallet with under a day of cover look like it
                            had three, and its CRITICAL badge look wrong. The
                            number qualifies the floor, never the runway. */
-                        <span
-                          className="ml-1 text-gray-400"
-                          title={`The floor is ${refill.floorDays} days at the measured cost, rather than the fixed ${formatAmount(reading.threshold)} configured. Time left is in the Runway column.`}
-                        >
-                          ({refill.floorDays}-day floor)
-                        </span>
+                        <FloorNote
+                          refill={refill}
+                          threshold={
+                            plan?.threshold ??
+                            assetFlow?.threshold ??
+                            reading.threshold
+                          }
+                          overridden={plan?.thresholdSource === "override"}
+                          costPerDay={
+                            plan?.realCostPerDay ?? assetFlow?.realCostPerDay
+                          }
+                        />
                       )}
                       {plan?.isResidue && (
                         <span
@@ -764,6 +905,7 @@ function WalletCard({
                       plan={plan}
                       flow={assetFlow}
                       runwayDays={runwayDays}
+                      verdict={verdict}
                     />
                   </td>
                   <td className="px-4 py-2 text-xs text-gray-600">
@@ -782,8 +924,10 @@ function WalletCard({
 
           {/* Also shown when nothing has tripped its configured threshold but
               an asset is inside its measured floor — the Connect Wallet FUSE
-              case, comfortably above a stale 1,000 and under a day of cover. */}
-          {((severity != null && severity < 2) || belowFloor) && (
+              case, comfortably above a stale 1,000 and under a day of cover —
+              or has refunds queued that it cannot pay. Not unconditional: on a
+              healthy wallet it would nag to top every asset up to ten days. */}
+          {((severity != null && severity < 2) || belowFloor || queueShort) && (
             <TopUpInstruction
               wallet={wallet}
               flowByAsset={flowByKey}
@@ -813,7 +957,20 @@ function WalletCard({
  * operator to send 200 USDC to the Card Deposit Manager, which is the one
  * action its own config says must never be taken. A balance there is a user's
  * card deposit that never reached their card.
+ *
+ * Payouts already queued behind a balance — card refunds waiting on a top-up —
+ * get a line of their own, above the cover figure. It is the smallest send
+ * that gets somebody paid, and folding it into "N days of cover" hid the one
+ * number an operator needs first.
  */
+/** One amount to send on a chain, and what it buys. */
+interface TopUpNeed {
+  /** A minimum (a floor, a queue) or the larger cover target. */
+  kind: "minimum" | "cover";
+  text: string;
+  detail: string;
+}
+
 function TopUpInstruction({
   wallet,
   flowByAsset,
@@ -824,15 +981,23 @@ function TopUpInstruction({
   planFor: (chainId: number, asset: WalletAsset) => WalletAssetPlan | undefined;
 }) {
   const stuck: Array<{ chainName: string; text: string }> = [];
+  const queued: Array<{
+    chainId: number;
+    chainName: string;
+    text: string;
+    count: number;
+    owed: string;
+    oldestAt?: string;
+  }> = [];
 
   const shortfalls = wallet.chains
     .map((chain) => ({
       chain,
-      needs: monitoredAssets(chain)
-        .map((reading) => {
+      needs: monitoredAssets(chain).flatMap((reading): TopUpNeed[] => {
           const assetPlan = planFor(chain.chainId, reading.asset);
           const flow = flowByAsset.get(`${chain.chainId}:${reading.asset}`);
           const refill = assetRefillPlan(assetPlan, flow);
+          const owedNow = assetOwedNow(assetPlan, flow);
 
           if (assetPlan?.isResidue) {
             if (assetPlan.verdict === "CRITICAL") {
@@ -841,30 +1006,85 @@ function TopUpInstruction({
                 text: `${formatAmount(reading.balance)} ${reading.label}`,
               });
             }
-            return null;
+            return [];
+          }
+
+          if (owedNow && owedNow.count > 0 && owedNow.clearAmount > 0) {
+            queued.push({
+              chainId: chain.chainId,
+              chainName: chain.chainName,
+              text: `${formatAtLeast(owedNow.clearAmount)} ${reading.label}`,
+              count: owedNow.count,
+              owed: `${formatAmount(owedNow.amount)} ${reading.label}`,
+              ...(owedNow.oldestAt ? { oldestAt: owedNow.oldestAt } : {}),
+            });
           }
 
           if (refill?.refillAmount && refill.refillAmount > 0) {
-            return {
-              text: `${formatAmount(refill.refillAmount)} ${reading.label}`,
-              detail: `brings it to ${refill.targetDays} days of cover`,
+            const cover: TopUpNeed = {
+              kind: "cover",
+              // Rounded up: sending the figure shown must reach the target.
+              text: `${formatAtLeast(refill.refillAmount)} ${reading.label}`,
+              detail:
+                refill.owedAmount && refill.owedAmount > 0
+                  ? `pays the queued refunds and brings it to ${refill.targetDays} days of cover`
+                  : `brings it to ${refill.targetDays} days of cover`,
             };
+            // The least that clears the floor, beside the cover target: one
+            // "24,974 for ten days" read as the minimum when 4,768 was enough
+            // to stop it being urgent. Net of queued payouts, as the floor is,
+            // and against the balance the plan was worked out from: the live
+            // status can have moved on, refunds paid, while the plan's owed
+            // amount has not.
+            const planned = assetReading(assetPlan, flow)?.balance;
+            const toFloor =
+              refill.floorAmount -
+              (Number(planned ?? reading.balance) - (refill.owedAmount ?? 0));
+            return Number.isFinite(toFloor) &&
+              toFloor > 0 &&
+              toFloor < refill.refillAmount
+              ? [
+                  {
+                    kind: "minimum",
+                    text: `${formatAtLeast(toFloor)} ${reading.label}`,
+                    detail:
+                      refill.floorBasis === "minimum"
+                        ? "reaches the minimum set on this asset"
+                        : `reaches the ${refill.floorDays}-day floor`,
+                  },
+                  cover,
+                ]
+              : [cover];
+          }
+          if (owedNow && owedNow.clearAmount > 0) {
+            // No cost measured yet, but the queue is a figure in its own right.
+            return [
+              {
+                kind: "minimum",
+                text: `${formatAtLeast(owedNow.clearAmount)} ${reading.label}`,
+                detail: "pays the queued refunds — no cost measured yet for cover",
+              },
+            ];
           }
           // No measured cost to plan from, so fall back to the fixed floor.
           const verdict = assetVerdict(reading.status, assetPlan, flow);
           if (verdict === "LOW" || verdict === "CRITICAL") {
-            return {
-              text: `${formatAmount(reading.threshold)} ${reading.label}`,
-              detail: "its configured floor — no cost measured yet",
-            };
+            return [
+              {
+                kind: "minimum",
+                text: `${formatAmount(reading.threshold)} ${reading.label}`,
+                detail: "its configured floor — no cost measured yet",
+              },
+            ];
           }
-          return null;
-        })
-        .filter((need): need is NonNullable<typeof need> => need !== null),
+          return [];
+        }),
     }))
     .filter((row) => row.needs.length > 0);
 
-  if (shortfalls.length === 0 && stuck.length === 0) return null;
+  if (shortfalls.length === 0 && stuck.length === 0 && queued.length === 0) {
+    return null;
+  }
 
   return (
     <div className="border-t border-gray-200 px-4 py-3">
@@ -875,19 +1095,54 @@ function TopUpInstruction({
           Investigate where it stopped.
         </p>
       ))}
-      {shortfalls.map(({ chain, needs }) => (
-        <p key={chain.chainId} className="text-sm text-gray-800">
-          Send at least{" "}
-          <strong>{needs.map((need) => need.text).join(" and ")}</strong> on{" "}
-          {chain.chainName} to{" "}
-          <code className="rounded bg-gray-100 px-1 py-0.5 font-mono text-xs">
-            {wallet.address}
-          </code>
-          <span className="ml-1 text-xs text-gray-500">
-            ({needs[0].detail})
-          </span>
+      {queued.map((row) => (
+        <p
+          key={`queued-${row.chainId}-${row.text}`}
+          className="mb-1 text-sm text-red-900"
+        >
+          <strong>
+            {row.count} queued {row.count === 1 ? "refund" : "refunds"} (
+            {row.owed}) cannot be paid.
+          </strong>{" "}
+          Send at least <strong>{row.text}</strong> on {row.chainName} to clear{" "}
+          {row.count === 1 ? "it" : "them"}
+          {row.oldestAt ? (
+            <span className="text-xs text-red-800">
+              {" "}
+              — oldest waiting {formatAge(row.oldestAt)}
+            </span>
+          ) : null}
+          . The Refund queue tab lists them.
         </p>
       ))}
+      {shortfalls.flatMap(({ chain, needs }) =>
+        // One line per kind, minimums first. "To reach", not "send at least",
+        // for a cover target: reading a target as a minimum is how 18K looked
+        // like a requirement. A configured floor or a queue really is one, and
+        // a chain with both must not label the target as a minimum too.
+        (["minimum", "cover"] as const).map((kind) => {
+          const group = needs.filter((need) => need.kind === kind);
+          if (group.length === 0) return null;
+          return (
+            <p key={`${chain.chainId}-${kind}`} className="text-sm text-gray-800">
+              {kind === "cover" ? "To reach target cover, send" : "Send at least"}{" "}
+              {group.map((need, index) => (
+                <span key={need.text}>
+                  {index > 0 && " and "}
+                  <strong>{need.text}</strong>
+                  <span className="ml-1 text-xs text-gray-500">
+                    ({need.detail})
+                  </span>
+                </span>
+              ))}{" "}
+              on {chain.chainName} to{" "}
+              <code className="rounded bg-gray-100 px-1 py-0.5 font-mono text-xs">
+                {wallet.address}
+              </code>
+            </p>
+          );
+        })
+      )}
       {shortfalls.length > 0 && wallet.topUpHint && (
         <p className="mt-2 text-xs text-indigo-900">{wallet.topUpHint}</p>
       )}
@@ -909,11 +1164,11 @@ function CostCell({
   plan?: WalletAssetPlan;
   flow?: WalletAssetFlow;
 }) {
-  // The cost comes from the plan, because the floor shown one column to the
-  // left is that cost times the floor days — quoting a flow-measured cost
-  // beside a plan-derived floor makes the arithmetic on screen not add up.
-  const measured = plan?.realCostPerDay ?? flow?.realCostPerDay;
-  const isFloat = plan?.isFloat ?? flow?.isFloat ?? false;
+  // The cost comes from the same read as the runway and the floor shown one
+  // column to the left, which is that cost times the floor days — quoting a
+  // flow-measured cost beside a plan-derived floor makes the arithmetic on
+  // screen not add up.
+  const { measured, estimate, isFloat } = assetCostPerDay(plan, flow);
 
   if (measured == null && !flow) {
     return <span className="text-gray-400">—</span>;
@@ -922,8 +1177,8 @@ function CostCell({
   const cost =
     measured != null
       ? formatAmount(measured)
-      : flow && !isFloat && flow.outflowPerDay > 0
-      ? `~${formatAmount(flow.outflowPerDay)}`
+      : estimate != null
+      ? `~${formatAmount(estimate)}`
       : "—";
 
   return (
@@ -935,7 +1190,9 @@ function CostCell({
             ? "Measured from balance history net of top-ups, so gas burned as fees is included and money passing through to users is not."
             : isFloat
             ? "No cost measured yet. Gross outflow is not shown here because on this asset it is a user's money leaving, not ours."
-            : "Estimated from transfers out only — gas spent as fees is not counted, so this is optimistic."
+            : estimate != null
+            ? "Estimated from transfers out only — gas spent as fees is not counted, so this is optimistic."
+            : "No cost measured yet."
         }
       >
         {cost}
@@ -955,23 +1212,136 @@ function CostCell({
   );
 }
 
+/**
+ * What the "(… floor)" note beside a balance says set the floor.
+ *
+ * The threshold pencil sits on the same line, so the note has to say whether
+ * that number is the floor, under it, or not in use — otherwise an edit that
+ * changes nothing on screen reads as an edit that did not save.
+ */
+function FloorNote({
+  refill,
+  threshold,
+  overridden,
+  costPerDay,
+}: {
+  refill: WalletRefillPlan;
+  threshold: string;
+  overridden: boolean;
+  costPerDay?: number;
+}) {
+  const daysFloor =
+    costPerDay != null ? formatAmount(costPerDay * refill.floorDays) : null;
+  const title =
+    refill.floorBasis === "minimum"
+      ? `The floor is the ${formatAmount(refill.floorAmount)} minimum set on this asset.${
+          daysFloor
+            ? ` ${refill.floorDays} days at the measured cost would only be ${daysFloor}.`
+            : ""
+        } Time left is in the Runway column.`
+      : overridden
+      ? `The floor is ${refill.floorDays} days at the measured cost, which is above the ${formatAmount(threshold)} minimum set here. Time left is in the Runway column.`
+      : `The floor is ${refill.floorDays} days at the measured cost. The configured ${formatAmount(threshold)} only applies until a cost is measured. Set a threshold here to hold a minimum. Time left is in the Runway column.`;
+
+  /* "{n}-day floor", not "({n}d)". The short form sat beside a balance in a
+     row whose other column reads "~23h left" and was taken for days remaining
+     — which made a wallet with under a day of cover look like it had three,
+     and its CRITICAL badge look wrong. The number qualifies the floor, never
+     the runway. */
+  return (
+    <span className="ml-1 text-gray-400" title={title}>
+      {refill.floorBasis === "minimum"
+        ? "(minimum floor)"
+        : `(${refill.floorDays}-day floor)`}
+    </span>
+  );
+}
+
+/**
+ * Which wallets are judged on configured thresholds because their transfer
+ * history is missing, and which only on one chain whose history is still
+ * being read in or could not be updated.
+ *
+ * Named once each: a chain gap is reported per chain, and a wallet listed
+ * twice read as two problems. The backend's reasons are on hover, since they
+ * carry indexer errors nobody needs to read unless they are looking into it.
+ */
+function GapsNotice({ plans }: { plans: WalletPlansResponse }) {
+  const { whole, partial, title } = groupPlanGaps(plans);
+
+  return (
+    <div
+      className="space-y-1 rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900"
+      title={title}
+    >
+      {whole.length > 0 && (
+        <p>
+          No transfer history for {whole.join(", ")}, so{" "}
+          {whole.length === 1 ? "it is" : "they are"} judged against configured
+          thresholds rather than days of cover.
+        </p>
+      )}
+      {partial.length > 0 && (
+        <p>
+          Top-ups not yet fully on record for{" "}
+          {partial
+            .map(({ walletName, chains }) => `${walletName} on ${listJoin(chains)}`)
+            .join("; ")}
+          , so no cost is measured there — a missed top-up would read as
+          spend. Those assets are judged against configured thresholds until
+          the history is read in.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Whether an asset reaches its floor within the heads-up window — the test
+ * the backend's `info` urgency applies (`daysToFloor <= headsUpDays`). False
+ * with no measured forecast or no settings yet: neutral, not a guess.
+ */
+function withinHeadsUp(
+  daysToFloor: number | undefined,
+  headsUpDays: number | undefined
+): boolean {
+  return (
+    daysToFloor != null && headsUpDays != null && daysToFloor <= headsUpDays
+  );
+}
+
 function RunwayCell({
   plan,
   flow,
   runwayDays,
+  verdict,
 }: {
   plan?: WalletAssetPlan;
   flow?: WalletAssetFlow;
   runwayDays?: number;
+  verdict: BalanceStatus;
 }) {
+  const headsUpDays = useTreasurySettings()?.headsUpDays;
   // Same read as the chip above it, which already quotes days of cover on
-  // anything inside a week. Two different runways for one asset on one screen
-  // is the contradiction this page exists to remove.
-  const snapshotCount = plan?.snapshotCount ?? flow?.snapshotCount;
-  const basis = plan?.runwayBasis ?? flow?.runwayBasis;
+  // anything inside the heads-up window. Two different runways for one asset
+  // on one screen is the contradiction this page exists to remove.
+  const reading = assetReading(plan, flow);
+  const snapshotCount = reading?.snapshotCount;
+  const basis = reading?.runwayBasis;
 
   if (runwayDays == null) {
     if (snapshotCount == null) return <span className="text-gray-400">—</span>;
+    // A blank runway because the top-ups could not all be read is not "not
+    // draining": the cost was withheld, not found to be zero. Saying the
+    // latter beside an empty wallet is the reading this guards against.
+    const historyNote = assetHistoryNote(plan, flow);
+    if (historyNote && snapshotCount >= 2) {
+      return (
+        <span className="text-xs text-amber-700" title={historyNote}>
+          history incomplete
+        </span>
+      );
+    }
     return (
       <span
         className="text-xs text-gray-400"
@@ -986,12 +1356,22 @@ function RunwayCell({
     );
   }
 
-  // Under a week of cover is worth funding this week whatever the threshold
-  // says — a wallet at 3x its floor with two days left needs money today.
-  const urgent = runwayDays < 7;
+  // Amber once the asset reaches its floor within the heads-up window (a
+  // Treasury setting) — the same days-to-floor and the same comparison the
+  // backend's heads-up note uses, so the note and the colour cannot disagree.
+  // Red is kept for a CRITICAL verdict only: red runway beside a status that
+  // says OK or LOW read as the page contradicting itself. Neutral with no
+  // measured forecast, and until the settings load, rather than a guess.
+  const daysToFloor = plan?.forecast?.daysToFloor;
+  const tone =
+    verdict === "CRITICAL"
+      ? "font-medium text-red-700"
+      : withinHeadsUp(daysToFloor, headsUpDays)
+      ? "font-medium text-amber-700"
+      : "text-gray-700";
   return (
     <span
-      className={urgent ? "font-medium text-red-700" : "text-gray-700"}
+      className={tone}
       title={
         basis === "measured"
           ? "Measured from balance history, gas fees included."
@@ -1021,6 +1401,7 @@ function AssetChip({
   plan,
   verdict,
   runwayDays,
+  daysToFloor,
 }: {
   label: string;
   chainName: string;
@@ -1029,7 +1410,10 @@ function AssetChip({
   plan?: WalletRefillPlan;
   verdict: BalanceStatus;
   runwayDays?: number;
+  /** Days until it reaches its floor, from the backend's forecast. */
+  daysToFloor?: number;
 }) {
+  const headsUpDays = useTreasurySettings()?.headsUpDays;
   const tone =
     verdict === "CRITICAL"
       ? "bg-red-100 text-red-900 border-red-200"
@@ -1044,13 +1428,15 @@ function AssetChip({
       className={`rounded border px-1.5 py-0.5 text-[11px] ${tone}`}
       title={
         plan
-          ? `${label} on ${chainName}: ${balance} held against a floor of ${formatAmount(floor)}, which is ${plan.floorDays} days at the measured cost. Configured threshold is ${formatAmount(threshold)}.`
+          ? plan.floorBasis === "minimum"
+            ? `${label} on ${chainName}: ${balance} held against a floor of ${formatAmount(floor)}, the minimum set on this asset.`
+            : `${label} on ${chainName}: ${balance} held against a floor of ${formatAmount(floor)}, which is ${plan.floorDays} days at the measured cost. Configured threshold is ${formatAmount(threshold)}.`
           : `${label} on ${chainName}: ${balance} held against a floor of ${threshold}`
       }
     >
       {label} {formatAmount(balance)}
       <span className="opacity-60"> / {formatAmount(floor)}</span>
-      {runwayDays != null && runwayDays < 7 && (
+      {runwayDays != null && withinHeadsUp(daysToFloor, headsUpDays) && (
         /* "left", so a duration next to two amounts cannot be read as a third. */
         <span className="ml-1 font-medium">
           · {formatRunway(runwayDays)} left

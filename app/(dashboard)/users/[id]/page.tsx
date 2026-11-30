@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect } from "react";
+import { use, useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import {
@@ -9,12 +9,16 @@ import {
   Eye,
   Loader2,
   ShieldAlert,
+  ShieldOff,
   Snowflake,
 } from "lucide-react";
 
-import api, { getUserCard } from "@/lib/api";
+import api, { getUserCard, getUserCounterpartyNames } from "@/lib/api";
+import { buildCounterpartyNames } from "@/lib/transfer-presentation";
 import { Activity, Balance, User, UserCardOverview } from "@/types";
 import ActivityList from "@/components/activity-list";
+import ResyncActivityDialog from "@/components/user/resync-activity-dialog";
+import RestoreHiddenActivityDialog from "@/components/user/restore-hidden-activity-dialog";
 import BalancesCard from "@/components/balances-card";
 import CardTransactionsTable from "@/components/card-transactions-table";
 import DepositSummaryCard from "@/components/deposit-summary-card";
@@ -23,7 +27,9 @@ import UserCardPanel from "@/components/user/user-card-panel";
 import UserCardCreditCard from "@/components/user/user-card-credit-card";
 import UserCashbackCard from "@/components/user/user-cashback-card";
 import UserRtfCard from "@/components/user/user-rtf-card";
+import UserSafeRecoveryCard from "@/components/user/user-safe-recovery-card";
 import UserAuditLogCard from "@/components/user/user-audit-log-card";
+import UserAppPerformanceCard from "@/components/user/user-app-performance-card";
 import UserErrorsCard from "@/components/user/user-errors-card";
 import UserCashbackRateCard from "@/components/user/user-cashback-rate-card";
 import UserSupportCard from "@/components/user/user-support-card";
@@ -37,6 +43,7 @@ import UserReferralV4Card from "@/components/user/user-referral-v4-card";
 import UserRewardsCard from "@/components/user/user-rewards-card";
 import UserSavingsCard from "@/components/user/user-savings-card";
 import UserTierMembershipCard from "@/components/user/user-tier-membership-card";
+import UserTierBalanceCard from "@/components/user/user-tier-balance-card";
 import UserTierTrialCard from "@/components/user/user-tier-trial-card";
 import { Badge } from "@/components/ui/badge";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -110,6 +117,20 @@ export default function UserDetailPage({
         })
       ).data,
   });
+
+  // How the user's app names transfer counterparties (contacts, their own
+  // wallets, Solid's), so the activity tab reads "Sent to Alice" where they do.
+  // Best-effort: without it the titles fall back to short addresses.
+  const { data: counterpartyNameList } = useQuery({
+    queryKey: ["user-counterparty-names", id],
+    queryFn: async () => (await getUserCounterpartyNames(id)).data.data,
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  });
+  const counterpartyNames = useMemo(
+    () => buildCounterpartyNames(counterpartyNameList),
+    [counterpartyNameList],
+  );
 
   // Every profile opened goes on the admin's recent list, however it was
   // reached — search, a referral link, the activity feed, a pasted URL.
@@ -191,6 +212,15 @@ export default function UserDetailPage({
             </Badge>
           )
         )}
+        {user.suspension && (
+          <Badge
+            variant="warning"
+            title={`Suspended by ${user.suspension.adminEmail}: ${user.suspension.reason}`}
+          >
+            <ShieldOff className="h-3 w-3" />
+            Suspended
+          </Badge>
+        )}
         {cardOverview?.hasCard && (
           <Badge variant="info">{cardOverview.provider} card</Badge>
         )}
@@ -268,21 +298,36 @@ export default function UserDetailPage({
           </div>
         </TabsContent>
 
-        <TabsContent value="activity">
+        <TabsContent value="activity" className="space-y-3">
+          {/* "A transfer is missing from my history": the app's sync only
+              reads what is new, so support re-reads the wallet from here. */}
+          <div className="flex justify-end gap-2">
+            <RestoreHiddenActivityDialog userId={id} />
+            <ResyncActivityDialog userId={id} />
+          </div>
           {activityLoading ? (
             <div className="flex justify-center rounded-xl border bg-white py-12">
               <Loader2 className="h-6 w-6 animate-spin text-indigo-600" />
             </div>
           ) : (
-            <div id="user-activity" className="h-[calc(100vh-22rem)] min-h-96">
-              <ActivityList activities={activity?.docs ?? []} />
+            <div id="user-activity" className="h-[calc(100vh-25rem)] min-h-96">
+              <ActivityList
+                activities={activity?.docs ?? []}
+                counterpartyNames={counterpartyNames}
+              />
             </div>
           )}
         </TabsContent>
 
-        <TabsContent value="deposits">
+        <TabsContent value="deposits" className="space-y-4">
           <SectionAnchor id="user-deposits">
             <DepositSummaryCard userId={id} />
+          </SectionAnchor>
+          {/* "I sent it on Plasma and it never arrived": funds in the user's
+              own Safe on a network the app does not run on. Read live from
+              the chain; the user moves them back from the app. */}
+          <SectionAnchor id="user-safe-recovery">
+            <UserSafeRecoveryCard userId={id} />
           </SectionAnchor>
         </TabsContent>
 
@@ -358,6 +403,11 @@ export default function UserDetailPage({
           <SectionAnchor id="user-tier">
             <UserTierMembershipCard userId={id} />
           </SectionAnchor>
+          {/* The third tier route, beside the lock and the paid membership:
+              "I hold enough in Earn, why am I not Prime?" is answered here. */}
+          <SectionAnchor id="user-tier-balance">
+            <UserTierBalanceCard userId={id} />
+          </SectionAnchor>
 
           <SectionAnchor id="user-tier-trial">
             <UserTierTrialCard userId={id} username={displayName} />
@@ -405,12 +455,21 @@ export default function UserDetailPage({
                 </span>
               </div>
             ) : (
-              <UserRecoveryCard userId={id} username={displayName} />
+              <UserRecoveryCard
+                userId={id}
+                username={displayName}
+                suspended={Boolean(user.suspension)}
+              />
             )}
           </SectionAnchor>
           {/* Above the chats: a Ref quoted in one resolves here without a lookup. */}
           <SectionAnchor id="user-errors">
             <UserErrorsCard userId={id} />
+          </SectionAnchor>
+          {/* Beside the errors: "the app is stuck loading" is the other half
+              of "the app is broken", and this says how long and on what. */}
+          <SectionAnchor id="user-app-performance">
+            <UserAppPerformanceCard userId={id} />
           </SectionAnchor>
           <SectionAnchor id="user-support">
             <UserSupportCard userId={id} userLabel={user?.username || undefined} email={user?.email} />

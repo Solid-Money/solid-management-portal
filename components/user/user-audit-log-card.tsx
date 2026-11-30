@@ -19,9 +19,16 @@ type BadgeVariant = "warning" | "success" | "info" | "danger" | "muted";
 const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
   {
     account_recovered: { label: "Account recovered", variant: "success" },
+    account_suspended: { label: "Account suspended", variant: "danger" },
+    account_unsuspended: { label: "Suspension lifted", variant: "success" },
+    account_security_closed: {
+      label: "Closed for security",
+      variant: "danger",
+    },
     recovery_code_sent: { label: "Recovery code sent", variant: "info" },
     account_email_set: { label: "Recovery email changed", variant: "danger" },
     two_factor_reset: { label: "2FA reset", variant: "warning" },
+    push_campaign_test_sent: { label: "Test push sent", variant: "muted" },
     card_frozen: { label: "Card frozen", variant: "warning" },
     card_unfrozen: { label: "Card unfrozen", variant: "success" },
     card_issued: { label: "Card issued", variant: "info" },
@@ -56,6 +63,10 @@ const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
       label: "Referral reward rejected",
       variant: "danger",
     },
+    referral_reward_goodwill_approved: {
+      label: "Referral reward approved as goodwill",
+      variant: "success",
+    },
     referral_reward_rechecked: {
       label: "Referral reward re-checked",
       variant: "warning",
@@ -69,6 +80,14 @@ const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
       variant: "success",
     },
     tier_lock_reevaluated: { label: "Tier lock re-evaluated", variant: "info" },
+    tier_balance_reevaluated: {
+      label: "Hold in Earn route re-evaluated",
+      variant: "info",
+    },
+    tier_balance_config_updated: {
+      label: "Hold in Earn route config changed",
+      variant: "warning",
+    },
     cashback_failed_reevaluated: {
       label: "Failed cashback re-sent",
       variant: "info",
@@ -76,6 +95,14 @@ const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
     cashback_withheld: {
       label: "Unpaid cashback withheld",
       variant: "danger",
+    },
+    cashback_trial_terms_applied: {
+      label: "Trial cashback terms applied",
+      variant: "info",
+    },
+    cashback_partial_refund_restored: {
+      label: "Cashback restored after partial refund",
+      variant: "info",
     },
     kyc_verification_reset: {
       label: "KYC verification reset",
@@ -124,6 +151,11 @@ const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
       label: "AI API account changed",
       variant: "warning",
     },
+    activity_resynced: { label: "Activity re-synced", variant: "info" },
+    hidden_activity_restored: {
+      label: "Hidden activity restored",
+      variant: "info",
+    },
   };
 
 /** How the audit trail names a referral v4 reward step. */
@@ -142,6 +174,8 @@ const INTERNAL_TEAM_FEATURE_LABELS: Record<string, string> = {
   eur_vault: "EUR vault",
   ai_api: "AI API",
   referral_v4: "Referral v4",
+  wallet_topup: "Apple Pay & Google Pay top-up",
+  tier_balance_route: "Hold in Earn tier route",
 };
 
 /** How the audit trail names an admin's change to a user's AI API. */
@@ -162,6 +196,16 @@ const stringField = (entry: AdminAuditEntry, key: string): string | null => {
 
 /** The one or two facts that make an entry readable without opening Mongo. */
 function detailFor(entry: AdminAuditEntry): string | null {
+  if (entry.action === "push_campaign_test_sent") {
+    // The copy that reached this user's phone, one title per variant.
+    const variants = entry.metadata?.variants;
+    if (!Array.isArray(variants)) return null;
+    const titles = variants
+      .map((v: unknown) => (v as { title?: unknown })?.title)
+      .filter((title): title is string => typeof title === "string");
+    return titles.length ? titles.map((t) => `“${t}”`).join(" · ") : null;
+  }
+
   if (entry.action === "account_recovered") {
     const closedAt = stringField(entry, "closedAt");
     const stillBlocked = stringField(entry, "remainingSpendBlockReason");
@@ -170,6 +214,24 @@ function detailFor(entry: AdminAuditEntry): string | null {
       stillBlocked ? `card spend still blocked: ${stillBlocked}` : null,
     ].filter(Boolean);
     return parts.length ? parts.join(" · ") : null;
+  }
+
+  if (entry.action === "account_suspended") {
+    const sessions = entry.metadata?.sessionsInvalidated;
+    return typeof sessions === "number"
+      ? `${sessions} session${sessions === 1 ? "" : "s"} ended`
+      : null;
+  }
+
+  if (entry.action === "account_unsuspended") {
+    const lifted = entry.metadata?.suspension as
+      | { adminEmail?: unknown; at?: unknown; reason?: unknown }
+      | undefined;
+    if (!lifted || typeof lifted.adminEmail !== "string") return null;
+    const at =
+      typeof lifted.at === "string" ? ` on ${formatDateTime(lifted.at)}` : "";
+    const why = typeof lifted.reason === "string" ? `: ${lifted.reason}` : "";
+    return `suspended by ${lifted.adminEmail}${at}${why}`;
   }
 
   if (entry.action === "ai_api_key_updated") {
@@ -197,6 +259,23 @@ function detailFor(entry: AdminAuditEntry): string | null {
 
   if (entry.action === "referral_reward_reevaluated") {
     return referralReevaluationDetail(entry);
+  }
+
+  if (entry.action === "hidden_activity_restored") {
+    const restored = entry.metadata?.restored;
+    if (typeof restored !== "number") return null;
+    return `${restored} row${restored === 1 ? "" : "s"} put back in Activity`;
+  }
+
+  if (entry.action === "activity_resynced") {
+    const synced = entry.metadata?.synced;
+    const errors = entry.metadata?.errors;
+    if (typeof synced !== "number") return null;
+    const failed =
+      typeof errors === "number" && errors > 0
+        ? ` · ${errors} chain${errors === 1 ? "" : "s"} failed`
+        : "";
+    return `${synced} row${synced === 1 ? "" : "s"} read${failed}`;
   }
 
   if (
@@ -228,6 +307,31 @@ function detailFor(entry: AdminAuditEntry): string | null {
     const parts = [
       from && to ? `${from} → ${to}` : null,
       entry.metadata?.friendOnly === true ? "friend paid only" : null,
+    ].filter(Boolean);
+    return parts.length ? parts.join(" · ") : null;
+  }
+
+  if (entry.action === "referral_reward_goodwill_approved") {
+    const from = stringField(entry, "previousStatus");
+    const to = stringField(entry, "status");
+    const bar = entry.metadata?.spendTargetUsd;
+    const previousBar = entry.metadata?.previousSpendTargetUsd;
+    const referrer = entry.metadata?.referrerRewardUsd;
+    const friend = entry.metadata?.newUserRewardUsd;
+    const token = stringField(entry, "payoutToken");
+    const parts = [
+      from && to ? `${from} → ${to}` : null,
+      entry.metadata?.originalTerms === true ? "original terms" : null,
+      typeof bar === "number"
+        ? typeof previousBar === "number" && previousBar !== bar
+          ? `bar ${formatUsd(previousBar, 0)} → ${formatUsd(bar, 0)}`
+          : `bar ${formatUsd(bar, 0)}`
+        : null,
+      typeof referrer === "number" && typeof friend === "number"
+        ? `${formatUsd(referrer, 0)} + ${formatUsd(friend, 0)}${
+            token ? ` in ${token}` : ""
+          }`
+        : null,
     ].filter(Boolean);
     return parts.length ? parts.join(" · ") : null;
   }
@@ -294,6 +398,32 @@ function detailFor(entry: AdminAuditEntry): string | null {
     return typeof count === "number"
       ? `${count} row${count === 1 ? "" : "s"} back in the retry queue`
       : null;
+  }
+
+  if (entry.action === "cashback_partial_refund_restored") {
+    const count = entry.metadata?.restored;
+    const usd = entry.metadata?.owedUsd;
+    if (typeof count !== "number") return null;
+    return [
+      `${count} row${count === 1 ? "" : "s"} back in the payout queue`,
+      typeof usd === "number" && usd > 0 ? `about ${formatUsd(usd)}` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+
+  if (entry.action === "cashback_trial_terms_applied") {
+    const rows = entry.metadata?.rows;
+    const usd = entry.metadata?.additionalUsd;
+    if (!Array.isArray(rows)) return null;
+    return [
+      `${rows.length} row${rows.length === 1 ? "" : "s"} corrected`,
+      typeof usd === "number" && usd > 0
+        ? `up to ${formatUsd(usd)} more`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   }
 
   if (entry.action === "cashback_withheld") {

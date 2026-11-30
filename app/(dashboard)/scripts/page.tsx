@@ -2,28 +2,48 @@
 
 import { useState } from "react";
 import api from "@/lib/api";
-import { Play, Calendar, AlertCircle, CheckCircle } from "lucide-react";
+import { isAxiosError } from "axios";
+import { Play, CheckCircle } from "lucide-react";
 import { toast } from "sonner";
 import { AtoActivityCleanup } from "@/components/scripts/ato-activity-cleanup";
+import { HiddenActivityRestore } from "@/components/scripts/hidden-activity-restore";
+import { DepositActivityRepair } from "@/components/scripts/deposit-activity-repair";
+import { NudgeMigrations } from "@/components/scripts/nudge-migrations";
+
+interface CohortSnapshotRow {
+  date: string;
+  cohortId: string;
+  cohortName: string;
+  count: number;
+  usersWithEmail: number;
+}
+
+interface CohortSnapshotResult {
+  snapshots?: CohortSnapshotRow[];
+}
 
 export default function ScriptsPage() {
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<any>(null);
+  const [result, setResult] = useState<CohortSnapshotResult | null>(null);
 
   const handleTriggerCohort = async () => {
     try {
       setLoading(true);
       setResult(null);
 
-      const response = await api.post("/admin/v1/cohort-snapshots/trigger", {});
+      const response = await api.post<CohortSnapshotResult>(
+        "/admin/v1/cohort-snapshots/trigger",
+        {},
+      );
 
       toast.success("Cohort snapshot calculation triggered successfully");
       setResult(response.data);
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Failed to trigger snapshot:", error);
-      toast.error(
-        error.response?.data?.message || "Failed to trigger snapshot",
-      );
+      const message = isAxiosError<{ message?: string }>(error)
+        ? error.response?.data?.message
+        : undefined;
+      toast.error(message || "Failed to trigger snapshot");
     } finally {
       setLoading(false);
     }
@@ -39,6 +59,78 @@ export default function ScriptsPage() {
           </p>
         </div>
       </div>
+
+      <section
+        id="nudge-migrations"
+        aria-labelledby="nudge-migrations-heading"
+        className="rounded-lg bg-white p-6 shadow space-y-5"
+      >
+        <div>
+          <h2
+            id="nudge-migrations-heading"
+            className="text-lg font-medium text-gray-900"
+          >
+            Automated nudges migrations
+          </h2>
+          <p className="mt-2 max-w-3xl text-sm text-gray-600">
+            Moves the automated pushes and emails from code into the database,
+            where Growth → Automated nudges edits them, and then applies the
+            24 Nov nudge map. Run a dry run first: it lists every nudge it would
+            create or change, field by field. Apply does exactly what the dry
+            run showed, or refuses if anything moved since.
+          </p>
+        </div>
+        <NudgeMigrations />
+      </section>
+
+      <section
+        id="hidden-activity-restore"
+        aria-labelledby="hidden-activity-restore-heading"
+        className="rounded-lg bg-white p-6 shadow space-y-5"
+      >
+        <div>
+          <h2
+            id="hidden-activity-restore-heading"
+            className="text-lg font-medium text-gray-900"
+          >
+            Restore activity hidden as spam by mistake
+          </h2>
+          <p className="mt-2 max-w-3xl text-sm text-gray-600">
+            Sends and Earn withdrawals of soFUSE, soETH, USDT on Fuse and soUSD
+            on Base were hidden from customers’ Activity moments after they
+            were made, although they went through on chain. Preview the rows
+            that qualify, then put them back. Spam tokens, card settlement
+            sweeps and deposit legs stay hidden. To fix one customer, use
+            “Restore hidden activity” on their user page.
+          </p>
+        </div>
+        <HiddenActivityRestore />
+      </section>
+
+      <section
+        id="deposit-activity-repair"
+        aria-labelledby="deposit-activity-repair-heading"
+        className="rounded-lg bg-white p-6 shadow space-y-5"
+      >
+        <div>
+          <h2
+            id="deposit-activity-repair-heading"
+            className="text-lg font-medium text-gray-900"
+          >
+            Repair deposit activity
+          </h2>
+          <p className="mt-2 max-w-3xl text-sm text-gray-600">
+            Fixes deposit rows written before the app showed each deposit once:
+            savings deposits stuck on “Confirming amount…” get their savings
+            transaction and the soUSD (or other share) actually received; swap
+            outputs on Fuse titled “Deposit soUSD to Savings” become plain
+            receives; and share mints shown as a second deposit beside a direct
+            deposit are folded into it. Preview, review, then repair. Safe to run
+            again: rows already repaired are left alone.
+          </p>
+        </div>
+        <DepositActivityRepair />
+      </section>
 
       <AtoActivityCleanup />
 
@@ -100,7 +192,7 @@ export default function ScriptsPage() {
           </div>
           <div className="px-4 py-5 sm:p-6">
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {result.snapshots?.map((snapshot: any) => (
+              {result.snapshots?.map((snapshot) => (
                 <div
                   key={`${snapshot.date}-${snapshot.cohortId}`}
                   className="bg-gray-50 overflow-hidden rounded-lg border border-gray-200"

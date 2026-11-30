@@ -80,6 +80,19 @@ export interface User {
     at: string;
     safeAddress?: string;
   } | null;
+  /**
+   * Present while an admin has suspended the account: every request it makes
+   * is refused and it cannot sign in or start a recovery. Reversible from the
+   * profile; absent once lifted. Each suspension and lift is in the audit log.
+   */
+  suspension?: AccountSuspension | null;
+}
+
+/** An admin's suspension of an account, as it sits on the user row. */
+export interface AccountSuspension {
+  reason: string;
+  adminEmail: string;
+  at: string;
 }
 
 /**
@@ -213,6 +226,8 @@ export interface Balance {
 export interface Activity {
   id: string;
   _id: string;
+  /** The row's own id: the app's tracking id, `${trackingId}_savings`, `blockscout_…`. */
+  clientTxId?: string;
   type: string;
   amount: string;
   symbol: string;
@@ -310,6 +325,12 @@ export enum TransactionType {
    */
   WIREX_BANK_DEPOSIT = "wirex_bank_deposit",
   WIREX_BANK_PAYOUT = "wirex_bank_payout",
+  /**
+   * An Apple Pay / Google Pay top-up through Wirex's checkout: Wirex charges
+   * the card and we pay the same amount of USDC or EURC into the Safe on Base.
+   * `metadata.payoutTxHash` is that payout. Inbound, like a Wirex bank deposit.
+   */
+  WIREX_WALLET_TOPUP = "wirex_wallet_topup",
   CARD_TRANSACTION = "card_transaction",
   CARD_DEPOSIT = "card_deposit",
   CARD_WITHDRAWAL = "card_withdrawal",
@@ -453,6 +474,11 @@ export const TRANSACTION_DETAILS: Record<TransactionType, TransactionDetails> =
     [TransactionType.WIREX_BANK_PAYOUT]: {
       sign: TransactionDirection.OUT,
       category: TransactionCategory.BANK_WITHDRAWAL,
+    },
+    // Shown like a Wirex bank deposit, as the app does: money in, from outside Solid.
+    [TransactionType.WIREX_WALLET_TOPUP]: {
+      sign: TransactionDirection.IN,
+      category: TransactionCategory.BANK_DEPOSIT,
     },
     [TransactionType.CARD_TRANSACTION]: {
       sign: TransactionDirection.OUT,
@@ -612,6 +638,10 @@ export const ACTIVITY_TYPES = [
   { value: TransactionType.BANK_TRANSFER, label: "Bank Transfer" },
   { value: TransactionType.WIREX_BANK_DEPOSIT, label: "Wirex Bank Deposit" },
   { value: TransactionType.WIREX_BANK_PAYOUT, label: "Wirex Bank Payout" },
+  {
+    value: TransactionType.WIREX_WALLET_TOPUP,
+    label: "Apple Pay / Google Pay Top-up",
+  },
   { value: TransactionType.MERCURYO_TRANSACTION, label: "Mercuryo Purchase" },
   { value: TransactionType.CARD_DEPOSIT, label: "Card Deposit" },
   { value: TransactionType.CARD_TRANSACTION, label: "Card Transaction" },
@@ -692,11 +722,19 @@ export interface ChainBalance {
   soFuseStatus?: "OK" | "LOW" | "CRITICAL" | "N/A";
   soFuseAddress?: string;
   // EURC on Base: the float the Wirex bank deposit payout wallet pays SEPA
-  // deposits out of. Refilled from the Wirex Master Account; gas is ETH.
+  // deposits out of, and the euro refund float of the Card Refund Payout
+  // Wallet. Both refilled from the Wirex Master Account; gas is ETH.
   eurcBalance?: string;
   eurcThreshold?: string;
   eurcStatus?: "OK" | "LOW" | "CRITICAL" | "N/A";
   eurcAddress?: string;
+  // soEUR (the soEURC vault share) on Base: the euro cashback payout float of
+  // the Cashback Payout Wallet, which pays euro cardholders. Kept apart from
+  // soUSD on Fuse — the two are never added together. Gas is ETH.
+  soEurBalance?: string;
+  soEurThreshold?: string;
+  soEurStatus?: "OK" | "LOW" | "CRITICAL" | "N/A";
+  soEurAddress?: string;
   needsTopUp: boolean;
   topUpRecommendation?: string;
 }
@@ -734,12 +772,30 @@ export const WALLET_ROLE_ORDER: WalletRole[] = [
 ];
 
 export type WalletFailureSource =
-  "cashback_payout" | "referral_payout" | "user_activity";
+  | "cashback_payout"
+  // Wirex card refunds owed from the Card Refund Payout Wallet on Base.
+  | "card_refund_payout"
+  | "referral_payout"
+  | "user_activity"
+  // Wirex SEPA deposits owed from the Wirex Bank Deposit Payout Wallet on Base:
+  // waiting on the wallet, retrying, or handed to an operator.
+  | "bank_deposit_payout";
 
-export type WalletForecastSource = "cashback" | "referral";
+export type WalletForecastSource =
+  | "cashback"
+  | "referral"
+  // The Card Refund Payout Wallet: its forecast is the unpaid refund queue.
+  | "card_refund";
 
-/** The six assets the page tracks, as the backend names them. */
-export type WalletAsset = "gas" | "USDC" | "USDT" | "soUSD" | "soFUSE" | "EURC";
+/** The seven assets the page tracks, as the backend names them. */
+export type WalletAsset =
+  | "gas"
+  | "USDC"
+  | "USDT"
+  | "soUSD"
+  | "soFUSE"
+  | "EURC"
+  | "soEUR";
 
 export interface WalletInfo {
   name: string;
@@ -833,11 +889,96 @@ export interface WalletFailuresResponse {
 export interface WalletRefillPlan {
   floorDays: number;
   targetDays: number;
+  /** Days of cover at the measured cost, or the threshold override where higher. */
   floorAmount: number;
+  /**
+   * Which of the two set `floorAmount`. Absent from a backend that predates
+   * overrides being minimums, which only ever used days.
+   */
+  floorBasis?: "days" | "minimum";
   targetAmount: number;
-  /** What to actually send now. Zero when the balance already covers it. */
+  /**
+   * What to actually send now. Zero when the balance already covers it.
+   * Counts `owedAmount` first: money already owed out is not cover.
+   */
   refillAmount: number;
+  /** Payouts already queued against this balance, reserved before cover. */
+  owedAmount?: number;
   belowFloor: boolean;
+}
+
+/**
+ * A transfer the daily rate leaves out as a one-off — one 2,900 USDC credit
+ * among dozens of ordinary refunds is not what the wallet spends each day.
+ */
+export interface WalletExcludedOneOff {
+  amount: number;
+  /** Its share of everything that left in the window, 0–1. */
+  share: number;
+  timestamp: string;
+  hash: string;
+  explorerUrl: string;
+}
+
+/**
+ * Payouts already queued behind this balance — card refunds waiting on a
+ * top-up. `clearAmount` is the least that gets them paid.
+ */
+export interface WalletOwedNow {
+  kind: "card-refunds";
+  count: number;
+  amount: number;
+  oldestAt?: string;
+  clearAmount: number;
+  /** Stopped retrying and waiting on an operator; not in `amount`. */
+  failedCount: number;
+  /** Queued but not convertible to this asset right now; not in `amount`. */
+  unpricedCount: number;
+}
+
+/** One card refund, chargeback or credit adjustment not yet paid out. */
+export interface RefundQueueItem {
+  uniqueOperationId: string;
+  transactionId?: string;
+  userId?: string;
+  status: "PENDING" | "APPROVED" | "PAYING" | "FAILED";
+  /** Wirex's reason — Refund, Reversal, OriginalCredit, … */
+  reason?: string;
+  amountUsd: number;
+  currency: "USD" | "EUR";
+  symbol: "USDC" | "EURC";
+  /** Roughly what will be sent in `symbol`; absent when it could not be priced. */
+  tokenAmount?: number;
+  createdAt?: string;
+  attempts: number;
+  nextAttemptAt?: string;
+  lastError?: string;
+  attributedToBalance: boolean;
+  /** False when it waits on an operator rather than on a top-up. */
+  autoPayable: boolean;
+}
+
+export interface RefundQueueCurrencyTotals {
+  count: number;
+  usd: number;
+  tokenAmount: number;
+  unpricedCount: number;
+}
+
+export interface RefundQueueResponse {
+  items: RefundQueueItem[];
+  owed: {
+    count: number;
+    usd: number;
+    byCurrency: Record<"USD" | "EUR", RefundQueueCurrencyTotals>;
+    oldestAt?: string;
+  };
+  failed: { count: number; usd: number };
+  /** More rows than the list carries; the totals still cover every one. */
+  truncated: boolean;
+  /** More payable refunds than could be read: `owed` is a floor. */
+  owedIncomplete?: boolean;
+  generatedAt: string;
 }
 
 /** The verdict to render: one rule, computed server-side. */
@@ -856,7 +997,9 @@ export type WalletVerdictBasis =
   | "estimated"
   | "configured"
   | "residue"
-  | "warming-up";
+  | "warming-up"
+  // Payouts are queued against this balance and it cannot pay them.
+  | "queued";
 
 /**
  * One asset's verdict and refill plan, for every wallet at once.
@@ -885,6 +1028,10 @@ export interface WalletAssetPlan {
   runwayBasis?: "measured" | "outflow";
   snapshotCount: number;
   plan?: WalletRefillPlan;
+  /** Payouts already queued behind this balance, when there are any. */
+  owedNow?: WalletOwedNow;
+  /** A transfer left out of the daily rate as a one-off. */
+  excludedOneOff?: WalletExcludedOneOff;
   verdict: WalletVerdict;
   verdictBasis: WalletVerdictBasis;
   verdictReason: string;
@@ -907,12 +1054,35 @@ export interface WalletAssetPlan {
   /** The last time an operator said they had funded this, if still pending. */
   acknowledgedAt?: string;
   acknowledgedBy?: string;
+  /** How much of the transfer history the figures rest on. */
+  transferHistory?: WalletTransferHistory;
   /**
    * How often this asset is touched relative to the wallet's others — the
    * tiebreak the asset order uses, carried here so a collapsed card can sort
    * its chips without opening.
    */
   activityScore: number;
+}
+
+/**
+ * How much of an asset's transfer history its figures rest on.
+ *
+ * The cost per day adds back every top-up between two balance snapshots, so a
+ * top-up missing from the history reads as money spent. Where the stored
+ * history does not reach back over the whole stretch, the backend does not
+ * measure a cost from it at all, and `note` says why.
+ */
+export interface WalletTransferHistory {
+  /** Every top-up since this time is on record. */
+  incomingSince?: string;
+  /** Every transfer out since this time is on record. */
+  outgoingSince?: string;
+  /** When the history was last brought up to date. */
+  updatedAt?: string;
+  /** Whether it covers the whole stretch the figures are taken over. */
+  complete: boolean;
+  /** Why not, in a sentence, when it does not. */
+  note?: string;
 }
 
 /**
@@ -966,6 +1136,20 @@ export interface WalletTreasurySettings {
   criticalDays: number;
   /** Days of cover at or below which it wants funding this week. */
   lowDays: number;
+  /**
+   * Days of measured cost every wallet should hold at least — what "send at
+   * least" is sized from. A per-asset minimum (the pencil) can only raise it.
+   */
+  floorDays: number;
+  /** Days of measured cost a refill brings a wallet back up to. */
+  targetDays: number;
+  /**
+   * For a token with no measured cost yet, the share of its fixed threshold,
+   * in percent, below which it is critical rather than low.
+   */
+  configuredCriticalPercent: number;
+  /** Days ahead a healthy token is flagged as heading for its floor. */
+  headsUpDays: number;
   /** The shortest gap between two Slack digests, in minutes. */
   alertIntervalMinutes: number;
   updatedBy?: string;
@@ -973,10 +1157,18 @@ export interface WalletTreasurySettings {
 }
 
 export interface WalletPlansResponse {
+  /**
+   * Set when the backend could not read the Treasury settings and judged this
+   * against their starting values instead of the saved ones.
+   */
+  settingsUnavailable?: boolean;
   windowDays: number;
   assets: WalletAssetPlan[];
-  /** Wallets judged on their configured thresholds alone, and why. */
-  gaps: Array<{ walletName: string; reason: string }>;
+  /**
+   * Wallets judged on their configured thresholds alone, and why. `chainId`
+   * is set when only one chain's history is missing or incomplete.
+   */
+  gaps: Array<{ walletName: string; chainId?: number; reason: string }>;
   generatedAt: string;
 }
 
@@ -1013,6 +1205,15 @@ export interface WalletAssetFlow {
   /** Which figure the runway was computed from. */
   runwayBasis?: "measured" | "outflow";
   plan?: WalletRefillPlan;
+  /** Payouts already queued behind this balance, when there are any. */
+  owedNow?: WalletOwedNow;
+  /** A transfer left out of the daily rate as a one-off. */
+  excludedOneOff?: WalletExcludedOneOff;
+  /**
+   * Days of history the rates were taken over: the window, or less when the
+   * wallet has not been watched that long.
+   */
+  observedDays?: number;
   /**
    * The verdict to render. Optional only so a page deployed ahead of the
    * backend keeps working — it falls back to `status`, which is what it
@@ -1021,10 +1222,17 @@ export interface WalletAssetFlow {
   verdict?: WalletVerdict;
   verdictBasis?: WalletVerdictBasis;
   verdictReason?: string;
+  /** How much of the transfer history the figures above rest on. */
+  transferHistory?: WalletTransferHistory;
   activityScore: number;
 }
 
 export interface WalletFlowResponse {
+  /**
+   * Set when the backend could not read the Treasury settings and judged this
+   * against their starting values instead of the saved ones.
+   */
+  settingsUnavailable?: boolean;
   walletName: string;
   address: string;
   windowDays: number;
@@ -1051,6 +1259,8 @@ export interface WalletForecastResponse {
     shortfallUsd?: number;
     coversUntil?: string;
   };
+  /** The unpaid refunds themselves, on the Card Refund Payout Wallet. */
+  refundQueue?: RefundQueueResponse;
   note?: string;
   generatedAt: string;
 }
@@ -1106,6 +1316,11 @@ export interface FundingLedgerResponse {
 
 /** A prepaid balance held with a third party, as last recorded by a person. */
 export interface ExternalAccountStatus {
+  /**
+   * Set when the backend could not read the Treasury settings and judged this
+   * against their starting values instead of the saved ones.
+   */
+  settingsUnavailable?: boolean;
   name: string;
   provider: string;
   role: WalletRole | "Unclassified";
@@ -1138,6 +1353,11 @@ export interface ExternalAccountsResponse {
 export interface WalletStatusResponse {
   wallets: WalletInfo[];
   lastUpdated: string;
+  /**
+   * Set when the backend could not read the Treasury settings and judged this
+   * against their starting values instead of the saved ones.
+   */
+  settingsUnavailable?: boolean;
 }
 
 export type WalletFilter = "active" | "inactive" | "all";
@@ -1148,8 +1368,48 @@ export const WALLET_FILTERS = [
   { value: "all", label: "All" },
 ] as const;
 
+/**
+ * The currency a cashback row is earned, capped and paid in. EUR rows belong
+ * to cardholders whose Wirex main currency is EUR and are paid in soEUR on
+ * Base; USD rows are paid in soUSD on Fuse. The two are never added together
+ * or converted into each other. Absent on a row means USD.
+ */
+export type CashbackCurrency = "USD" | "EUR";
+
+/**
+ * The euro-cashback fields every cashback row can carry. All absent on a USD
+ * row, which keeps its `soUsd…`/`…Usd` fields.
+ */
+export interface CashbackRowCurrencyFields {
+  /** Absent = USD. */
+  currency?: CashbackCurrency;
+  /** soEUR shares paid (EUR rows), before debt/refund rewrites. 6dp. */
+  soEurAmount?: string;
+  /** EUR per soEUR share at payout. EUR value = soEurAmount * soEurRate. */
+  soEurRate?: string;
+  /** soEUR actually moved by the payout transfer. 6dp. */
+  sentSoEurAmount?: string;
+  /** A subscription discount's amount in EUR. 2dp. */
+  discountEur?: string;
+  /** The tier's euro monthly cap frozen on the row at purchase. */
+  monthlyCapEur?: number;
+  /**
+   * The chain `payoutTxHash` is on: 8453 (Base) for a soEUR payout, and for a
+   * soUSD one the Base float covered; 122 (Fuse) for soUSD it did not.
+   * Absent = Fuse (122): soUSD paid before the chain was recorded.
+   */
+  payoutChainId?: number;
+  /**
+   * Set only when a euro cardholder's purchase was billed in another
+   * currency and converted to EUR once, at accrual. Kept for audit.
+   */
+  billedAmount?: string;
+  billedCurrency?: string;
+  billedToEurRate?: number;
+}
+
 // Card Transactions
-export interface CardTransactionCashback {
+export interface CardTransactionCashback extends CashbackRowCurrencyFields {
   status: string;
   /** Current payout asset. Cashback moved to soUSD; FUSE below is historical. */
   soUsdAmount?: string;
@@ -1159,6 +1419,7 @@ export interface CardTransactionCashback {
   /** @deprecated Companion to `fuseAmount`. */
   fuseUsdPrice?: string;
   payoutTxHash?: string;
+  /** In `fiatCurrency` — EUR on a EUR row, the amount it is earned on. */
   fiatAmount: string;
   fiatCurrency: string;
   /** "Cashback" or "SubscriptionDiscount". */
@@ -1175,7 +1436,7 @@ export interface CardTransactionCashback {
    * The monthly cap frozen on the row with that rate, in USD. The payout holds
    * the purchase to the larger of this and the cap of the tier held on payout
    * day, so a trial that ended in between keeps its cap. Absent on rows from
-   * before the cap was stored.
+   * before the cap was stored. A EUR row carries `monthlyCapEur` instead.
    */
   monthlyCapUsd?: number;
 }
@@ -1427,7 +1688,13 @@ export interface TierThresholds {
 
 export interface TierCashbackConfig {
   percentage: number;
+  /** Most card cashback a USD cardholder on this tier earns a month, in USD. */
   monthlyCap: number;
+  /**
+   * The same cap for a euro cardholder, in EUR (Core €50, Prime €100, Ultra
+   * €200). Configured on its own, never converted from the USD one.
+   */
+  monthlyCapEur: number;
 }
 
 export interface CashbackConfig {
@@ -1469,6 +1736,11 @@ export interface TierSubscriptionDiscountConfig {
    * Caps the cashback, not the charge it is earned on.
    */
   monthlyCap: number;
+  /**
+   * The same cap for a euro cardholder, in EUR (Core €50, Prime €100, Ultra
+   * €200). Configured on its own, never converted from the USD one.
+   */
+  monthlyCapEur: number;
 }
 
 /**
@@ -1536,6 +1808,8 @@ export interface SubscriptionDiscountConfig {
    * `monthlyCap`. The name is left from an earlier reading.
    */
   eligibleAmountCap: number;
+  /** The same per-payment cap for a euro cardholder, in EUR (€50). */
+  eligibleAmountCapEur: number;
   tier1: TierSubscriptionDiscountConfig;
   tier2: TierSubscriptionDiscountConfig;
   tier3: TierSubscriptionDiscountConfig;
@@ -1740,10 +2014,31 @@ export interface TierMembershipConfig {
   legacyGrandfatherUntil: string;
   /** Whether a tier can be bought with an annual fee. */
   subscriptionEnabled: boolean;
-  /** Annual price of Prime, in USD. 0 means it is not sold for cash. */
+  /**
+   * Annual (list) price of Prime, in USD: what the user signs the mandate for
+   * and what every renewal charges. -1 (`TIER_PRICE_NOT_PURCHASABLE`), or any
+   * value at or below 0, means Prime is not sold for cash.
+   */
   primeAnnualUsd: number;
-  /** Annual price of Ultra, in USD. 0 by default — Ultra is FUSE-only. */
+  /**
+   * Annual (list) price of Ultra, in USD. -1 by default: not sold for cash,
+   * so the FUSE lock is its only route. A positive price sells it for cash
+   * alongside the lock.
+   */
   ultraAnnualUsd: number;
+  /**
+   * Prime's first-year price while the sale window is open, in USD. Must be
+   * below `primeAnnualUsd`. Only the first charge of a new membership gets it:
+   * the mandate is signed at, and renews at, the annual price. At or below 0
+   * (default -1) means no sale for Prime.
+   */
+  primeSaleUsd: number;
+  /** Ultra's first-year price while the sale is open. See `primeSaleUsd`. */
+  ultraSaleUsd: number;
+  /** When the sale opens, ISO-8601 UTC. Null (or "") means no window. */
+  saleStartsAt: string | null;
+  /** When the sale closes, ISO-8601 UTC, exclusive. Null (or "") means no window. */
+  saleEndsAt: string | null;
   /** Days a membership keeps its tier after a renewal charge first fails. */
   graceDays: number;
   /** How far ahead of a renewal the user is told about it. */
@@ -1761,9 +2056,9 @@ export interface TierYieldBoostConfig {
   /** Extra APY as a fraction (0.02 = +2%), accrued a day at a time. */
   apy: number;
   /**
-   * Savings, in USD across soUSD, soETH, soFUSE and soEURC together (soEURC at
-   * the EUR/USD rate), the boost applies to. Balance above it earns the base
-   * yield only; 0 grants no boost.
+   * Savings, in USD across soUSD, soETH, soFUSE, soEURC and soBTC together
+   * (soEURC at the EUR/USD rate, soBTC at BTC/USD), the boost applies to.
+   * Balance above it earns the base yield only; 0 grants no boost.
    */
   maxDepositUsd: number;
 }
@@ -1836,19 +2131,34 @@ export interface FullRewardsConfig {
   yieldBoost: YieldBoostConfig;
 }
 
-/** A membership's lifecycle, as the backend reports it. */
+/**
+ * A membership's lifecycle, as the backend reports it. `replaced` is a
+ * membership that ended because the user upgraded (Prime → Ultra): the new one
+ * took over from it.
+ */
 export type TierSubscriptionStatus =
   | "active"
   | "past_due"
   | "cancelled"
-  | "expired";
+  | "expired"
+  | "replaced";
 
 /** The user's paid membership, if they have one. */
 export interface TierSubscriptionView {
   id: string;
   tier: string;
   status: TierSubscriptionStatus;
+  /** The annual (list) price: what the mandate is for and renewals charge. */
   priceUsd: string;
+  /**
+   * What the first year was charged, when that differed from `priceUsd` — a
+   * sale price. Null or absent otherwise, and from backends that predate it.
+   */
+  introPriceUsd?: string | null;
+  /** When an upgrade ended this membership. Null or absent otherwise. */
+  replacedAt?: string | null;
+  /** The id of the membership that replaced it. */
+  replacedBy?: string | null;
   currentPeriodStart: string;
   currentPeriodEnd: string;
   /** When the next renewal is attempted. Null once it will not renew. */
@@ -2004,12 +2314,318 @@ export interface TierMembershipStateView {
     shareTokenAddress: string | null;
     billingTokenAddress: string | null;
   };
+  /**
+   * The Hold in Earn route as the app sees it. Null when the user has no access
+   * or the route is off; absent from a backend that predates it.
+   */
+  balance?: TierBalanceRouteDto | null;
 }
 
 /** The membership as it stands, plus every one the user has had. */
 export interface TierMembershipView {
   state: TierMembershipStateView;
   history: TierSubscriptionView[];
+}
+
+// --- Tier balance route ("Hold in Earn", T-314) ----------------------------
+
+/**
+ * Users reach Prime or Ultra by holding a USD balance in Earn (vault shares,
+ * shares escrowed as Credit collateral, soFUSE in the tier lock) through a
+ * lookback window — the third route next to the paid membership and the FUSE
+ * lock. Staged to internal team members tagged `tier_balance_route` until the
+ * audience is switched to `everyone`. Every number is admin config.
+ */
+export type TierBalanceTier = "prime" | "ultra";
+
+/** The tier the route grants: Core when it grants nothing. */
+export type TierBalanceGrantTier = "core" | "prime" | "ultra";
+
+export type TierBalanceTrackStatus =
+  | "none"
+  | "building"
+  | "active"
+  | "grace"
+  | "cooldown";
+
+/** One tier's progress on the route. Ultra and Prime are tracked separately. */
+export interface TierBalanceTrackDto {
+  tier: TierBalanceTier;
+  status: TierBalanceTrackStatus;
+  /** Pinned threshold while active/grace; today's threshold otherwise. USD. */
+  thresholdUsd: number;
+  /** How much more is needed now (0 when currentUsd >= thresholdUsd). USD. */
+  shortfallUsd: number;
+  /** 0..100, currentUsd / thresholdUsd. */
+  progressPct: number;
+  /** Consecutive measured days at or above the threshold, up to lookbackDays. */
+  daysHeld: number;
+  /** building: the UTC day (YYYY-MM-DD) the tier unlocks if the balance stays. */
+  qualifiesOn: string | null;
+  /** active/grace: when the route granted it (ISO). */
+  unlockedAt: string | null;
+  /** grace: the instant the tier ends unless the balance is back above (ISO). */
+  graceEndsAt: string | null;
+  /** cooldown: when the route can unlock this tier again (ISO). */
+  reentryAt: string | null;
+}
+
+/** What a qualifying Earn balance is made of. USD throughout. */
+export interface TierBalanceBreakdownDto {
+  /** Vault shares sitting in the Safe, all chains. */
+  walletUsd: number;
+  /** Vault shares escrowed as Credit collateral (Fuse + Base Cash module v2). */
+  creditCollateralUsd: number;
+  /** soFUSE locked in the tier lock. */
+  lockedFuseUsd: number;
+  /** Credit debt (subtracted when the config says so). */
+  creditDebtUsd: number;
+  /** Per asset, wallet + collateral + locked. */
+  byVault: { usd: number; eur: number; eth: number; btc: number; fuse: number };
+}
+
+/** The route for one user, as the app (and support) reads it. */
+export interface TierBalanceRouteDto {
+  /** The user may use the route (feature on and access granted). */
+  enabled: boolean;
+  /** Tier this route grants right now. */
+  grantsTier: TierBalanceGrantTier;
+  /** True when the user's current tier would be lower without this route. */
+  holdsCurrentTier: boolean;
+  /** Latest measured qualifying Earn balance, USD. Null before the first measurement. */
+  currentUsd: number | null;
+  measuredAt: string | null;
+  /** Lowest daily balance over the lookback window (measured days only). */
+  lowestUsd: number | null;
+  lookbackDays: number;
+  graceDays: number;
+  reentryDays: number;
+  breakdown: TierBalanceBreakdownDto | null;
+  rules: {
+    countsCreditCollateral: boolean;
+    subtractsCreditDebt: boolean;
+    countsLockedFuse: boolean;
+  };
+  prime: TierBalanceTrackDto;
+  ultra: TierBalanceTrackDto;
+}
+
+/** `team` = only members tagged `tier_balance_route` on Config → Internal team. */
+export type TierBalanceAudience = "team" | "everyone";
+
+/** The route's admin config (`GET/PATCH /admin/v1/tier-balance`). */
+export interface TierBalanceConfig {
+  /** The route grants tiers. */
+  enabled: boolean;
+  /** Earn balances are measured (keep on to build history). */
+  collectionEnabled: boolean;
+  audience: TierBalanceAudience;
+  primeUsd: number;
+  ultraUsd: number;
+  lookbackDays: number;
+  graceDays: number;
+  reentryDays: number;
+  maxMissingDays: number;
+  /** Intraday re-measure of watched users. */
+  sampleIntervalMinutes: number;
+  /** Users at/above this (or with an open state) are re-measured intraday. */
+  watchFloorUsd: number;
+  countCreditCollateral: boolean;
+  subtractCreditDebt: boolean;
+  countLockedFuse: boolean;
+  notificationsEnabled: boolean;
+}
+
+export type TierBalanceConfigField = keyof TierBalanceConfig;
+
+/**
+ * A config save: only the fields that change, with the admin's reason, and the
+ * revision the preview was computed against. The server refuses the save (409)
+ * when the settings have changed since, so nothing lands that was not previewed.
+ */
+export type TierBalanceConfigUpdate = Partial<TierBalanceConfig> & {
+  reason?: string;
+  expectedRevision: string;
+};
+
+export type TierBalanceRunKind = "full" | "watch" | "users";
+export type TierBalanceRunTrigger = "cron" | "admin" | "transfer";
+export type TierBalanceRunStatus = "running" | "completed" | "partial" | "failed";
+
+/** One measurement run. */
+export interface TierBalanceRunView {
+  id: string;
+  kind: TierBalanceRunKind;
+  trigger: TierBalanceRunTrigger;
+  status: TierBalanceRunStatus;
+  dayKey: string;
+  startedAt: string;
+  completedAt: string | null;
+  stats: {
+    scanned: number;
+    valued: number;
+    incomplete: number;
+    written: number;
+    aboveFloor: number;
+  };
+  prices: Record<string, number | string> | null;
+  error: string | null;
+  adminEmail: string | null;
+}
+
+export interface TierBalanceStateCounts {
+  prime: number;
+  ultra: number;
+  building: number;
+  grace: number;
+  cooldown: number;
+}
+
+export interface TierBalanceAdminOverview {
+  config: TierBalanceConfig;
+  /** Fingerprint of `config`. */
+  revision: string;
+  updatedAt: string | null;
+  status: {
+    lastRun: TierBalanceRunView | null;
+    lastFullRun: TierBalanceRunView | null;
+    nextSampleAt: string | null;
+    lastEvaluatedDay: string | null;
+    firstCollectedDay: string | null;
+    historyDays: number;
+    /** Everyone measured, access ignored (what launch to everyone would look like). */
+    counts: TierBalanceStateCounts;
+    /** Members who actually hold the tier through the route now (access applied). */
+    granted: { prime: number; ultra: number };
+  };
+}
+
+/** One user whose route tier a config change would move. */
+export interface TierBalanceImpactUser {
+  userId: string;
+  username?: string;
+  before: TierBalanceGrantTier;
+  after: TierBalanceGrantTier;
+  lowestUsd: number | null;
+  currentUsd: number | null;
+}
+
+/** What a config change would do, computed by the server without saving it. */
+export interface TierBalanceConfigPreview {
+  current: TierBalanceConfig;
+  proposed: TierBalanceConfig;
+  /** Fingerprint of `current`: sent back as `expectedRevision` to save. */
+  revision: string;
+  changes: Array<{ field: TierBalanceConfigField; from: unknown; to: unknown }>;
+  impact: {
+    asOfDay: string | null;
+    before: TierBalanceStateCounts;
+    after: TierBalanceStateCounts;
+    /** Users whose route tier changes (access ignored). */
+    changed: number;
+    /** Up to 50. */
+    users: TierBalanceImpactUser[];
+    /** Same, access applied: who actually gains or loses a tier. */
+    grantedBefore: { prime: number; ultra: number };
+    grantedAfter: { prime: number; ultra: number };
+  };
+  warnings: string[];
+}
+
+export interface TierBalanceEvaluationResult {
+  day: string;
+  users: number;
+  unlocked: number;
+  graceStarted: number;
+  graceCleared: number;
+  ended: number;
+  /** Users whose evaluation failed this time; caught up at the next close. Absent from older backends. */
+  failed?: number;
+}
+
+export type TierBalanceRunAction = "sample" | "evaluate";
+
+export interface TierBalanceRunRequest {
+  action: TierBalanceRunAction;
+  scope?: "full" | "watch";
+}
+
+export interface TierBalanceRunResult {
+  action: TierBalanceRunAction;
+  run: TierBalanceRunView | null;
+  evaluated: TierBalanceEvaluationResult | null;
+}
+
+/** One UTC day of a user's readings. */
+export interface TierBalanceDayView {
+  dayKey: string;
+  minUsd: number | null;
+  lastUsd: number | null;
+  samples: number;
+  incompleteSamples: number;
+  complete: boolean;
+  minAt: string | null;
+  lastAt: string | null;
+  /** At the day's lowest sample. */
+  breakdown: (TierBalanceBreakdownDto & { qualifyingUsd: number }) | null;
+}
+
+export type TierBalanceEventType =
+  | "unlocked"
+  | "grace_started"
+  | "grace_cleared"
+  | "ended"
+  | "reevaluated";
+
+export type TierBalanceEventCause = "outflow" | "price" | "mixed" | "unknown";
+
+export interface TierBalanceEventView {
+  at: string;
+  dayKey: string;
+  tier: TierBalanceTier;
+  type: TierBalanceEventType;
+  balanceUsd: number | null;
+  thresholdUsd: number | null;
+  cause: TierBalanceEventCause | null;
+  adminEmail: string | null;
+  reason: string | null;
+}
+
+export type TierBalanceAccessReason =
+  | "team"
+  | "everyone"
+  | "not-tagged"
+  | "disabled";
+
+/** One user's route, readings and history (`GET /users/:id/tier-balance`). */
+export interface TierBalanceUserView {
+  userId: string;
+  hasAccess: boolean;
+  accessReason: TierBalanceAccessReason;
+  /** Computed even without access; `route.enabled` = hasAccess. */
+  route: TierBalanceRouteDto;
+  /** Newest first. */
+  days: TierBalanceDayView[];
+  /** Newest first. */
+  events: TierBalanceEventView[];
+  periods: Array<{ tier: TierBalanceTier; from: string; to: string | null }>;
+}
+
+/**
+ * What re-evaluating one user does: read fresh from the chain, then the route
+ * before and after. The GET is read-only; the POST applies it.
+ */
+export interface TierBalanceReevaluationPreview {
+  measured: {
+    complete: boolean;
+    measuredAt: string;
+    qualifyingUsd: number | null;
+    breakdown: TierBalanceBreakdownDto | null;
+  };
+  before: TierBalanceRouteDto;
+  after: TierBalanceRouteDto;
+  /** Human-readable. */
+  changes: string[];
 }
 
 // Campaign Types
@@ -2398,6 +3014,28 @@ export interface VirtualAccountRemovalResult {
 }
 
 /** What the backend reports after reopening a closed account. */
+/** What `account/suspend` returns. */
+export interface SuspendAccountResult {
+  userId: string;
+  username?: string;
+  suspendedAt: string;
+  adminUsername: string;
+  reason: string;
+  /** Live sessions invalidated, so none can be refreshed after a lift. */
+  sessionsInvalidated: number;
+}
+
+/** What `account/unsuspend` returns. */
+export interface UnsuspendAccountResult {
+  userId: string;
+  username?: string;
+  unsuspendedAt: string;
+  adminUsername: string;
+  reason: string;
+  /** The suspension that was lifted. */
+  suspension: AccountSuspension;
+}
+
 export interface RecoverAccountResult {
   userId: string;
   username?: string;
@@ -2447,6 +3085,14 @@ export interface RecoveryEligibility {
   accountClosed: boolean;
   platforms?: string[];
   lastActivityAt?: string;
+  /**
+   * Set while the email, changed by the owner in the app, cannot start a
+   * recovery or receive a recovery code (SEC-010). Setting the email from this
+   * card lifts it.
+   */
+  recoveryEmailHoldUntil?: string;
+  /** When the email last changed to a different address. */
+  emailChangedAt?: string;
 }
 
 /** What the backend reports after mailing an account its recovery code. */
@@ -2499,7 +3145,12 @@ export interface ResetTwoFactorResult {
 
 /** Ledger state of a referral cashback reward, as rewards-service stores it. */
 export type ReferralRewardStatus =
-  "pending" | "qualified" | "paid" | "expired" | "reversed" | "under_review";
+  | "pending"
+  | "qualified"
+  | "paid"
+  | "expired"
+  | "reversed"
+  | "under_review";
 
 /** The spend a referral reward is judged on, read live from card data. */
 export interface ReferralSpendReading {
@@ -2567,6 +3218,11 @@ export interface AdminReferralRewardRow {
   /** An admin approved it out of (or ahead of) review. */
   reviewApprovedAt?: string;
   reviewApprovedBy?: string;
+  /** Approved as a goodwill exception: pays without the spend checks. */
+  spendCheckWaivedAt?: string;
+  spendCheckWaivedBy?: string;
+  /** Who decided it, as the admin wrote it. */
+  spendCheckWaivedReason?: string;
   /** The referrer's share is withheld: the friend is paid, the referrer is not. */
   referrerLegWithheld?: boolean;
   /** An admin re-evaluated it and put it back on track. */
@@ -2574,6 +3230,31 @@ export interface AdminReferralRewardRow {
   reinstatedBy?: string;
   /** Reversed and expired rewards can be put back through the rules. */
   canReevaluate: boolean;
+  /**
+   * What each leg's payout netted against an earlier debt instead of sending.
+   * A leg whose offset is its whole amount was settled without a transfer.
+   */
+  referrerDebtOffsetUsd?: number;
+  newUserDebtOffsetUsd?: number;
+  /**
+   * For a reward reversed after it was paid: what each paid leg owes back and
+   * how much of it has actually been recovered. Absent on older backends.
+   */
+  clawbackDebts?: AdminReferralClawbackDebt[];
+}
+
+/** One paid leg's debt from a reward reversed after payout. */
+export interface AdminReferralClawbackDebt {
+  id: string;
+  side: "referrer" | "friend";
+  /** Who owes it. */
+  userId: string;
+  amountUsd: number;
+  remainingUsd: number;
+  recoveredUsd: number;
+  /** open | recovered | waived | written_off | cancelled */
+  status: string;
+  writeOffAt: string;
 }
 
 /** A user's referral cashback from both sides of the program. */
@@ -2602,7 +3283,10 @@ export interface AdminUserReferrals {
  * did clear the bar in their window) or `still_expired`.
  */
 export type ReferralReevaluationOutcome =
-  "reinstated" | "still_reversed" | "qualified" | "still_expired";
+  | "reinstated"
+  | "still_reversed"
+  | "qualified"
+  | "still_expired";
 
 export interface ReferralReevaluationResult {
   referredUserId: string;
@@ -2621,6 +3305,20 @@ export interface ReferralReevaluationResult {
   payoutEtaAt?: string;
   reinstatedAt?: string;
   reinstatedBy?: string;
+  /**
+   * For a reward reinstated after it was reversed after payout: what became
+   * of the debts that reversal booked. Absent when it booked none.
+   */
+  clawbackDebts?: {
+    /** Debts cancelled — no longer taken from the user's payouts. */
+    cancelled: number;
+    /** Already taken from later payouts: support has to pay it back. */
+    recoveredUsd: number;
+    /** Whom each recovered amount was taken from. Absent on older backends. */
+    recoveries?: Array<{ userId: string; debtId: string; usd: number }>;
+    /** Some may still be open: cancel them by hand under Referral debts. */
+    needsManualCancellation: boolean;
+  };
 }
 
 export type CardType = "virtual" | "physical";
@@ -2697,12 +3395,19 @@ export interface CardIssuanceContext {
     shipping?: Partial<CardShippingAddress>;
   };
   cardholder?: { firstName?: string; lastName?: string; email?: string };
+  /**
+   * Rain sunset: no Rain card can be issued, but the one the user holds can
+   * still be cancelled for good. Only with `canIssue: false`.
+   */
+  cancelOnly?: boolean;
 }
 
 export interface IssueCardRequest {
   type: CardType;
   /** Cancel the card they hold today, at the issuer. Irreversible. */
   cancelExisting: boolean;
+  /** Rain sunset: cancel the Rain card and issue nothing. */
+  cancelOnly?: boolean;
   displayName?: string;
   limit?: CardLimit;
   shipping?: CardShippingAddress;
@@ -2719,6 +3424,8 @@ export interface IssueCardResult {
   expiration?: string;
   previousCardId?: string;
   previousCardCanceled: boolean;
+  /** False for a cancel-only request: `cardId` is the card that was cancelled. */
+  replacementIssued?: boolean;
   adminUsername: string;
   reason?: string;
 }
@@ -2848,6 +3555,23 @@ export interface UserRewardsData {
   cashbackCapThisMonth?: number;
   /** What a purchase made now can still earn this month. */
   cashbackHeadroomThisMonth?: number;
+  /**
+   * The cardholder's cashback currency — EUR when their Wirex main currency
+   * is EUR. The top-level cashback figures above count USD rows only; a euro
+   * cardholder's month is in `cashbackEur`. Absent from an older backend,
+   * which reads as USD.
+   */
+  cashbackCurrency?: CashbackCurrency;
+  /** Present when `cashbackCurrency` is EUR. Every figure is in EUR. */
+  cashbackEur?: {
+    cashbackThisMonth: number;
+    cashbackPendingThisMonth: number;
+    cashbackLastMonth: number;
+    /** The tier's euro monthly cap. */
+    maxCashbackMonthly: number;
+    cashbackCapThisMonth: number;
+    cashbackHeadroomThisMonth: number;
+  };
   referralPoints: number;
   hasCard: boolean;
   hasOptedIn: boolean;
@@ -2887,7 +3611,10 @@ export type TierTrialSource = "admin_gift" | "promotion";
  * the user accepts it — the duration is theirs to start.
  */
 export type TierTrialStatus =
-  "pending_activation" | "active" | "expired" | "revoked";
+  | "pending_activation"
+  | "active"
+  | "expired"
+  | "revoked";
 
 /**
  * A temporary tier upgrade: the user holds `tier` for `durationDays` from the
@@ -3006,9 +3733,10 @@ export interface BatchIssueTierTrialResult {
   summary: Record<TierTrialBatchOutcome, number>;
 }
 
-export interface CashbackEntry {
+export interface CashbackEntry extends CashbackRowCurrencyFields {
   _id: string;
   transactionId: string;
+  /** In `fiatCurrency` — EUR on a EUR row, the amount it is earned on. */
   fiatAmount: string;
   fiatCurrency: string;
   soUsdAmount?: string;
@@ -3030,12 +3758,24 @@ export interface CashbackEntry {
   monthlyCapUsd?: number;
 }
 
-/** Cashback rows plus the totals support is usually actually after. */
+/**
+ * Cashback rows plus the totals support is usually actually after.
+ *
+ * Totals are per currency and never added together: the USD ones count USD
+ * rows only, the EUR ones EUR rows only. The EUR ones are absent from a
+ * backend that predates euro cashback.
+ */
 export interface CashbackHistory {
   entries: CashbackEntry[];
   totalPaidSoUsd: number;
   totalPaidUsd: number;
   totalQualifyingSpend: number;
+  /** soEUR shares paid on EUR rows. */
+  totalPaidSoEur?: number;
+  /** EUR value paid on EUR rows. */
+  totalPaidEur?: number;
+  /** Euro spend the EUR rows were earned on. */
+  totalQualifyingSpendEur?: number;
   pendingCount: number;
   failedCount: number;
 }
@@ -3061,6 +3801,17 @@ export interface ReevaluateFailedCashbackResult {
   expectedBy?: string;
 }
 
+/** What re-reading a user's on-chain activity found. */
+export interface ActivityResyncResult {
+  /** Chains the sync had already read, whose record was cleared. */
+  cursorsCleared: number;
+  /** Rows the fresh read found, counting ones already in the feed (left as they were). */
+  synced: number;
+  skipped: number;
+  /** Chains that could not be read. Running it again is safe. */
+  errors: number;
+}
+
 /** Why a stuck cashback row gave up, read off its last error. */
 export type StuckCashbackCause =
   | "rpc_unavailable"
@@ -3083,12 +3834,15 @@ export interface StuckCashbackRow {
   type: string;
   fiatAmount: string;
   fiatCurrency: string;
+  /** The row's cashback currency. Absent = USD. */
+  currency?: CashbackCurrency;
   /** The rate frozen on the row, as a fraction. Absent on older rows. */
   cashbackPercentage?: number;
   /**
-   * USD owed before the monthly cap: the row's own figure, else spend times its
+   * Owed before the monthly cap: the row's own figure, else spend times its
    * frozen rate. Null for a row older than the stored rate — the payout prices
-   * it at the cardholder's rate on the day.
+   * it at the cardholder's rate on the day. In the row's `currency` — a EUR
+   * row's figure is euros, despite the name.
    */
   owedUsd: number | null;
   cause: StuckCashbackCause;
@@ -3136,6 +3890,172 @@ export interface BulkReevaluateFailedCashbackResult {
   /** Cardholders with at least one row re-armed. */
   users: number;
   /** The latest the retry cron will have picked every row up. */
+  expectedBy?: string;
+}
+
+/**
+ * One purchase whose cashback a refund voided when only part of it came back —
+ * a fuel or car-rental hold that settled below what was held.
+ */
+export interface PartialRefundVoidedRow {
+  id: string;
+  userId: string;
+  username?: string;
+  email?: string;
+  transactionId: string;
+  merchantName?: string;
+  merchantCategoryCode?: string;
+  purchasedAt: string;
+  voidedAt: string;
+  /**
+   * The row's cashback currency. Absent = USD. The `…Usd` amounts below are in
+   * this currency — a EUR row's figures are euros, despite the names.
+   */
+  currency?: CashbackCurrency;
+  /** What the purchase was recorded at, in USD — for a hold, what was held. */
+  purchaseUsd: number;
+  /** What every refund credit on the purchase returned, in USD. */
+  refundedUsd: number;
+  /** What the user kept, which still earns. */
+  keptUsd: number;
+  /** Wirex's reasons on those credits: Clearing, Refund, Reversal. */
+  refundReasons: string[];
+  /** The rate a restore writes: the user's rate today. Null when unreadable. */
+  percentage: number | null;
+  /** What the kept spend earns before the monthly cap. Null when unpriced. */
+  owedUsd: number | null;
+}
+
+export interface PartialRefundVoidedList {
+  rows: PartialRefundVoidedRow[];
+  total: number;
+  truncated: boolean;
+  summary: {
+    users: number;
+    keptUsd: number;
+    owedUsd: number;
+    unpricedRows: number;
+  };
+  generatedAt: string;
+}
+
+export type PartialRefundRestoreSkipReason =
+  | "not_refund_voided"
+  | "refund_not_partial"
+  | "uncollected_debit"
+  /** The cardholder's rate could not be read; nothing was written. */
+  | "terms_unavailable"
+  | "user_not_found";
+
+/** What a restore of partial-refund cashback did. */
+export interface PartialRefundRestoreResult {
+  batchId: string;
+  requested: number;
+  restored: (PartialRefundVoidedRow & {
+    percentage: number;
+    payoutAt: string;
+  })[];
+  skipped: {
+    id: string;
+    userId?: string;
+    username?: string;
+    reason: PartialRefundRestoreSkipReason;
+  }[];
+  users: number;
+}
+
+/** One activated tier trial and the cashback terms its tier grants today. */
+export interface TrialCashbackWindow {
+  trialId: string;
+  tier: "prime" | "ultra";
+  status: string;
+  activatedAt: string;
+  /** When it stopped applying: expiry, revocation, or now for a running one. */
+  endedAt: string;
+  /** The tier's rate, as a fraction. */
+  percentage: number;
+  monthlyCapUsd: number;
+}
+
+/**
+ * - `update_terms`: still unpaid; the payout will use the trial's terms.
+ * - `rearm`: canceled by the Core cap, or given up on; queued for the next
+ *   hourly escrow run on the trial's terms.
+ * - `top_up`: paid short; a new row pays the difference on the next run.
+ */
+export type TrialCorrectionAction = "update_terms" | "rearm" | "top_up";
+
+/** One trial purchase whose cashback a correction would change. */
+export interface TrialCorrectionRow {
+  cashbackId: string;
+  transactionId: string;
+  /**
+   * A subscription discount owes its own fixed figure (`owedUsd`), not a rate
+   * on the spend: only its cap is corrected, and `to` carries no percentage.
+   * Absent from a backend that predates subscription-discount corrections.
+   */
+  type?: "Cashback" | "SubscriptionDiscount";
+  merchantName?: string;
+  fiatAmount: string;
+  fiatCurrency: string;
+  purchasedAt: string;
+  status: string;
+  trialId: string;
+  action: TrialCorrectionAction;
+  /**
+   * The row's cashback currency. Absent = USD. The `…Usd` amounts below are in
+   * this currency, and a EUR row's caps are `monthlyCapEur`.
+   */
+  currency?: CashbackCurrency;
+  from: { percentage?: number; monthlyCapUsd?: number; monthlyCapEur?: number };
+  to: { percentage?: number; monthlyCapUsd: number; monthlyCapEur?: number };
+  /** What the purchase earns on the trial's terms, before the monthly cap. */
+  owedUsd: number;
+  /** What it has paid so far, corrections included. Paid rows only. */
+  paidUsd?: number;
+  /** What the correction can add, before the monthly cap. */
+  additionalUsd: number;
+}
+
+export type TrialCorrectionSkipReason =
+  | "already_topped_up"
+  | "refunded"
+  | "canceled_other"
+  | "ineligible"
+  | "claimed_correction"
+  /** Euro cashback: the correction pays soUSD at dollar caps, so it skips euro rows. */
+  | "euro_cashback";
+
+/** What "Apply trial terms" would change for one user. */
+export interface TrialCashbackCorrectionPlan {
+  userId: string;
+  username?: string;
+  trials: TrialCashbackWindow[];
+  rows: TrialCorrectionRow[];
+  /** Trial purchases the correction leaves alone, and why. */
+  skipped: {
+    cashbackId: string;
+    transactionId: string;
+    merchantName?: string;
+    status: string;
+    reason: TrialCorrectionSkipReason;
+  }[];
+  /** Trial purchases that already carry the trial's terms in full. */
+  alreadyCorrect: number;
+  additionalUsd: number;
+  /** Set when nothing can be applied: the user has no Safe. */
+  blockedReason?: string;
+  generatedAt: string;
+}
+
+export interface ApplyTrialCashbackTermsResult {
+  userId: string;
+  applied: (TrialCorrectionRow & { topUpTransactionId?: string })[];
+  /** `changed`: paid, re-queued or corrected since the preview. */
+  skipped: { cashbackId: string; reason: "changed" | "already_topped_up" }[];
+  additionalUsd: number;
+  blockedReason?: string;
+  /** When the escrow run will have paid the re-queued rows and top-ups. */
   expectedBy?: string;
 }
 
@@ -3443,7 +4363,147 @@ export interface UserRainSunsetState {
     cancelledAt: string | null;
     /** Last error cancelling at Rain; the sweep retries every 30 minutes. */
     cancelError: string | null;
+    /**
+     * The bulk cancel run that closed it, when the sunset closed it without a
+     * move to Wirex. Optional: older backends do not send it.
+     */
+    bulkCancelRunId?: string | null;
   }>;
+}
+
+/**
+ * Rain sunset bulk cancel: an admin previews the Rain cards still held and
+ * what each holds, then confirms closing them at Rain.
+ */
+export type RainSunsetBulkCancelRunStatus =
+  | "previewing"
+  | "ready"
+  | "cancelling"
+  | "completed"
+  | "stopped"
+  | "discarded";
+
+/** Every previewed card, or only those holding $1 or less. */
+export type RainSunsetBulkCancelMode = "all" | "low_balance";
+
+export interface RainSunsetBulkCancelResults {
+  /** Cards the confirmed mode selects. */
+  selected: number;
+  cancelled: number;
+  /** Rain had already closed them; our records now say so too. */
+  alreadyCancelled: number;
+  /** Low-balance mode: held more than $1 when re-read just before closing. */
+  skippedBalance: number;
+  /** Low-balance mode: the balance could not be re-read, so the card stays. */
+  skippedUnreadable: number;
+  /** Moved to Wirex or closed by support since the preview. */
+  skippedNotHeld: number;
+  failed: number;
+  /** Selected but never reached (the run was stopped). */
+  notProcessed: number;
+}
+
+export interface RainSunsetBulkCancelRun {
+  id: string;
+  status: RainSunsetBulkCancelRunStatus;
+  mode: RainSunsetBulkCancelMode | null;
+  /** The low-balance limit the preview grouped against, in USD. */
+  maxBalanceUsd: number;
+  createdBy: string;
+  createdAt: string;
+  previewFinishedAt: string | null;
+  /** A ready preview can be confirmed until then. */
+  previewExpiresAt: string | null;
+  confirmedBy: string | null;
+  confirmedAt: string | null;
+  stoppedBy: string | null;
+  stoppedAt: string | null;
+  finishedAt: string | null;
+  preview: {
+    cards: number;
+    users: number;
+    /** Cards whose balance has been read (or found unreadable). */
+    read: number;
+    low: { cards: number; balanceUsd: number };
+    high: { cards: number; balanceUsd: number };
+    unknown: { cards: number };
+    migrationStarted: number;
+    accountDeleted: number;
+  };
+  /** Null until confirmed. */
+  execution: (RainSunsetBulkCancelResults & { processed: number }) | null;
+}
+
+export interface RainSunsetBulkCancelRunSummary {
+  id: string;
+  status: RainSunsetBulkCancelRunStatus;
+  mode: RainSunsetBulkCancelMode | null;
+  createdBy: string;
+  createdAt: string;
+  confirmedBy: string | null;
+  finishedAt: string | null;
+  results: RainSunsetBulkCancelResults | null;
+}
+
+export interface RainSunsetBulkCancelOverview {
+  run: RainSunsetBulkCancelRun | null;
+  recentRuns: RainSunsetBulkCancelRunSummary[];
+}
+
+export type RainSunsetBalanceBucket = "low" | "high" | "unknown";
+
+export type RainSunsetBulkCancelOutcome =
+  | "cancelled"
+  | "already_cancelled"
+  | "skipped_balance"
+  | "skipped_unreadable"
+  | "skipped_not_held"
+  | "failed";
+
+/** One card in a bulk cancel run. */
+export interface RainSunsetBulkCancelItem {
+  cardId: string;
+  userId: string;
+  username: string | null;
+  email: string | null;
+  country: string | null;
+  /** The account was closed in the app; the card was still open at Rain. */
+  accountDeleted: boolean;
+  /** Started the move to Wirex (a Wirex application exists). */
+  migrationStarted: boolean;
+  cardStatus: string;
+  cardCreatedAt: string | null;
+  /** Null until the preview has read it. */
+  bucket: RainSunsetBalanceBucket | null;
+  /** What the holder can withdraw now. */
+  balanceUsd: number | null;
+  totalCollateralUsd: number | null;
+  spendingPowerUsd: number | null;
+  balanceError: string | null;
+  /** Null until a confirmed run processed it. */
+  outcome: RainSunsetBulkCancelOutcome | null;
+  /** The balance re-read just before closing (low-balance mode). */
+  outcomeBalanceUsd: number | null;
+  outcomeError: string | null;
+  processedAt: string | null;
+}
+
+export type RainSunsetBulkCancelItemFilter =
+  | "all"
+  | "low"
+  | "high"
+  | "unknown"
+  | "unread"
+  | "cancelled"
+  | "skipped"
+  | "failed"
+  | "kept";
+
+export interface RainSunsetBulkCancelItemPage {
+  items: RainSunsetBulkCancelItem[];
+  total: number;
+  page: number;
+  limit: number;
 }
 
 /**
@@ -3463,6 +4523,118 @@ export interface UpdateRainRtfConfig {
   operatorProduction?: string;
   termsUrl?: string;
   tokenOverrides?: RainRtfTokenOverride[];
+}
+
+// --- Config → Anti-abuse ---------------------------------------------------
+
+/**
+ * A merchant category that earns nothing — from card cashback, from the
+ * referral spend target, or both. Mirrors `MerchantCategoryExclusion` in
+ * solid-backend's libs/common/src/rewards/reward-exclusions.ts.
+ */
+export interface MerchantCategoryExclusion {
+  /** ISO 18245 code, four digits. */
+  code: string;
+  /** The category's name, recorded on a withheld cashback row as the reason. */
+  label: string;
+  cashback: boolean;
+  referral: boolean;
+}
+
+/**
+ * A merchant, by name, that earns nothing whatever category it arrives under.
+ * Matched as a case-insensitive substring; `*` stands for any run of
+ * characters, so `weixin*scan` matches "WEIXIN*SCAN QR CODE".
+ */
+export interface MerchantNameExclusion {
+  pattern: string;
+  /** Why it is on the list, for the next operator to read. */
+  label?: string;
+  cashback: boolean;
+  referral: boolean;
+}
+
+/**
+ * A merchant, by name, that earns under a category code that otherwise does
+ * not — per programme. The same shape as an exclusion, read the other way: it
+ * lifts a category exclusion only, never a name exclusion.
+ */
+export type MerchantNameAllowance = MerchantNameExclusion;
+
+export interface MerchantExclusionConfig {
+  /** Master switch: off pays cashback on every category. */
+  cashbackEnabled: boolean;
+  /** Master switch: off counts every purchase toward the referral target. */
+  referralEnabled: boolean;
+  categories: MerchantCategoryExclusion[];
+  merchants: MerchantNameExclusion[];
+  /** Always-eligible merchants. Absent from a backend that predates them. */
+  allowedMerchants?: MerchantNameAllowance[];
+}
+
+/** What a purchase must be to count toward the referral target. */
+export interface ReferralSpendRuleSettings {
+  minPurchaseUsd: number;
+  minMerchantSpendUsd: number;
+  activityCheckEnabled: boolean;
+  activityMinPurchaseUsd: number;
+}
+
+export interface AntiAbuseConfig {
+  merchantExclusions: MerchantExclusionConfig;
+  referralRules: ReferralSpendRuleSettings;
+  /**
+   * Email domains new accounts may not sign up with, lower-cased. A listed
+   * domain also covers its subdomains. Absent from a backend that predates it.
+   */
+  blockedEmailDomains?: string[];
+  defaults: {
+    merchantExclusions: MerchantExclusionConfig;
+    referralRules: ReferralSpendRuleSettings;
+    blockedEmailDomains?: string[];
+  };
+  lastUpdate: { at: string; by: string | null } | null;
+}
+
+/** An edit: absent leaves a setting as is; a list replaces the stored list whole. */
+export interface UpdateAntiAbuseConfig {
+  cashbackEnabled?: boolean;
+  referralEnabled?: boolean;
+  categories?: MerchantCategoryExclusion[];
+  merchants?: MerchantNameExclusion[];
+  allowedMerchants?: MerchantNameAllowance[];
+  referralRules?: Partial<ReferralSpendRuleSettings>;
+  blockedEmailDomains?: string[];
+}
+
+export interface MerchantExclusionPreview {
+  days: number;
+  transactions: number;
+  usd: number;
+  customers: number;
+  merchants: Array<{
+    merchantName: string;
+    merchantCategoryCode: string | null;
+    transactions: number;
+    usd: number;
+  }>;
+  truncated: boolean;
+}
+
+export interface RewardExclusionMatch {
+  kind: "category" | "merchant";
+  value: string;
+  description: string;
+}
+
+export interface MerchantExclusionCheck {
+  cashback: RewardExclusionMatch | null;
+  referral: RewardExclusionMatch | null;
+  /**
+   * The always-eligible pattern the merchant matches per programme, or null.
+   * Absent from a backend that predates the list.
+   */
+  allowedBy?: { cashback: string | null; referral: string | null };
 }
 
 /**
@@ -3505,103 +4677,6 @@ export interface ClientErrorReport {
 /** A lookup match, with just enough of its user to tell matches apart. */
 export interface ClientErrorMatch extends ClientErrorReport {
   user?: { id: string; username?: string; email?: string };
-}
-
-// --- Config → Anti-abuse ---------------------------------------------------
-
-/**
- * A merchant category that earns nothing — from card cashback, from the
- * referral spend target, or both. Mirrors `MerchantCategoryExclusion` in
- * solid-backend's libs/common/src/rewards/reward-exclusions.ts.
- */
-export interface MerchantCategoryExclusion {
-  /** ISO 18245 code, four digits. */
-  code: string;
-  /** The category's name, recorded on a withheld cashback row as the reason. */
-  label: string;
-  cashback: boolean;
-  referral: boolean;
-}
-
-/**
- * A merchant, by name, that earns nothing whatever category it arrives under.
- * Matched as a case-insensitive substring; `*` stands for any run of
- * characters, so `weixin*scan` matches "WEIXIN*SCAN QR CODE".
- */
-export interface MerchantNameExclusion {
-  pattern: string;
-  /** Why it is on the list, for the next operator to read. */
-  label?: string;
-  cashback: boolean;
-  referral: boolean;
-}
-
-export interface MerchantExclusionConfig {
-  /** Master switch: off pays cashback on every category. */
-  cashbackEnabled: boolean;
-  /** Master switch: off counts every purchase toward the referral target. */
-  referralEnabled: boolean;
-  categories: MerchantCategoryExclusion[];
-  merchants: MerchantNameExclusion[];
-}
-
-/** What a purchase must be to count toward the referral target. */
-export interface ReferralSpendRuleSettings {
-  minPurchaseUsd: number;
-  minMerchantSpendUsd: number;
-  activityCheckEnabled: boolean;
-  activityMinPurchaseUsd: number;
-}
-
-export interface AntiAbuseConfig {
-  merchantExclusions: MerchantExclusionConfig;
-  referralRules: ReferralSpendRuleSettings;
-  /**
-   * Email domains new accounts may not sign up with, lower-cased. A listed
-   * domain also covers its subdomains. Absent from a backend that predates it.
-   */
-  blockedEmailDomains?: string[];
-  defaults: {
-    merchantExclusions: MerchantExclusionConfig;
-    referralRules: ReferralSpendRuleSettings;
-    blockedEmailDomains?: string[];
-  };
-  lastUpdate: { at: string; by: string | null } | null;
-}
-
-/** An edit: absent leaves a setting as is; a list replaces the stored list whole. */
-export interface UpdateAntiAbuseConfig {
-  cashbackEnabled?: boolean;
-  referralEnabled?: boolean;
-  categories?: MerchantCategoryExclusion[];
-  merchants?: MerchantNameExclusion[];
-  referralRules?: Partial<ReferralSpendRuleSettings>;
-  blockedEmailDomains?: string[];
-}
-
-export interface MerchantExclusionPreview {
-  days: number;
-  transactions: number;
-  usd: number;
-  customers: number;
-  merchants: Array<{
-    merchantName: string;
-    merchantCategoryCode: string | null;
-    transactions: number;
-    usd: number;
-  }>;
-  truncated: boolean;
-}
-
-export interface RewardExclusionMatch {
-  kind: "category" | "merchant";
-  value: string;
-  description: string;
-}
-
-export interface MerchantExclusionCheck {
-  cashback: RewardExclusionMatch | null;
-  referral: RewardExclusionMatch | null;
 }
 
 // --- Config → Internal team ------------------------------------------------
@@ -3651,10 +4726,11 @@ export interface InternalTeamRoster {
 export type InternalTeamFeatureKey =
   | "wirex_virtual_account"
   | "spend_modes"
-  | "eur_vault"
-  | "ai_api"
   | "deposit_tokens"
-  | "referral_v4";
+  | "ai_api"
+  | "referral_v4"
+  | "wallet_topup"
+  | "tier_balance_route";
 
 export interface InternalTeamFeature {
   key: InternalTeamFeatureKey;
@@ -3764,3 +4840,83 @@ export type ListedTokenChanges = Partial<
     | "swapOnly"
   >
 >;
+
+/**
+ * Funds in a user's Safe on networks the app does not run on (someone sent to
+ * their Solid address on Plasma), from `GET /admin/v1/users/:id/safe-recovery`.
+ * The user moves them back from the app's Rescue tokens screen with their
+ * passkey; the Safe Recovery Relayer sends the transaction and pays its gas.
+ */
+export type SafeRecoveryStatus =
+  | "awaiting_signature"
+  | "submitting"
+  | "submitted"
+  | "succeeded"
+  | "failed"
+  | "expired";
+
+export interface SafeRecoveryView {
+  id: string;
+  chainId: number;
+  network: string;
+  tokenAddress: string;
+  symbol: string;
+  decimals: number;
+  /** Base units. */
+  amount: string;
+  amountFormatted: string;
+  /** The user's rhino.fi address on that network, paying their Safe on Base. */
+  destinationAddress: string;
+  status: SafeRecoveryStatus;
+  transactionHash?: string;
+  explorerUrl?: string;
+  error?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SafeRecoveryBalance {
+  chainId: number;
+  network: string;
+  safeAddress: string;
+  tokenAddress: string;
+  symbol: string;
+  decimals: number;
+  amount: string;
+  amountFormatted: string;
+  recovery?: SafeRecoveryView;
+}
+
+/** A balance that could not be read just now: not known to be empty. */
+export interface SafeRecoveryUnreadable {
+  chainId: number;
+  network: string;
+  tokenAddress: string;
+  symbol: string;
+}
+
+export interface SafeRecoveryNetworkStatus {
+  chainId: number;
+  name: string;
+  nativeSymbol: string;
+  explorerUrl: string;
+  /** The relayer's gas balance there; absent when it could not be read. */
+  relayerBalance?: string;
+}
+
+export interface SafeRecoveryAdminUser {
+  /** False when switched off or the relayer key is not set. */
+  enabled: boolean;
+  relayerAddress?: string;
+  safeAddress?: string;
+  networks: SafeRecoveryNetworkStatus[];
+  balances: SafeRecoveryBalance[];
+  /**
+   * Balances that could not be read, so are missing from `balances` for that
+   * reason rather than for being empty. Absent from older backends.
+   */
+  unavailableBalances?: SafeRecoveryUnreadable[];
+  recoveries: SafeRecoveryView[];
+  /** Path in the app where the user moves the funds. */
+  appPath: string;
+}

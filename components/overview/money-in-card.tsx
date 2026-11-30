@@ -38,6 +38,7 @@ import {
 } from "@/components/overview/overview-ui";
 import { analyticsHref } from "@/components/overview/overview-links";
 import {
+  CHART_SIDE_PX,
   CalloutLabel,
   calloutMargin,
   placeCallouts,
@@ -61,6 +62,7 @@ export function MoneyInCard({
   const { range, moneyIn } = data;
   const [view, setView] = useState<View>("method");
   const [selected, setSelected] = useState<MoneyInMethod | "all">("all");
+  const [plotWidth, setPlotWidth] = useState(0);
 
   const bars = useMemo(() => moneyBars(moneyIn.daily), [moneyIn.daily]);
   const weekly = bars.length < moneyIn.daily.length;
@@ -80,6 +82,7 @@ export function MoneyInCard({
       text: capText(bar, picked?.method ?? null),
     })),
     bars.length,
+    plotWidth,
   );
   const gaps = picked ? moneyIn.gaps.filter((g) => g.method === picked.method) : moneyIn.gaps;
   const totalChange = change(moneyIn.total.current, moneyIn.total.previous);
@@ -124,7 +127,8 @@ export function MoneyInCard({
         <MethodChip
           label="All"
           usd={moneyIn.total.current}
-          active={selected === "all"}
+          // From what is drawn: a picked method that left the data shows all.
+          active={picked === null}
           onClick={() => setSelected("all")}
         />
         {methods.map((m) => (
@@ -143,7 +147,7 @@ export function MoneyInCard({
       <div className={cn("mt-4 grid gap-6", insights.length ? "lg:grid-cols-[minmax(0,1fr)_400px]" : "")}>
         <div>
           <div className="h-[290px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" onResize={(width) => setPlotWidth(width - CHART_SIDE_PX)}>
               <BarChart data={chartData} margin={{ top: calloutMargin(callouts), right: 4, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#eef0f4" vertical={false} />
                 <XAxis
@@ -164,7 +168,7 @@ export function MoneyInCard({
                   allowDataOverflow={cap !== null}
                   tick={{ fontSize: 11, fill: "#9ca3af" }}
                 />
-                <Tooltip cursor={{ fill: "#f4f5fb" }} content={<MoneyTooltip />} />
+                <Tooltip cursor={{ fill: "#f4f5fb" }} content={<MoneyTooltip picked={picked} />} />
 
                 {callouts.map((spec) => (
                   <ReferenceLine
@@ -299,6 +303,7 @@ const METHOD_LABELS: Record<MoneyInMethod, string> = {
   ethereum: "Ethereum",
   polygon: "Polygon",
   fuse: "Fuse",
+  other: "other networks",
   bank: "bank",
   transfi: "TransFi",
 };
@@ -334,20 +339,26 @@ function gapGroups(gaps: OverviewMoneyInGap[]): Array<{ from: string; to: string
 function MoneyTooltip({
   active,
   payload,
+  picked = null,
 }: {
   active?: boolean;
   payload?: Array<{ payload: MoneyBar }>;
+  /** The method picked with a chip: the bar is that method alone, so the tooltip is too. */
+  picked?: OverviewMoneyInMethod | null;
 }) {
   const bar = payload?.[0]?.payload;
   if (!active || !bar) return null;
-  const rows = MONEY_IN_SERIES.map((s) => ({ ...s, usd: bar.series[s.id] }))
-    .filter((r) => r.usd > 0)
-    .sort((a, b) => b.usd - a.usd);
+  const total = picked ? (bar.byMethod[picked.method] ?? 0) : bar.total;
+  const rows = picked
+    ? [{ id: picked.method, label: picked.label, color: methodColor(picked.method), usd: total }]
+    : MONEY_IN_SERIES.map((s) => ({ ...s, usd: bar.series[s.id] }))
+        .filter((r) => r.usd > 0)
+        .sort((a, b) => b.usd - a.usd);
   return (
     <div className="min-w-[180px] rounded-md bg-gray-900 px-3 py-2 text-xs text-white shadow-lg">
       <div className="font-semibold">
         {bar.date === bar.until ? dayLabel(bar.date) : `${dayLabel(bar.date)} – ${dayLabel(bar.until)}`}
-        {bar.partial ? " (so far)" : ""} · {compactUsd(bar.total)}
+        {bar.partial ? " (so far)" : ""} · {compactUsd(total)}
       </div>
       <div className="mt-1.5 flex flex-col gap-1">
         {rows.map((row) => (

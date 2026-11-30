@@ -11,6 +11,7 @@ import {
   CreditCard,
   FileClock,
   FolderTree,
+  Gauge,
   Gift,
   History,
   Inbox,
@@ -26,6 +27,7 @@ import {
   Scale,
   ShieldAlert,
   ShieldCheck,
+  ShieldOff,
   Snowflake,
   Sparkles,
   Terminal,
@@ -34,6 +36,7 @@ import {
   UserCheck,
   Users,
   Wallet,
+  Workflow,
   Zap,
   type LucideIcon,
 } from "lucide-react";
@@ -252,6 +255,7 @@ const CONFIG_ENTRIES: SearchEntry[] = [
       ["subscription-discounts", "Subscription discounts", ["netflix", "spotify", "mcc", "category"]],
       ["fuse-staking", "FUSE staking for tier unlock", ["stake", "fuse", "unlock"]],
       ["tier-membership", "Tier membership", ["v3", "tier lock", "prime", "ultra"]],
+      ["tier-balance", "Hold in Earn tier route", ["earn balance", "balance route", "savings", "prime", "ultra", "measurement", "evaluate"]],
     ] as const
   ).map(([id, label, keywords]) =>
     section(`/rewards-config#${id}`, label, "Config › Rewards", Gift, {
@@ -287,6 +291,7 @@ const CONFIG_ENTRIES: SearchEntry[] = [
       ["programme-switches", "Anti-abuse switches", ["toggle", "enable"]],
       ["excluded-merchants", "Excluded merchants", ["blocklist", "merchant", "no cashback"]],
       ["excluded-mccs", "Excluded merchant categories", ["mcc", "category", "gambling"]],
+      ["always-eligible-merchants", "Always-eligible merchants", ["allowlist", "whitelist", "chatgpt", "5816"]],
       ["referral-qualification-rules", "Referral qualification rules", ["referral", "minimum spend"]],
       ["test-a-merchant", "Test a merchant", ["check merchant", "would it earn"]],
     ] as const
@@ -332,6 +337,18 @@ const GROWTH_AND_CONTENT_ENTRIES: SearchEntry[] = [
   }),
   section("/scripts#cohort-snapshot-script", "Cohort snapshot script", "Content › Scripts", Terminal, {
     keywords: ["run", "trigger", "backfill", "maintenance"],
+  }),
+  section("/scripts#nudge-migrations", "Automated nudges migrations", "Content › Scripts", Terminal, {
+    keywords: ["nudges", "push", "email", "brevo", "migrate", "dry run"],
+  }),
+  section("/nudges?tab=email", "Automated emails", "Growth › Automated nudges", Workflow, {
+    keywords: ["brevo", "template", "nudge", "lifecycle email"],
+  }),
+  section("/nudges?tab=rules", "Nudge rules", "Growth › Automated nudges", Workflow, {
+    keywords: ["frequency cap", "quiet hours", "consent", "marketing"],
+  }),
+  section("/nudges?tab=history", "Nudge history", "Growth › Automated nudges", Workflow, {
+    keywords: ["audit", "changes", "versions", "nudge"],
   }),
   section("/artifacts#add-artifact", "Add a Claude artifact", "Content › Claude Artifacts", Plus, {
     keywords: ["embed", "dashboard", "report"],
@@ -390,6 +407,7 @@ const USER_TARGETS: UserTarget[] = [
   { key: "savings", kind: "section", label: "Savings", tab: "overview", anchor: "user-savings", icon: PiggyBank, keywords: ["vault", "sousd", "yield", "apy"] },
   { key: "activity", kind: "section", label: "Activity", tab: "activity", anchor: "user-activity", icon: Activity, keywords: ["transactions", "history", "transfers", "withdrawals"] },
   { key: "deposits", kind: "section", label: "Deposits", tab: "deposits", anchor: "user-deposits", icon: ArrowRightLeft, keywords: ["stuck deposit", "bridge", "workflow"] },
+  { key: "safe-recovery", kind: "section", label: "Funds on other networks", tab: "deposits", anchor: "user-safe-recovery", icon: RefreshCw, keywords: ["wrong network", "plasma", "stuck funds", "rescue", "recover"] },
   { key: "kyc", kind: "section", label: "KYC", tab: "card", anchor: "user-kyc", icon: UserCheck, keywords: ["verification", "didit", "sumsub", "identity", "declined"] },
   { key: "virtual-account", kind: "section", label: "USD virtual account", tab: "card", anchor: "user-virtual-account", icon: Landmark, keywords: ["bank", "iban", "ach", "virtual account"] },
   { key: "card", kind: "section", label: "Card", tab: "card", anchor: "user-card", icon: CreditCard, keywords: ["card id", "wirex", "rain", "status", "holds", "settlements"] },
@@ -398,11 +416,13 @@ const USER_TARGETS: UserTarget[] = [
   { key: "card-spending", kind: "section", label: "Card spending", tab: "card", anchor: "user-card-spending", icon: Receipt, keywords: ["card transactions", "purchases", "merchants"] },
   { key: "rewards", kind: "section", label: "Rewards and points", tab: "rewards", anchor: "user-rewards", icon: Gift, keywords: ["points", "rewards"] },
   { key: "tier", kind: "section", label: "Tier membership", tab: "rewards", anchor: "user-tier", icon: TrendingUp, keywords: ["tier", "prime", "ultra", "level"] },
+  { key: "tier-balance", kind: "section", label: "Hold in Earn route", tab: "rewards", anchor: "user-tier-balance", icon: PiggyBank, keywords: ["tier", "prime", "ultra", "earn balance", "savings", "grace", "daily readings"] },
   { key: "tier-trial", kind: "section", label: "Tier trial", tab: "rewards", anchor: "user-tier-trial", icon: Sparkles, keywords: ["trial", "gift"] },
   { key: "cashback-rate", kind: "section", label: "Cashback rate", tab: "rewards", anchor: "user-cashback-rate", icon: Gift, keywords: ["override", "percentage"] },
   { key: "referrals", kind: "section", label: "Referrals", tab: "rewards", anchor: "user-referrals", icon: Users, keywords: ["referred by", "referral code", "invites"] },
   { key: "recovery", kind: "section", label: "Account recovery", tab: "support", anchor: "user-recovery", icon: LifeBuoy, keywords: ["lockout", "locked out", "passkey", "recovery"] },
   { key: "errors", kind: "section", label: "Errors", tab: "support", anchor: "user-errors", icon: CircleAlert, keywords: ["ref", "failures", "error lookup"] },
+  { key: "app-performance", kind: "section", label: "App performance", tab: "support", anchor: "user-app-performance", icon: Gauge, keywords: ["slow", "loading", "stuck loading", "skeleton", "balances not showing", "startup", "launch", "resume", "speed"] },
   { key: "support", kind: "section", label: "Support conversations", tab: "support", anchor: "user-support", icon: MessagesSquare, keywords: ["intercom", "chats", "tickets", "cases"] },
   { key: "audit", kind: "section", label: "Admin audit log", tab: "support", anchor: "user-audit-log", icon: FileClock, keywords: ["who changed", "admin actions", "history"] },
 
@@ -416,8 +436,10 @@ const USER_TARGETS: UserTarget[] = [
   { key: "reevaluate-cashback", kind: "action", label: "Re-evaluate failed cashback", tab: "rewards", anchor: "user-rewards-cashback", icon: RefreshCw, keywords: ["retry cashback", "missing cashback"] },
   { key: "gift-trial", kind: "action", label: "Gift a tier trial", tab: "rewards", anchor: "user-tier-trial", icon: Sparkles, keywords: ["prime", "ultra", "extend", "revoke"] },
   { key: "reevaluate-tier", kind: "action", label: "Re-evaluate tier lock", tab: "rewards", anchor: "user-tier", icon: RefreshCw, keywords: ["tier lock", "downgrade"] },
+  { key: "reevaluate-tier-balance", kind: "action", label: "Re-evaluate Hold in Earn route", tab: "rewards", anchor: "user-tier-balance", icon: RefreshCw, keywords: ["earn balance", "prime", "ultra", "grace"] },
   { key: "reevaluate-referral", kind: "action", label: "Re-evaluate referral reward", tab: "rewards", anchor: "user-referrals", icon: RefreshCw, keywords: ["referral reward", "reversed", "expired"] },
   { key: "recover-account", kind: "action", label: "Recover closed account", tab: "overview", anchor: "user-profile", icon: LifeBuoy, keywords: ["reopen", "deleted account", "undelete"] },
+  { key: "suspend-account", kind: "action", label: "Suspend account or lift suspension", tab: "overview", anchor: "user-profile", icon: ShieldOff, keywords: ["block user", "ban", "lock account", "unblock user", "unsuspend"] },
   { key: "reset-2fa", kind: "action", label: "Reset two-factor", tab: "overview", anchor: "user-profile", icon: KeyRound, keywords: ["2fa", "authenticator", "totp"] },
   { key: "recovery-code", kind: "action", label: "Send recovery code or set email", tab: "support", anchor: "user-recovery", icon: KeyRound, keywords: ["change email", "recovery email", "locked out"] },
 ];

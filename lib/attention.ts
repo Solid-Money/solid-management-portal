@@ -2,6 +2,7 @@ import type {
   AttentionItemView,
   AttentionListResponse,
   RadarStatus,
+  RadarTab,
 } from "@/types/radar";
 
 /**
@@ -56,8 +57,14 @@ const STATUS: Record<RadarStatus, { label: string; tone: Tone }> = {
   resolved: { label: "Resolved", tone: "green" },
 };
 
+/** A status this mirror does not know yet reads as its own words, in grey. */
 export function statusPill(status: RadarStatus): { label: string; tone: Tone } {
-  return STATUS[status];
+  return STATUS[status] ?? { label: humanize(String(status)), tone: "gray" };
+}
+
+function humanize(value: string): string {
+  const words = value.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** "No live incidents", "5 new", "1 to check", "1 watching" — only what is non-zero, bar the first. */
@@ -87,7 +94,7 @@ const QUIET_NAMES: Record<string, string> = {
   signup_spike: "sign-ups",
 };
 
-/** "No spike this week in card declines, card spend or sign-ups · checks every 5 min · last check 11:30 UTC · escalations go to #solid" */
+/** "No spike this week in card declines, card spend or sign-ups · checks every 5 min · last check 11:30 UTC · escalations open a task" */
 export function footerLine(
   list: Pick<AttentionListResponse, "quiet" | "lastCheckAt">,
 ): string {
@@ -106,8 +113,30 @@ export function footerLine(
       ? `last check ${list.lastCheckAt.slice(11, 16)} UTC`
       : "not checked yet",
   );
-  parts.push("escalations go to #solid");
+  parts.push("escalations open a task");
   return parts.join(" · ");
+}
+
+/**
+ * Resolved items are listed only under the Resolved tab, so the open list
+ * stays short. On All, this one line says how many there are and opens that
+ * tab; other tabs show nothing about them.
+ */
+export function resolvedLink(tab: RadarTab, count: number): string | null {
+  if (tab !== "all" || count <= 0) return null;
+  return count === 1
+    ? "1 item resolved this week"
+    : `${count} items resolved this week`;
+}
+
+/** The outside wallet a cash-out pattern is about, from its signals' evidence. */
+export function walletOf(item: Pick<AttentionItemView, "signals">): string | null {
+  // An item read without signals has no wallet; it must not break the view.
+  for (const signal of item.signals ?? []) {
+    const address = (signal.evidence as { address?: unknown } | undefined)?.address;
+    if (typeof address === "string" && address) return address;
+  }
+  return null;
 }
 
 /** "1 h 38 min", "12 min", "2 days" */
