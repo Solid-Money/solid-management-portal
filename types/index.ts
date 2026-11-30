@@ -906,13 +906,19 @@ export const WALLET_FILTERS = [
 
 export type AutoRefillRoute = "transfer" | "swap" | "bridge" | "vault";
 
+/**
+ * `failed`: nothing left the master wallet. `check`: money may have left
+ * but the leg did not finish as planned; its token is not auto-refilled
+ * again for a day.
+ */
 export type AutoRefillLegStatus =
   | "planned"
   | "submitted"
   | "bridging"
   | "done"
   | "skipped"
-  | "failed";
+  | "failed"
+  | "check";
 
 export interface AutoRefillLeg {
   key: string;

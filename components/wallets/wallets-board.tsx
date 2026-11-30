@@ -144,6 +144,7 @@ export default function WalletsBoard({
                 anchor={anchor}
                 pinging={pinging}
                 switches={switches}
+                canSwitch={overview?.canRun ?? false}
                 onShowPayouts={() => setPayoutsFor(wallet)}
               />
             ))}
@@ -164,6 +165,7 @@ function WalletCard({
   anchor,
   pinging,
   switches,
+  canSwitch,
   onShowPayouts,
 }: {
   wallet: WalletInfo;
@@ -171,6 +173,8 @@ function WalletCard({
   anchor?: string;
   pinging: boolean;
   switches: Map<string, AutoRefillOverview["assets"][number]>;
+  /** Whether this admin is on the auto-refill list. */
+  canSwitch: boolean;
   onShowPayouts: () => void;
 }) {
   // Null until somebody clicks. A card a Slack link names starts open, so the
@@ -357,6 +361,7 @@ function WalletCard({
                         option={switches.get(
                           autoRefillKey(wallet.name, chain.chainId, reading.asset)
                         )}
+                        canSwitch={canSwitch}
                       />
                     </TableCell>
                   </TableRow>
@@ -384,8 +389,11 @@ function WalletCard({
 /** A token's own switch, or why it is refilled by hand. */
 function AutoRefillSwitch({
   option,
+  canSwitch,
 }: {
   option?: AutoRefillOverview["assets"][number];
+  /** Only admins on the auto-refill list may change it; others see it. */
+  canSwitch: boolean;
 }) {
   const queryClient = useQueryClient();
   const save = useMutation({
@@ -417,12 +425,20 @@ function AutoRefillSwitch({
   }
 
   return (
-    <Switch
-      checked={save.isPending ? save.variables : option.enabled}
-      disabled={save.isPending}
-      onCheckedChange={(enabled) => save.mutate(enabled)}
-      aria-label={`Auto-refill ${option.symbol} on ${option.chainName}`}
-    />
+    <span
+      title={
+        canSwitch
+          ? undefined
+          : "Only admins on the auto-refill list can change this"
+      }
+    >
+      <Switch
+        checked={save.isPending ? save.variables : option.enabled}
+        disabled={!canSwitch || save.isPending}
+        onCheckedChange={(enabled) => save.mutate(enabled)}
+        aria-label={`Auto-refill ${option.symbol} on ${option.chainName}`}
+      />
+    </span>
   );
 }
 
