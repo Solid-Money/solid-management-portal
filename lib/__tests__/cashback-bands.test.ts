@@ -346,6 +346,16 @@ describe("cashback bands release", () => {
         at,
       ),
     ).toBe("grandfather");
+    // A cutoff moved to exactly the save instant: a membership that began at
+    // that instant is no longer before it, and loses its capped terms.
+    const keptUntilLater = open({ grandfatherSubscribedBefore: "2026-12-20T00:00:00.000Z" });
+    expect(
+      cashbackBandsRelease(
+        keptUntilLater,
+        open({ grandfatherSubscribedBefore: at.toISOString() }),
+        at,
+      ),
+    ).toBe("grandfather");
   });
 
   it("is not a release for the team, bands still off, or open bands that change nothing of the kind", () => {

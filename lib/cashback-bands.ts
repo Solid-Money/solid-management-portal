@@ -496,7 +496,9 @@ export type CashbackBandsReach = Pick<
  *   to the save instant or before it (a start moved earlier but still in the
  *   future only reschedules a release that was already coming);
  * - `grandfather`: paid Prime members kept on the caps lose that — the
- *   grandfathering switched off, or its cutoff moved earlier than the save.
+ *   grandfathering switched off, or its cutoff moved earlier, to the save
+ *   instant or before (a membership whose period began exactly at the new
+ *   cutoff is no longer before it).
  *
  * `at` is the instant of the save.
  */
@@ -522,7 +524,7 @@ export function cashbackBandsRelease(
   const cutoffAfter = grandfatherCutoff(proposed);
   if (
     cutoffBefore !== null &&
-    (cutoffAfter === null || (cutoffAfter < cutoffBefore && cutoffAfter < now))
+    (cutoffAfter === null || (cutoffAfter < cutoffBefore && cutoffAfter <= now))
   ) {
     return "grandfather";
   }
