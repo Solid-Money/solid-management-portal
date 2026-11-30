@@ -1,5 +1,4 @@
 import {
-  MAX_CASHBACK_PERCENT,
   formatBandUsd,
   formatCashbackRate,
   fromPercentInput,
@@ -22,13 +21,22 @@ import type {
  * The cashback bands' form rules and labels (T-284), kept free of React so
  * they are tested once. Every limit, rate and date the bands run on is admin
  * config read from the API: nothing here is a business value, only how the
- * form reads and checks what the admin types.
+ * form reads and checks what the admin types (against the ranges the backend
+ * accepts).
  */
 
 export const CASHBACK_BANDS_LIMIT_FIELDS = [
   "tier1LimitUsd",
   "tier2LimitUsd",
   "tier3LimitUsd",
+] as const;
+
+/** Fractions on the API (0.03 = 3%), edited as percents ("3"). */
+export const CASHBACK_BANDS_RATE_FIELDS = [
+  "tier1Rate",
+  "tier2Rate",
+  "tier3Rate",
+  "baseRate",
 ] as const;
 
 export const CASHBACK_BANDS_BOOLEAN_FIELDS = [
@@ -46,20 +54,21 @@ export const CASHBACK_BANDS_DATE_FIELDS = [
 
 export type CashbackBandsLimitField =
   (typeof CASHBACK_BANDS_LIMIT_FIELDS)[number];
+export type CashbackBandsRateField = (typeof CASHBACK_BANDS_RATE_FIELDS)[number];
 export type CashbackBandsBooleanField =
   (typeof CASHBACK_BANDS_BOOLEAN_FIELDS)[number];
 export type CashbackBandsDateField = (typeof CASHBACK_BANDS_DATE_FIELDS)[number];
 /** The boxes that can hold a value the API would refuse. */
 export type CashbackBandsTextField =
-  | "baseRate"
+  | CashbackBandsRateField
   | CashbackBandsLimitField
   | CashbackBandsDateField;
 
 /**
- * The form as the admin edits it: limits kept as typed, the base rate as a
- * percent ("1" for 0.01), dates as UTC `datetime-local` text ("" = not set).
- * Mapped over every config field, so a field added to the contract fails to
- * compile in {@link toCashbackBandsDraft} instead of leaving the form.
+ * The form as the admin edits it: limits kept as typed, rates as percents
+ * ("1" for 0.01), dates as UTC `datetime-local` text ("" = not set). Mapped
+ * over every config field, so a field added to the contract fails to compile
+ * in {@link toCashbackBandsDraft} instead of leaving the form.
  */
 export type CashbackBandsDraft = {
   [K in CashbackBandsConfigField]: CashbackBandsConfig[K] extends boolean
@@ -69,19 +78,57 @@ export type CashbackBandsDraft = {
       : string;
 };
 
-/** Each tier, its config key, and the field holding its band limit. */
+/**
+ * One box the admin changed: what it holds, and the saved value it was first
+ * typed against. A formatting-only edit ("1000.00" over 1000) is measured
+ * against that baseline, not against a newer saved value a refresh brought in
+ * meanwhile — otherwise it would read as a change that reverts another
+ * admin's save.
+ */
+export type CashbackBandsEdit<
+  K extends CashbackBandsConfigField = CashbackBandsConfigField,
+> = {
+  value: CashbackBandsDraft[K];
+  baseline: CashbackBandsConfig[K];
+};
+
+/** The admin's edits, by field: only the boxes they touched. */
+export type CashbackBandsEdits = {
+  [K in CashbackBandsConfigField]?: CashbackBandsEdit<K>;
+};
+
+/** Each tier, its config key, and the fields holding its band rate and limit. */
 export const CASHBACK_BANDS_TIERS: ReadonlyArray<{
   tier: CashbackBandsTier;
   key: "tier1" | "tier2" | "tier3";
+  rateField: Exclude<CashbackBandsRateField, "baseRate">;
   limitField: CashbackBandsLimitField;
 }> = [
-  { tier: "core", key: "tier1", limitField: "tier1LimitUsd" },
-  { tier: "prime", key: "tier2", limitField: "tier2LimitUsd" },
-  { tier: "ultra", key: "tier3", limitField: "tier3LimitUsd" },
+  { tier: "core", key: "tier1", rateField: "tier1Rate", limitField: "tier1LimitUsd" },
+  { tier: "prime", key: "tier2", rateField: "tier2Rate", limitField: "tier2LimitUsd" },
+  { tier: "ultra", key: "tier3", rateField: "tier3Rate", limitField: "tier3LimitUsd" },
 ];
 
 export const CASHBACK_BANDS_TIER_LABELS: Record<CashbackBandsTier, string> =
   TIER_BALANCE_TIER_LABELS;
+
+/**
+ * The ranges the backend accepts, mirrored so the admin hears about a bad
+ * value before a 400: rates in PERCENT as the boxes take them, limits in USD.
+ * The backend's validation is the authority.
+ */
+export const CASHBACK_BANDS_BOUNDS: Record<
+  CashbackBandsRateField | CashbackBandsLimitField,
+  { min: number; max: number }
+> = {
+  tier1Rate: { min: 0, max: 50 },
+  tier2Rate: { min: 0, max: 50 },
+  tier3Rate: { min: 0, max: 50 },
+  baseRate: { min: 0, max: 20 },
+  tier1LimitUsd: { min: 0, max: 10_000_000 },
+  tier2LimitUsd: { min: 0, max: 10_000_000 },
+  tier3LimitUsd: { min: 0, max: 10_000_000 },
+};
 
 /** What each field is called in the form and in a preview's change list. */
 export const CASHBACK_BANDS_FIELD_LABELS: Record<
@@ -91,6 +138,9 @@ export const CASHBACK_BANDS_FIELD_LABELS: Record<
   enabled: "Bands on",
   audience: "Audience",
   startsAt: "Start (UTC)",
+  tier1Rate: "Core band rate",
+  tier2Rate: "Prime band rate",
+  tier3Rate: "Ultra band rate",
   baseRate: "Base rate",
   tier1LimitUsd: "Core band",
   tier2LimitUsd: "Prime band",
@@ -116,6 +166,9 @@ export function toCashbackBandsDraft(
     enabled: config.enabled,
     audience: config.audience,
     startsAt: isoToUtcInput(config.startsAt),
+    tier1Rate: toPercentInput(config.tier1Rate),
+    tier2Rate: toPercentInput(config.tier2Rate),
+    tier3Rate: toPercentInput(config.tier3Rate),
     baseRate: toPercentInput(config.baseRate),
     tier1LimitUsd: String(config.tier1LimitUsd),
     tier2LimitUsd: String(config.tier2LimitUsd),
@@ -129,6 +182,20 @@ export function toCashbackBandsDraft(
   };
 }
 
+/** The form: the saved config with the admin's edits laid over it. */
+export function applyCashbackBandsEdits(
+  saved: CashbackBandsConfig,
+  edits: CashbackBandsEdits,
+): CashbackBandsDraft {
+  const draft = toCashbackBandsDraft(saved);
+  for (const [field, edit] of Object.entries(edits) as Array<
+    [CashbackBandsConfigField, CashbackBandsEdit | undefined]
+  >) {
+    if (edit) Object.assign(draft, { [field]: edit.value });
+  }
+  return draft;
+}
+
 /** A typed box as a number, or null when blank or not a number. */
 function parsed(value: string): number | null {
   const trimmed = value.trim();
@@ -139,6 +206,8 @@ function parsed(value: string): number | null {
 
 const isLimit = (field: CashbackBandsConfigField) =>
   (CASHBACK_BANDS_LIMIT_FIELDS as readonly string[]).includes(field);
+const isRate = (field: CashbackBandsConfigField) =>
+  (CASHBACK_BANDS_RATE_FIELDS as readonly string[]).includes(field);
 const isDate = (field: CashbackBandsConfigField) =>
   (CASHBACK_BANDS_DATE_FIELDS as readonly string[]).includes(field);
 
@@ -152,33 +221,39 @@ function utcInputAsIso(value: string): string | null {
   return utcInputToIso(trimmed);
 }
 
-/** The saved base rate at the precision the form edits it. */
-const savedBaseRate = (saved: CashbackBandsConfig) =>
-  fromPercentInput(toPercentInput(saved.baseRate));
+/** A saved rate at the precision the form edits it. */
+const formRate = (rate: number) => fromPercentInput(toPercentInput(rate));
 
 /**
  * Why each box cannot be saved, by field; empty when the form is valid. Only
- * what makes a value unusable — blank, not a number, a negative limit, a rate
- * outside 0–100%, a date that does not parse. How the values sit against each
- * other is the server's to judge, in the preview's warnings.
+ * what makes a value unusable — blank, not a number, outside the range the
+ * backend accepts, a date that does not parse. How the values sit against
+ * each other is the server's to judge, in the preview's warnings.
  */
 export function cashbackBandsFieldErrors(
   draft: CashbackBandsDraft,
 ): Partial<Record<CashbackBandsTextField, string>> {
   const errors: Partial<Record<CashbackBandsTextField, string>> = {};
 
-  const rate = draft.baseRate.trim();
-  if (rate === "") errors.baseRate = "Required.";
-  else if (parsed(rate) === null) errors.baseRate = "Must be a number.";
-  else if (fromPercentInput(rate) === undefined) {
-    errors.baseRate = `Must be between 0% and ${MAX_CASHBACK_PERCENT}%.`;
+  for (const field of CASHBACK_BANDS_RATE_FIELDS) {
+    const text = draft[field].trim();
+    const percent = parsed(text);
+    const { min, max } = CASHBACK_BANDS_BOUNDS[field];
+    if (text === "") errors[field] = "Required.";
+    else if (percent === null) errors[field] = "Must be a number.";
+    else if (percent < min || percent > max) {
+      errors[field] = `Must be between ${min}% and ${max}%.`;
+    }
   }
 
   for (const field of CASHBACK_BANDS_LIMIT_FIELDS) {
     const value = parsed(draft[field]);
+    const { min, max } = CASHBACK_BANDS_BOUNDS[field];
     if (draft[field].trim() === "") errors[field] = "Required.";
     else if (value === null) errors[field] = "Must be a number.";
-    else if (value < 0) errors[field] = "Must be $0 or more.";
+    else if (value < min || value > max) {
+      errors[field] = `Must be between ${formatBandUsd(min)} and ${formatBandUsd(max)}.`;
+    }
   }
 
   for (const field of CASHBACK_BANDS_DATE_FIELDS) {
@@ -193,7 +268,7 @@ export function cashbackBandsFieldErrors(
 
 /**
  * The fields the draft changes against the saved config, as the API takes
- * them: the rate as a fraction, a cleared date as null. Only meaningful for a
+ * them: rates as fractions, a cleared date as null. Only meaningful for a
  * draft with no field errors.
  */
 export function cashbackBandsChanges(
@@ -206,9 +281,11 @@ export function cashbackBandsChanges(
   }
   if (draft.audience !== saved.audience) changes.audience = draft.audience;
 
-  const rate = fromPercentInput(draft.baseRate);
-  if (rate !== undefined && rate !== savedBaseRate(saved)) {
-    changes.baseRate = rate;
+  for (const field of CASHBACK_BANDS_RATE_FIELDS) {
+    const rate = fromPercentInput(draft[field]);
+    if (rate !== undefined && rate !== formRate(saved[field])) {
+      changes[field] = rate;
+    }
   }
 
   for (const field of CASHBACK_BANDS_LIMIT_FIELDS) {
@@ -246,80 +323,132 @@ function holdsSavedText<K extends CashbackBandsConfigField>(
     : value === current;
 }
 
-/** Whether a box means the saved value: numbers and rates compared as numbers. */
-function meansSavedValue(
+/**
+ * Whether a box means a config value: numbers and rates compared as numbers
+ * ("1000.00" means 1000, "1.0" means 0.01), dates as the minute shown.
+ */
+function meansValue(
   field: CashbackBandsConfigField,
   value: CashbackBandsDraft[CashbackBandsConfigField],
-  saved: CashbackBandsConfig,
+  configValue: CashbackBandsConfig[CashbackBandsConfigField],
 ): boolean {
   if (typeof value !== "string" || field === "audience") {
-    return value === saved[field];
+    return value === configValue;
   }
-  if (field === "baseRate") {
+  if (isRate(field)) {
     const rate = fromPercentInput(value);
-    return rate !== undefined && rate === savedBaseRate(saved);
+    return (
+      rate !== undefined &&
+      typeof configValue === "number" &&
+      rate === formRate(configValue)
+    );
   }
-  if (isLimit(field)) return parsed(value) === saved[field];
+  if (isLimit(field)) return parsed(value) === configValue;
   if (isDate(field)) {
-    return value.trim() === isoToUtcInput(saved[field] as string | null);
+    return value.trim() === isoToUtcInput(configValue as string | null);
   }
   return false;
 }
 
+/** Every edit as a [field, edit] pair. */
+const editEntries = (edits: CashbackBandsEdits) =>
+  Object.entries(edits).filter(([, edit]) => edit !== undefined) as Array<
+    [CashbackBandsConfigField, CashbackBandsEdit]
+  >;
+
+/** The edits with `keep` applied; `edits` itself when every edit stays. */
+function keepEdits(
+  edits: CashbackBandsEdits,
+  keep: (field: CashbackBandsConfigField, edit: CashbackBandsEdit) => boolean,
+): CashbackBandsEdits {
+  const entries = editEntries(edits);
+  const kept = entries.filter(([field, edit]) => keep(field, edit));
+  return kept.length === entries.length
+    ? edits
+    : (Object.fromEntries(kept) as CashbackBandsEdits);
+}
+
 /**
- * The admin's overrides after setting one box. An override equal to the saved
- * value is dropped rather than kept: a box typed back to what is saved must
- * not become a rollback once another admin saves something else there.
+ * The admin's edits after setting one box. An edit equal to the saved text is
+ * dropped rather than kept: a box typed back to what is saved must not become
+ * a rollback once another admin saves something else there. A box edited again
+ * keeps the baseline it was first typed against.
  */
 export function withCashbackBandsEdit<K extends CashbackBandsConfigField>(
-  edits: Partial<CashbackBandsDraft>,
+  edits: CashbackBandsEdits,
   field: K,
   value: CashbackBandsDraft[K],
   saved: CashbackBandsConfig,
-): Partial<CashbackBandsDraft> {
-  const next = { ...edits };
-  if (holdsSavedText(field, value, saved)) delete next[field];
-  else next[field] = value;
-  return next;
-}
-
-/**
- * The overrides still pending after a save: those the saved config now holds
- * are dropped, and edits made while the preview was open — not part of the
- * save — are kept.
- */
-export function pendingCashbackBandsEdits(
-  edits: Partial<CashbackBandsDraft>,
-  saved: CashbackBandsConfig,
-): Partial<CashbackBandsDraft> {
-  const next: Partial<CashbackBandsDraft> = {};
-  for (const [field, value] of Object.entries(edits) as Array<
-    [CashbackBandsConfigField, CashbackBandsDraft[CashbackBandsConfigField]]
-  >) {
-    if (!meansSavedValue(field, value, saved)) {
-      Object.assign(next, { [field]: value });
-    }
+): CashbackBandsEdits {
+  const next: CashbackBandsEdits = { ...edits };
+  if (holdsSavedText(field, value, saved)) {
+    delete next[field];
+    return next;
   }
+  const previous = edits[field] as CashbackBandsEdit<K> | undefined;
+  const edit: CashbackBandsEdit<K> = {
+    value,
+    baseline: previous ? previous.baseline : saved[field],
+  };
+  Object.assign(next, { [field]: edit });
   return next;
 }
 
 /**
- * The overrides once a box is left: an override that means the saved value
- * ("1000.00" over 1000, "1.0" over 0.01) is dropped, so it cannot turn into a
- * rollback when a refresh brings another admin's save. Returns `edits` itself
- * when nothing changes.
+ * The edits once a box is left: an edit that only reformats the value it was
+ * typed against ("1000.00" over 1000, "1.0" over 0.01), or that means the
+ * saved value now, is dropped — so it cannot turn into a rollback when a
+ * refresh brings another admin's save. A real change stays. Returns `edits`
+ * itself when nothing changes.
  */
 export function settleCashbackBandsEdit(
-  edits: Partial<CashbackBandsDraft>,
+  edits: CashbackBandsEdits,
   field: CashbackBandsConfigField,
   saved: CashbackBandsConfig,
-): Partial<CashbackBandsDraft> {
-  if (!(field in edits)) return edits;
-  const value = edits[field] as CashbackBandsDraft[CashbackBandsConfigField];
-  if (!meansSavedValue(field, value, saved)) return edits;
-  const next = { ...edits };
-  delete next[field];
-  return next;
+): CashbackBandsEdits {
+  return keepEdits(
+    edits,
+    (name, edit) =>
+      name !== field ||
+      !(
+        meansValue(name, edit.value, saved[name]) ||
+        meansValue(name, edit.value, edit.baseline)
+      ),
+  );
+}
+
+/**
+ * The edits once newer saved settings arrive (a refresh, another admin's
+ * save): an edit that only reformats the value it was typed against is
+ * dropped where the saved value has since moved, so the newer value shows
+ * instead of being reverted. Real changes, and edits whose field did not
+ * move, stay as typed. Returns `edits` itself when nothing changes.
+ */
+export function rebaseCashbackBandsEdits(
+  edits: CashbackBandsEdits,
+  saved: CashbackBandsConfig,
+): CashbackBandsEdits {
+  return keepEdits(
+    edits,
+    (field, edit) =>
+      edit.baseline === saved[field] ||
+      !meansValue(field, edit.value, edit.baseline),
+  );
+}
+
+/**
+ * The edits still pending after a save: those the saved config now holds are
+ * dropped, and edits made while the preview was open — not part of the save —
+ * are kept.
+ */
+export function pendingCashbackBandsEdits(
+  edits: CashbackBandsEdits,
+  saved: CashbackBandsConfig,
+): CashbackBandsEdits {
+  return keepEdits(
+    edits,
+    (field, edit) => !meansValue(field, edit.value, saved[field]),
+  );
 }
 
 /** Whether a config puts every cardholder on the bands. */
@@ -329,16 +458,88 @@ function openToEveryone(
   return config.enabled && config.audience === "everyone";
 }
 
+/** An ISO instant as epoch milliseconds, or null when unset or unreadable. */
+function instant(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const at = new Date(value).getTime();
+  return Number.isNaN(at) ? null : at;
+}
+
+/** Who counts as paid Prime before the change: the cutoff, else the start. */
+function grandfatherCutoff(
+  config: Pick<
+    CashbackBandsConfig,
+    "grandfatherPaidPrime" | "grandfatherSubscribedBefore" | "startsAt"
+  >,
+): number | null {
+  if (!config.grandfatherPaidPrime) return null;
+  return instant(config.grandfatherSubscribedBefore ?? config.startsAt);
+}
+
+/** The config fields that decide who is on the bands, and from when. */
+export type CashbackBandsReach = Pick<
+  CashbackBandsConfig,
+  | "enabled"
+  | "audience"
+  | "startsAt"
+  | "grandfatherPaidPrime"
+  | "grandfatherSubscribedBefore"
+>;
+
 /**
- * Whether going from `current` to `proposed` releases the bands to every
- * cardholder: the audience widening while they are on, or bands already set to
- * everyone being switched on.
+ * How a save releases the bands to the general audience, if it does — puts
+ * purchases on the bands that were held to the caps before the save:
+ *
+ * - `audience`: the audience widens to everyone while the bands are on, or
+ *   bands already set to everyone are switched on;
+ * - `start`: on bands open to everyone, the start is cleared, or moved earlier
+ *   to the save instant or before it (a start moved earlier but still in the
+ *   future only reschedules a release that was already coming);
+ * - `grandfather`: paid Prime members kept on the caps lose that — the
+ *   grandfathering switched off, or its cutoff moved earlier than the save.
+ *
+ * `at` is the instant of the save.
+ */
+export function cashbackBandsRelease(
+  current: CashbackBandsReach,
+  proposed: CashbackBandsReach,
+  at: Date,
+): "audience" | "start" | "grandfather" | null {
+  if (!openToEveryone(proposed)) return null;
+  if (!openToEveryone(current)) return "audience";
+
+  const now = at.getTime();
+  const startBefore = instant(current.startsAt);
+  const startAfter = instant(proposed.startsAt);
+  if (
+    startBefore !== null &&
+    (startAfter === null || (startAfter < startBefore && startAfter <= now))
+  ) {
+    return "start";
+  }
+
+  const cutoffBefore = grandfatherCutoff(current);
+  const cutoffAfter = grandfatherCutoff(proposed);
+  if (
+    cutoffBefore !== null &&
+    (cutoffAfter === null || (cutoffAfter < cutoffBefore && cutoffAfter < now))
+  ) {
+    return "grandfather";
+  }
+  return null;
+}
+
+/**
+ * Whether a save at `at` releases the bands to the general audience (see
+ * {@link cashbackBandsRelease}): the save then needs the admin's explicit
+ * acknowledgement.
  */
 export function releasesCashbackBandsToEveryone(
-  current: Pick<CashbackBandsConfig, "enabled" | "audience">,
-  proposed: Pick<CashbackBandsConfig, "enabled" | "audience">,
+  current: CashbackBandsReach,
+  proposed: CashbackBandsReach,
+  at: Date,
 ): boolean {
-  return !openToEveryone(current) && openToEveryone(proposed);
+  return cashbackBandsRelease(current, proposed, at) !== null;
 }
 
 /** A config value as the preview's change list shows it. */
@@ -359,19 +560,41 @@ export function formatCashbackBandsValue(
   }
   const number = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(number)) return String(value);
-  if (field === "baseRate") return formatCashbackRate(number);
+  if (isRate(field)) return formatCashbackRate(number);
   if (isLimit(field)) return formatBandUsd(number);
   return String(value);
 }
 
-/** Whether `value` is a 'YYYY-MM' month, as the preview takes one. */
+/**
+ * Whether `value` is a 'YYYY-MM' month as the preview takes one: years 2000
+ * to 2999, as the backend accepts them.
+ */
 export function isBandsMonth(value: string): boolean {
-  return /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+  return /^2\d{3}-(0[1-9]|1[0-2])$/.test(value);
 }
 
 /** The current 'YYYY-MM' in UTC: the latest month a preview can simulate. */
 export function utcMonth(now: Date = new Date()): string {
   return now.toISOString().slice(0, 7);
+}
+
+/**
+ * Why the month picked for a preview cannot be sent, or null when it can.
+ * Blank is fine (the server's default, the last full month); a future month
+ * has no purchases to price, so this month (UTC) is the latest.
+ */
+export function bandsPreviewMonthError(
+  month: string,
+  now: Date = new Date(),
+): string | null {
+  const picked = month.trim();
+  if (picked === "") return null;
+  if (!isBandsMonth(picked)) return "Use a month from 2000 on, as YYYY-MM.";
+  // Same-shape 'YYYY-MM' strings sort as the months they name.
+  if (picked > utcMonth(now)) {
+    return `Pick ${formatBandsMonth(utcMonth(now))} or an earlier month: a future month has no purchases.`;
+  }
+  return null;
 }
 
 /** "October 2026" for '2026-10'; the text itself when it is not a month. */
@@ -428,23 +651,21 @@ export function formatSignedUsd(value: number): string {
 /**
  * Who the monthly caps still apply to under the saved bands config, for the
  * note beside the cap fields. Read from the config, so it names the start and
- * cutoff the bands actually run on.
+ * cutoff the bands actually run on; `now` decides whether the start is still
+ * ahead.
  */
 export function describeCapsUnderBands(
-  config: Pick<
-    CashbackBandsConfig,
-    | "enabled"
-    | "audience"
-    | "startsAt"
-    | "grandfatherPaidPrime"
-    | "grandfatherSubscribedBefore"
-  >,
+  config: CashbackBandsReach,
+  now: Date = new Date(),
 ): string {
   if (!config.enabled) {
     return "Cashback bands are off: these monthly caps apply to every cardholder.";
   }
   if (config.audience === "team") {
-    return "Cashback bands are on for tagged internal team members only: every other cardholder is still held to these monthly caps.";
+    const start = instant(config.startsAt);
+    return start !== null && start > now.getTime()
+      ? `Cashback bands are on for tagged internal team members only: every other cardholder is still held to these monthly caps, and so are tagged members' purchases made before ${formatUtc(config.startsAt)}.`
+      : "Cashback bands are on for tagged internal team members only: every other cardholder is still held to these monthly caps.";
   }
   const kept: string[] = [];
   const cutoff = config.grandfatherSubscribedBefore ?? config.startsAt;

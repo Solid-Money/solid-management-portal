@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyCashbackBandsEdits,
   bandProgressPct,
+  bandsPreviewMonthError,
   cashbackBandsChanges,
   cashbackBandsFieldErrors,
   cashbackBandsPreviewBody,
+  cashbackBandsRelease,
   describeBandsDifference,
   describeCapsUnderBands,
   describeRewardsBand,
@@ -13,11 +16,13 @@ import {
   formatSignedUsd,
   isBandsMonth,
   pendingCashbackBandsEdits,
+  rebaseCashbackBandsEdits,
   releasesCashbackBandsToEveryone,
   settleCashbackBandsEdit,
   toCashbackBandsDraft,
   utcMonth,
   withCashbackBandsEdit,
+  type CashbackBandsEdits,
 } from "@/lib/cashback-bands";
 import type { CashbackBandsConfig, CashbackBandsRewards } from "@/types";
 
@@ -27,6 +32,9 @@ function config(overrides: Partial<CashbackBandsConfig> = {}): CashbackBandsConf
     enabled: true,
     audience: "team",
     startsAt: null,
+    tier1Rate: 0.03,
+    tier2Rate: 0.04,
+    tier3Rate: 0.05,
     baseRate: 0.01,
     tier1LimitUsd: 1_000,
     tier2LimitUsd: 2_000,
@@ -39,11 +47,33 @@ function config(overrides: Partial<CashbackBandsConfig> = {}): CashbackBandsConf
   };
 }
 
+/** The admin's edits as plain values, each typed against `saved`. */
+function typed(
+  values: Partial<ReturnType<typeof toCashbackBandsDraft>>,
+  saved: CashbackBandsConfig = config(),
+): CashbackBandsEdits {
+  let edits: CashbackBandsEdits = {};
+  for (const [field, value] of Object.entries(values)) {
+    edits = withCashbackBandsEdit(
+      edits,
+      field as keyof CashbackBandsConfig,
+      value as never,
+      saved,
+    );
+  }
+  return edits;
+}
+
+/** Each edit's value, for comparing edits without their baselines. */
+const valuesOf = (edits: CashbackBandsEdits) =>
+  Object.fromEntries(Object.entries(edits).map(([field, edit]) => [field, edit?.value]));
+
 describe("cashback bands form", () => {
   it("round-trips a saved config with no errors and no changes", () => {
     const saved = config({ startsAt: "2026-12-01T00:00:00.000Z" });
     const draft = toCashbackBandsDraft(saved);
     expect(draft.baseRate).toBe("1");
+    expect(draft.tier3Rate).toBe("5");
     expect(draft.tier2LimitUsd).toBe("2000");
     expect(draft.startsAt).toBe("2026-12-01T00:00");
     expect(draft.grandfatherSubscribedBefore).toBe("");
@@ -51,10 +81,12 @@ describe("cashback bands form", () => {
     expect(cashbackBandsChanges(draft, saved)).toEqual({});
   });
 
-  it("sends only the fields that changed: the rate as a fraction, limits as numbers", () => {
+  it("sends only the fields that changed: rates as fractions, limits as numbers", () => {
     const draft = {
       ...toCashbackBandsDraft(config()),
       baseRate: "1.5",
+      tier2Rate: "4.5",
+      tier1Rate: "3.0",
       tier3LimitUsd: "5000",
       tier1LimitUsd: " 1000 ",
       audience: "everyone" as const,
@@ -62,6 +94,7 @@ describe("cashback bands form", () => {
     };
     expect(cashbackBandsChanges(draft, config())).toEqual({
       baseRate: 0.015,
+      tier2Rate: 0.045,
       tier3LimitUsd: 5_000,
       audience: "everyone",
       countCampaignSpend: false,
@@ -86,118 +119,252 @@ describe("cashback bands form", () => {
     expect(cashbackBandsChanges(toCashbackBandsDraft(saved), saved)).toEqual({});
   });
 
-  it("refuses blanks, non-numbers, negative limits and rates outside 0–100%", () => {
+  it("refuses blanks, non-numbers and values outside the ranges the backend accepts", () => {
     const errors = cashbackBandsFieldErrors({
       ...toCashbackBandsDraft(config()),
-      baseRate: "101",
+      baseRate: "21",
+      tier1Rate: "50.5",
+      tier2Rate: "-1",
       tier1LimitUsd: "",
       tier2LimitUsd: "abc",
       tier3LimitUsd: "-1",
       startsAt: "not a date",
     });
     expect(errors).toEqual({
-      baseRate: "Must be between 0% and 100%.",
+      baseRate: "Must be between 0% and 20%.",
+      tier1Rate: "Must be between 0% and 50%.",
+      tier2Rate: "Must be between 0% and 50%.",
       tier1LimitUsd: "Required.",
       tier2LimitUsd: "Must be a number.",
-      tier3LimitUsd: "Must be $0 or more.",
+      tier3LimitUsd: "Must be between $0 and $10,000,000.",
       startsAt: "Not a valid date.",
     });
     expect(
-      cashbackBandsFieldErrors({ ...toCashbackBandsDraft(config()), baseRate: " " }).baseRate,
+      cashbackBandsFieldErrors({ ...toCashbackBandsDraft(config()), tier3Rate: " " }).tier3Rate,
     ).toBe("Required.");
     expect(
       cashbackBandsFieldErrors({ ...toCashbackBandsDraft(config()), baseRate: "x" }).baseRate,
     ).toBe("Must be a number.");
-    // Zero is a real setting: no cashback past the band, or an empty band.
+    expect(
+      cashbackBandsFieldErrors({ ...toCashbackBandsDraft(config()), tier3LimitUsd: "10000001" })
+        .tier3LimitUsd,
+    ).toBe("Must be between $0 and $10,000,000.");
+    // The ends of each range, and zero, are real settings.
     expect(
       cashbackBandsFieldErrors({
         ...toCashbackBandsDraft(config()),
         baseRate: "0",
+        tier1Rate: "50",
         tier1LimitUsd: "0",
+        tier3LimitUsd: "10000000",
       }),
     ).toEqual({});
   });
 });
 
-describe("cashback bands overrides", () => {
-  it("drops an override typed back to the saved value", () => {
+describe("cashback bands edits", () => {
+  it("lays the edits over the saved config", () => {
+    const saved = config();
+    const draft = applyCashbackBandsEdits(saved, typed({ tier1Rate: "3.5", enabled: false }));
+    expect(draft.tier1Rate).toBe("3.5");
+    expect(draft.enabled).toBe(false);
+    expect(draft.tier2Rate).toBe("4");
+  });
+
+  it("drops an edit typed back to the saved value", () => {
     const saved = config();
     const edited = withCashbackBandsEdit({}, "tier1LimitUsd", "1500", saved);
-    expect(edited).toEqual({ tier1LimitUsd: "1500" });
+    expect(edited).toEqual({ tier1LimitUsd: { value: "1500", baseline: 1_000 } });
     expect(withCashbackBandsEdit(edited, "tier1LimitUsd", "1000", saved)).toEqual({});
-    expect(withCashbackBandsEdit({}, "enabled", false, saved)).toEqual({ enabled: false });
-    expect(withCashbackBandsEdit({ enabled: false }, "enabled", true, saved)).toEqual({});
-    expect(withCashbackBandsEdit({ audience: "everyone" }, "audience", "team", saved)).toEqual({});
-    expect(withCashbackBandsEdit({ startsAt: "2026-12-01T00:00" }, "startsAt", "", saved)).toEqual(
+    expect(valuesOf(withCashbackBandsEdit({}, "enabled", false, saved))).toEqual({ enabled: false });
+    expect(withCashbackBandsEdit(typed({ enabled: false }), "enabled", true, saved)).toEqual({});
+    expect(
+      withCashbackBandsEdit(typed({ audience: "everyone" }), "audience", "team", saved),
+    ).toEqual({});
+    expect(
+      withCashbackBandsEdit(typed({ startsAt: "2026-12-01T00:00" }), "startsAt", "", saved),
+    ).toEqual({});
+  });
+
+  it("keeps a half-typed number as an edit while the admin types", () => {
+    expect(valuesOf(typed({ baseRate: "1." }))).toEqual({ baseRate: "1." });
+    expect(valuesOf(typed({ tier2LimitUsd: "" }))).toEqual({ tier2LimitUsd: "" });
+  });
+
+  it("keeps the baseline an edit was first typed against", () => {
+    const first = withCashbackBandsEdit({}, "tier1LimitUsd", "1100", config());
+    // A refresh brought 1,200 while the box was still being typed in.
+    const again = withCashbackBandsEdit(first, "tier1LimitUsd", "1150", config({ tier1LimitUsd: 1_200 }));
+    expect(again.tier1LimitUsd).toEqual({ value: "1150", baseline: 1_000 });
+  });
+
+  it("drops an edit that only reformats the saved value once the box is left", () => {
+    const saved = config();
+    const edits = typed({ baseRate: "1.0", tier1LimitUsd: "1000.00", tier2Rate: "4.00" });
+    expect(cashbackBandsChanges(applyCashbackBandsEdits(saved, edits), saved)).toEqual({});
+    expect(Object.keys(settleCashbackBandsEdit(edits, "baseRate", saved))).toEqual([
+      "tier1LimitUsd",
+      "tier2Rate",
+    ]);
+    expect(Object.keys(settleCashbackBandsEdit(edits, "tier2Rate", saved))).toEqual([
+      "baseRate",
+      "tier1LimitUsd",
+    ]);
+    // A real change, a blank or another field's edit stays.
+    const kept = typed({ tier1LimitUsd: "1200" });
+    expect(settleCashbackBandsEdit(kept, "tier1LimitUsd", saved)).toBe(kept);
+    expect(valuesOf(settleCashbackBandsEdit(typed({ baseRate: "" }), "baseRate", saved))).toEqual({
+      baseRate: "",
+    });
+    expect(settleCashbackBandsEdit(kept, "tier2LimitUsd", saved)).toBe(kept);
+  });
+
+  it("measures a formatting-only edit against the value it was typed against, not a newer save", () => {
+    // "1000.00" typed over a saved 1,000; another admin then saved 1,200.
+    const edits = typed({ tier1LimitUsd: "1000.00" });
+    const refreshed = config({ tier1LimitUsd: 1_200 });
+
+    // Leaving the box: it only reformatted 1,000, so it must not revert 1,200.
+    expect(settleCashbackBandsEdit(edits, "tier1LimitUsd", refreshed)).toEqual({});
+
+    // The refresh itself, before the box is left: the newer value shows.
+    const rebased = rebaseCashbackBandsEdits(edits, refreshed);
+    expect(rebased).toEqual({});
+    expect(cashbackBandsChanges(applyCashbackBandsEdits(refreshed, rebased), refreshed)).toEqual(
       {},
     );
   });
 
-  it("keeps a half-typed number as an override while the admin types", () => {
-    expect(withCashbackBandsEdit({}, "baseRate", "1.", config())).toEqual({ baseRate: "1." });
-    expect(withCashbackBandsEdit({}, "tier2LimitUsd", "", config())).toEqual({ tier2LimitUsd: "" });
-  });
-
-  it("drops an override that means the saved value once the box is left", () => {
-    const saved = config();
-    const typed = { baseRate: "1.0", tier1LimitUsd: "1000.00" };
-    expect(cashbackBandsChanges({ ...toCashbackBandsDraft(saved), ...typed }, saved)).toEqual({});
-    expect(settleCashbackBandsEdit(typed, "baseRate", saved)).toEqual({ tier1LimitUsd: "1000.00" });
-    expect(settleCashbackBandsEdit(typed, "tier1LimitUsd", saved)).toEqual({ baseRate: "1.0" });
-    // A real change, a blank or another field's edit stays.
-    const kept = { tier1LimitUsd: "1200" };
-    expect(settleCashbackBandsEdit(kept, "tier1LimitUsd", saved)).toBe(kept);
-    expect(settleCashbackBandsEdit({ baseRate: "" }, "baseRate", saved)).toEqual({ baseRate: "" });
-    expect(settleCashbackBandsEdit(kept, "tier2LimitUsd", saved)).toBe(kept);
+  it("keeps a real change through a refresh, and edits whose field did not move", () => {
+    const edits = typed({ tier1LimitUsd: "1500", baseRate: "1.0" });
+    const refreshed = config({ tier1LimitUsd: 1_200 });
+    const rebased = rebaseCashbackBandsEdits(edits, refreshed);
+    expect(valuesOf(rebased)).toEqual({ tier1LimitUsd: "1500", baseRate: "1.0" });
+    expect(settleCashbackBandsEdit(rebased, "tier1LimitUsd", refreshed)).toBe(rebased);
+    expect(cashbackBandsChanges(applyCashbackBandsEdits(refreshed, rebased), refreshed)).toEqual({
+      tier1LimitUsd: 1_500,
+    });
+    // Nothing moved: the same edits come back.
+    expect(rebaseCashbackBandsEdits(edits, config())).toBe(edits);
   });
 
   it("after a save, keeps only the edits the save did not cover", () => {
-    // The base rate and the start were previewed and saved; Ultra's band was
-    // edited while the preview was open.
-    const saved = config({ baseRate: 0.015, startsAt: "2026-12-01T00:00:00.000Z" });
+    // The base rate, a band rate and the start were previewed and saved;
+    // Ultra's band was edited while the preview was open.
+    const before = config();
+    const saved = config({
+      baseRate: 0.015,
+      tier1Rate: 0.035,
+      startsAt: "2026-12-01T00:00:00.000Z",
+    });
+    expect(
+      valuesOf(
+        pendingCashbackBandsEdits(
+          typed(
+            {
+              baseRate: "1.50",
+              tier1Rate: "3.5",
+              startsAt: "2026-12-01T00:00",
+              tier3LimitUsd: "5000",
+              enabled: false,
+            },
+            before,
+          ),
+          saved,
+        ),
+      ),
+    ).toEqual({ tier3LimitUsd: "5000", enabled: false });
+    // A date cleared and saved as null is covered too.
     expect(
       pendingCashbackBandsEdits(
-        {
-          baseRate: "1.50",
-          startsAt: "2026-12-01T00:00",
-          tier3LimitUsd: "5000",
-          enabled: true,
-        },
-        saved,
+        typed({ grandfatherSubscribedBefore: "" }, config({ grandfatherSubscribedBefore: "2026-11-01T00:00:00.000Z" })),
+        config(),
       ),
-    ).toEqual({ tier3LimitUsd: "5000" });
-    // A date cleared and saved as null is covered too.
-    expect(pendingCashbackBandsEdits({ grandfatherSubscribedBefore: "" }, config())).toEqual({});
+    ).toEqual({});
   });
 });
 
 describe("cashback bands release", () => {
+  const at = new Date("2026-12-10T12:00:00.000Z");
+  const open = (overrides: Partial<CashbackBandsConfig> = {}) =>
+    config({ audience: "everyone", ...overrides });
+
   it("is a release when bands that are on widen to everyone", () => {
-    expect(releasesCashbackBandsToEveryone(config(), config({ audience: "everyone" }))).toBe(true);
+    expect(releasesCashbackBandsToEveryone(config(), config({ audience: "everyone" }), at)).toBe(
+      true,
+    );
+    expect(cashbackBandsRelease(config(), open(), at)).toBe("audience");
   });
 
   it("is a release when bands already set to everyone are switched on", () => {
+    expect(releasesCashbackBandsToEveryone(open({ enabled: false }), open(), at)).toBe(true);
+  });
+
+  it("is a release when the start of open bands is cleared", () => {
     expect(
-      releasesCashbackBandsToEveryone(
-        config({ enabled: false, audience: "everyone" }),
-        config({ audience: "everyone" }),
-      ),
+      cashbackBandsRelease(open({ startsAt: "2027-01-01T00:00:00.000Z" }), open(), at),
+    ).toBe("start");
+  });
+
+  it("is a release when the start of open bands moves to now or the past", () => {
+    const future = open({ startsAt: "2027-01-01T00:00:00.000Z" });
+    expect(
+      cashbackBandsRelease(future, open({ startsAt: "2026-12-01T00:00:00.000Z" }), at),
+    ).toBe("start");
+    expect(cashbackBandsRelease(future, open({ startsAt: at.toISOString() }), at)).toBe("start");
+  });
+
+  it("is not a release when a future start is moved but stays in the future", () => {
+    const future = open({ startsAt: "2027-01-01T00:00:00.000Z" });
+    expect(
+      releasesCashbackBandsToEveryone(future, open({ startsAt: "2026-12-20T00:00:00.000Z" }), at),
+    ).toBe(false);
+    // Nor when it moves later.
+    expect(
+      releasesCashbackBandsToEveryone(future, open({ startsAt: "2027-02-01T00:00:00.000Z" }), at),
+    ).toBe(false);
+  });
+
+  it("judges the start against the save instant", () => {
+    const current = open({ startsAt: "2027-01-01T00:00:00.000Z" });
+    const proposed = open({ startsAt: "2026-12-10T12:05:00.000Z" });
+    expect(releasesCashbackBandsToEveryone(current, proposed, at)).toBe(false);
+    expect(
+      releasesCashbackBandsToEveryone(current, proposed, new Date("2026-12-10T12:06:00.000Z")),
     ).toBe(true);
   });
 
-  it("is not a release for the team, bands still off, or bands already released", () => {
-    expect(releasesCashbackBandsToEveryone(config({ enabled: false }), config())).toBe(false);
+  it("is a release when paid Prime members on open bands lose their capped terms", () => {
+    const kept = open({ grandfatherSubscribedBefore: "2026-12-01T00:00:00.000Z" });
+    expect(cashbackBandsRelease(kept, open({ ...kept, grandfatherPaidPrime: false }), at)).toBe(
+      "grandfather",
+    );
+    expect(
+      cashbackBandsRelease(
+        kept,
+        open({ grandfatherSubscribedBefore: "2026-11-01T00:00:00.000Z" }),
+        at,
+      ),
+    ).toBe("grandfather");
+  });
+
+  it("is not a release for the team, bands still off, or open bands that change nothing of the kind", () => {
+    expect(releasesCashbackBandsToEveryone(config({ enabled: false }), config(), at)).toBe(false);
     expect(
       releasesCashbackBandsToEveryone(
         config({ enabled: false }),
         config({ enabled: false, audience: "everyone" }),
+        at,
       ),
     ).toBe(false);
+    expect(releasesCashbackBandsToEveryone(open(), open({ baseRate: 0.02 }), at)).toBe(false);
+    // A start set where there was none keeps more on the caps, not fewer.
     expect(
-      releasesCashbackBandsToEveryone(
-        config({ audience: "everyone" }),
-        config({ audience: "everyone", baseRate: 0.02 }),
-      ),
+      releasesCashbackBandsToEveryone(open(), open({ startsAt: "2026-12-01T00:00:00.000Z" }), at),
+    ).toBe(false);
+    // Clearing the start of team-only bands releases nothing to everyone.
+    expect(
+      releasesCashbackBandsToEveryone(config({ startsAt: "2027-01-01T00:00:00.000Z" }), config(), at),
     ).toBe(false);
   });
 });
@@ -205,6 +372,7 @@ describe("cashback bands release", () => {
 describe("cashback bands preview", () => {
   it("formats a change's from and to values by field", () => {
     expect(formatCashbackBandsValue("baseRate", 0.01)).toBe("1%");
+    expect(formatCashbackBandsValue("tier3Rate", 0.05)).toBe("5%");
     expect(formatCashbackBandsValue("tier1LimitUsd", 1000)).toBe("$1,000");
     expect(formatCashbackBandsValue("tier2LimitUsd", 1500.5)).toBe("$1,500.50");
     expect(formatCashbackBandsValue("enabled", false)).toBe("Off");
@@ -219,16 +387,33 @@ describe("cashback bands preview", () => {
     expect(cashbackBandsPreviewBody({ baseRate: 0.02 }, "")).toEqual({ baseRate: 0.02 });
     expect(cashbackBandsPreviewBody({}, "2026-10")).toEqual({ month: "2026-10" });
     expect(cashbackBandsPreviewBody({}, "2026-13")).toEqual({});
+    expect(cashbackBandsPreviewBody({}, "1999-12")).toEqual({});
   });
 
-  it("reads months as the API spells them", () => {
+  it("reads months as the API spells them: years 2000 to 2999", () => {
     expect(isBandsMonth("2026-01")).toBe(true);
+    expect(isBandsMonth("2000-01")).toBe(true);
+    expect(isBandsMonth("2999-12")).toBe(true);
+    expect(isBandsMonth("1999-12")).toBe(false);
+    expect(isBandsMonth("3000-01")).toBe(false);
     expect(isBandsMonth("2026-1")).toBe(false);
     expect(isBandsMonth("")).toBe(false);
     expect(utcMonth(new Date("2026-11-30T23:59:59.000Z"))).toBe("2026-11");
     expect(utcMonth(new Date("2026-12-01T00:00:00.000Z"))).toBe("2026-12");
     expect(formatBandsMonth("2026-10")).toBe("October 2026");
     expect(formatBandsMonth("soon")).toBe("soon");
+  });
+
+  it("refuses a malformed or future month before the preview is sent", () => {
+    const now = new Date("2026-11-30T23:59:00.000Z");
+    expect(bandsPreviewMonthError("", now)).toBeNull();
+    expect(bandsPreviewMonthError("2026-11", now)).toBeNull();
+    expect(bandsPreviewMonthError("2026-10", now)).toBeNull();
+    expect(bandsPreviewMonthError("2026-12", now)).toBe(
+      "Pick November 2026 or an earlier month: a future month has no purchases.",
+    );
+    expect(bandsPreviewMonthError("1999-12", now)).toBe("Use a month from 2000 on, as YYYY-MM.");
+    expect(bandsPreviewMonthError("2026-1", now)).toBe("Use a month from 2000 on, as YYYY-MM.");
   });
 
   it("says how the bands compare with the caps", () => {
@@ -251,20 +436,22 @@ describe("cashback bands preview", () => {
 });
 
 describe("the caps under the bands", () => {
+  const now = new Date("2026-11-30T12:00:00.000Z");
+
   it("says who the caps still apply to, from the saved config", () => {
-    expect(describeCapsUnderBands(config({ enabled: false }))).toBe(
+    expect(describeCapsUnderBands(config({ enabled: false }), now)).toBe(
       "Cashback bands are off: these monthly caps apply to every cardholder.",
     );
-    expect(describeCapsUnderBands(config())).toMatch(/tagged internal team members only/);
     expect(
       describeCapsUnderBands(
         config({ audience: "everyone", startsAt: "2026-12-01T00:00:00.000Z" }),
+        now,
       ),
     ).toBe(
       "Cashback bands are on for everyone: these monthly caps now apply only to cardholders not on the bands — paid Prime members who subscribed before Dec 1, 2026, 00:00 UTC, until their renewal, and purchases made before Dec 1, 2026, 00:00 UTC.",
     );
     // No start and no cutoff: nobody is kept on the caps by date.
-    expect(describeCapsUnderBands(config({ audience: "everyone" }))).toBe(
+    expect(describeCapsUnderBands(config({ audience: "everyone" }), now)).toBe(
       "Cashback bands are on for everyone: these monthly caps now apply only to cardholders not on the bands.",
     );
     expect(
@@ -274,9 +461,23 @@ describe("the caps under the bands", () => {
           grandfatherPaidPrime: false,
           grandfatherSubscribedBefore: "2026-11-01T00:00:00.000Z",
         }),
+        now,
       ),
     ).toBe(
       "Cashback bands are on for everyone: these monthly caps now apply only to cardholders not on the bands.",
+    );
+  });
+
+  it("for the team, keeps tagged members' purchases before a future start on the caps", () => {
+    const teamOnly =
+      "Cashback bands are on for tagged internal team members only: every other cardholder is still held to these monthly caps.";
+    expect(describeCapsUnderBands(config(), now)).toBe(teamOnly);
+    expect(describeCapsUnderBands(config({ startsAt: "2026-12-01T00:00:00.000Z" }), now)).toBe(
+      "Cashback bands are on for tagged internal team members only: every other cardholder is still held to these monthly caps, and so are tagged members' purchases made before Dec 1, 2026, 00:00 UTC.",
+    );
+    // A start already passed: the current wording.
+    expect(describeCapsUnderBands(config({ startsAt: "2026-11-01T00:00:00.000Z" }), now)).toBe(
+      teamOnly,
     );
   });
 });

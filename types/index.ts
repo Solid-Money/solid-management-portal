@@ -2664,10 +2664,10 @@ export interface TierBalanceReevaluationPreview {
 // --- Cashback bands (T-284) --------------------------------------------------
 
 /**
- * Spend bands in place of the monthly cashback caps: each tier earns its full
- * rate (the `cashback.tierN.percentage` config) on the first `tierNLimitUsd` of
- * eligible card spend in a calendar month (UTC), then `baseRate` on the rest,
- * with no cap. Staged to internal team members tagged `cashback_bands` until
+ * Spend bands in place of the monthly cashback caps: each tier earns its band
+ * rate (`tierNRate`, the bands' own — not the capped programme's
+ * `cashback.tierN.percentage`) on the first `tierNLimitUsd` of eligible card
+ * spend in a calendar month (UTC), then `baseRate` on the rest, with no cap. Staged to internal team members tagged `cashback_bands` until
  * the audience is switched to `everyone`. Every number is admin config.
  * Rates are FRACTIONS on the admin endpoints (0.01 = 1%).
  */
@@ -2683,6 +2683,12 @@ export interface CashbackBandsConfig {
   audience: CashbackBandsAudience;
   /** ISO; purchases before it stay on the caps. Null: no restriction. */
   startsAt: string | null;
+  /** Core's rate on its band, as a fraction (0–0.5). */
+  tier1Rate: number;
+  /** Prime's. */
+  tier2Rate: number;
+  /** Ultra's. */
+  tier3Rate: number;
   /** The rate past the band, as a fraction. */
   baseRate: number;
   /** Core: USD of eligible spend a month earned at the full rate. */
@@ -2704,18 +2710,22 @@ export interface CashbackBandsConfig {
 export type CashbackBandsConfigField = keyof CashbackBandsConfig;
 
 /**
- * A config save: only the fields that change, with the admin's reason, and the
- * revision the preview was computed against. The server refuses the save (409)
- * when the settings have changed since, so nothing lands that was not previewed.
+ * A config save: only the fields that change, with the admin's reason, the
+ * revision the preview was computed against and the preview's confirmation.
+ * The server refuses the save (409) when the settings have changed since, or
+ * when what is sent is not the change that was previewed.
  */
 export type CashbackBandsConfigUpdate = Partial<CashbackBandsConfig> & {
   expectedRevision: string;
+  /** The preview's `confirmation`, binding the save to exactly that change. */
+  confirmation: string;
   reason?: string;
 };
 
 /**
  * A preview: the fields that would change, and optionally the purchase month
- * to simulate ('YYYY-MM'; the server's default is the last full month).
+ * to simulate ('YYYY-MM', years 2000–2999; the server's default is the last
+ * full month).
  */
 export type CashbackBandsPreviewRequest = Partial<CashbackBandsConfig> & {
   month?: string;
@@ -2726,23 +2736,21 @@ export interface CashbackBandsOverview {
   /** Passed back as `expectedRevision` when saving. */
   revision: string;
   updatedAt: string | null;
-  /**
-   * The full rates (fractions), read-only here: edited in Rewards config →
-   * Cashback on Card Transactions, as each tier's cashback percentage.
-   */
+  /** The tiers' band rates (fractions): the same as `config.tier1Rate` and on. */
   tierRates: { tier1: number; tier2: number; tier3: number };
+  /** Where the month stands. A count that could not be read is null. */
   status: {
     /** The current 'YYYY-MM' (UTC). */
     month: string;
     /** Users with spend counted this month. */
-    countedUsers: number;
-    countedSpendUsd: number;
+    countedUsers: number | null;
+    countedSpendUsd: number | null;
     /** Users past their full-rate band this month. */
-    usersPastBand: number;
+    usersPastBand: number | null;
     /** Internal team members tagged `cashback_bands`. */
-    taggedMembers: number;
+    taggedMembers: number | null;
     /** Paid Prime subscriptions that keep the caps now. */
-    grandfatheredSubscriptions: number;
+    grandfatheredSubscriptions: number | null;
   };
 }
 
@@ -2772,6 +2780,8 @@ export interface CashbackBandsPreview {
   warnings: string[];
   /** Of `current`: sent back as `expectedRevision` to save. */
   revision: string;
+  /** Sent back as `confirmation` to save: binds the save to this change. */
+  confirmation: string;
   impact: {
     /** The simulated purchase month, 'YYYY-MM'. */
     month: string;
@@ -2787,6 +2797,8 @@ export interface CashbackBandsPreview {
     usersOverBand: number;
     usersEarningLess: number;
     usersEarningMore: number;
+    /** Cardholders whose tier that month had to be estimated. */
+    estimatedTierUsers: number;
     byTier: CashbackBandsImpactTier[];
   };
 }

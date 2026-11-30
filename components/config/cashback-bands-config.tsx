@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,7 +15,12 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { ConfigSection, InfoTooltip } from "@/components/config/config-fields";
+import {
+  ConfigSection,
+  InfoTooltip,
+  TierCard,
+  TierGrid,
+} from "@/components/config/config-fields";
 import {
   Group,
   SELECT_CLASS,
@@ -52,7 +57,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { useMinuteClock } from "@/hooks/use-minute-clock";
 import {
+  describeApiError,
   getCashbackBandsOverview,
   previewCashbackBandsConfig,
   updateCashbackBandsConfig,
@@ -62,24 +69,26 @@ import {
   CASHBACK_BANDS_FIELD_LABELS,
   CASHBACK_BANDS_TIERS,
   CASHBACK_BANDS_TIER_LABELS,
+  applyCashbackBandsEdits,
+  bandsPreviewMonthError,
   cashbackBandsChanges,
   cashbackBandsFieldErrors,
   cashbackBandsPreviewBody,
+  cashbackBandsRelease,
   describeBandsDifference,
   describeCapsUnderBands,
   formatBandsMonth,
   formatCashbackBandsValue,
   formatSignedUsd,
-  isBandsMonth,
   pendingCashbackBandsEdits,
-  releasesCashbackBandsToEveryone,
+  rebaseCashbackBandsEdits,
   settleCashbackBandsEdit,
-  toCashbackBandsDraft,
   utcMonth,
   withCashbackBandsEdit,
   type CashbackBandsBooleanField,
   type CashbackBandsDateField,
   type CashbackBandsDraft,
+  type CashbackBandsEdits,
   type CashbackBandsTextField,
 } from "@/lib/cashback-bands";
 import {
@@ -105,6 +114,37 @@ import type {
 export const CASHBACK_BANDS_OVERVIEW_KEY = ["cashback-bands-overview"] as const;
 
 const count = (value: number) => formatNumber(value, 0, 0);
+
+/**
+ * A status figure the server could not read arrives as null: shown as
+ * "Unavailable", never as 0.
+ */
+function figure(
+  value: number | null | undefined,
+  format: (value: number) => string,
+): React.ReactNode {
+  return typeof value === "number" && Number.isFinite(value) ? (
+    format(value)
+  ) : (
+    <span className="font-normal text-gray-400" title="Could not be read just now">
+      Unavailable
+    </span>
+  );
+}
+
+/** How a save releases the bands, as the form and the preview say it. */
+type ReleaseKind = ReturnType<typeof cashbackBandsRelease>;
+
+/**
+ * After a refused save (409): the server's reason, and how reloading the
+ * latest settings is going. `attempt` ties a reload's answer to the reload
+ * that is still current.
+ */
+type StaleSave = {
+  message: string;
+  reload: "pending" | "done" | "failed";
+  attempt: number;
+};
 
 /** The bands' config and status; one request however many places read it. */
 function useCashbackBandsOverview() {
@@ -149,15 +189,20 @@ function SectionLink({
 export function CashbackBandsCapsNote() {
   const overview = useCashbackBandsOverview();
   const config = overview.data?.config;
+  // Whether the start is still ahead moves with the clock.
+  const clock = useMinuteClock();
 
   return (
     <p className="flex gap-2 rounded-md border border-gray-200 bg-gray-50 p-3 text-xs text-gray-700">
       <Layers className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gray-500" />
       <span>
         {config
-          ? describeCapsUnderBands(config)
+          ? describeCapsUnderBands(
+              config,
+              clock === null ? undefined : new Date(clock),
+            )
           : "While Cashback bands are on, these monthly caps only apply to cardholders not on the bands: paid Prime members kept on their capped terms, and purchases made before the bands start."}{" "}
-        The bands are set in{" "}
+        The bands, with their own rates, are set in{" "}
         <SectionLink id="cashback-bands">Cashback bands</SectionLink>.
       </span>
     </p>
@@ -194,7 +239,7 @@ function SwitchField({
   );
 }
 
-/** A number box: the base rate (as a percent) or a tier's band limit (USD). */
+/** A number box: a band rate or the base rate (as a percent), or a limit (USD). */
 function NumberField({
   field,
   value,
@@ -314,8 +359,19 @@ export default function CashbackBandsConfigSection() {
 
   // Only the fields the admin touched, laid over the saved config: a refetch
   // (another admin saved, the window regained focus) never turns an untouched
-  // field into a change that would revert theirs.
-  const [edits, setEdits] = useState<Partial<CashbackBandsDraft>>({});
+  // field into a change that would revert theirs. Each edit keeps the saved
+  // value it was typed against.
+  const [edits, setEdits] = useState<CashbackBandsEdits>({});
+
+  // Newer saved settings arrived: an edit that only reformats the value it
+  // was typed against yields to the newer value instead of reverting it.
+  // Adjusted while rendering, once per revision, rather than in an effect.
+  const [rebasedFor, setRebasedFor] = useState<string | null>(null);
+  if (overview.data && overview.data.revision !== rebasedFor) {
+    const saved = overview.data.config;
+    setRebasedFor(overview.data.revision);
+    setEdits((prev) => rebaseCashbackBandsEdits(prev, saved));
+  }
 
   return (
     <ConfigSection
@@ -352,6 +408,7 @@ export default function CashbackBandsConfigSection() {
             overview={overview.data}
             isRefreshing={overview.isFetching}
             onRefresh={() => void overview.refetch()}
+            onReload={async () => !(await overview.refetch()).isError}
             edits={edits}
             setEdits={setEdits}
             onSaved={(next) => {
@@ -394,6 +451,7 @@ function CashbackBandsBody({
   overview,
   isRefreshing,
   onRefresh,
+  onReload,
   edits,
   setEdits,
   onSaved,
@@ -401,32 +459,54 @@ function CashbackBandsBody({
   overview: CashbackBandsOverview;
   isRefreshing: boolean;
   onRefresh: () => void;
-  edits: Partial<CashbackBandsDraft>;
-  setEdits: React.Dispatch<React.SetStateAction<Partial<CashbackBandsDraft>>>;
+  /** Reload the overview; resolves whether it succeeded. */
+  onReload: () => Promise<boolean>;
+  edits: CashbackBandsEdits;
+  setEdits: React.Dispatch<React.SetStateAction<CashbackBandsEdits>>;
   onSaved: (next: CashbackBandsOverview) => void;
 }) {
   const saved = overview.config;
-  const form: CashbackBandsDraft = { ...toCashbackBandsDraft(saved), ...edits };
+  const form = applyCashbackBandsEdits(saved, edits);
   const errors = cashbackBandsFieldErrors(form);
   const hasErrors = Object.keys(errors).length > 0;
   const changes = hasErrors ? {} : cashbackBandsChanges(form, saved);
   const changeCount = Object.keys(changes).length;
   const touched = Object.keys(edits).length > 0;
+  // Now, to the minute: whether a start date is past moves with it.
+  const clock = useMinuteClock();
 
   // The purchase month the preview simulates; blank is the server's default.
+  // Checked before the request: from 2000 on, and not after this UTC month.
   const [month, setMonth] = useState("");
-  const monthError =
-    month.trim() !== "" && !isBandsMonth(month.trim())
-      ? "Use a month as YYYY-MM."
-      : null;
+  const monthError = bandsPreviewMonthError(
+    month,
+    clock === null ? undefined : new Date(clock),
+  );
 
   const [previewed, setPreviewed] = useState<{
     changes: Partial<CashbackBandsConfig>;
     preview: CashbackBandsPreview;
+    /** When the preview arrived: the save instant until the clock ticks. */
+    at: number;
   } | null>(null);
-  // Set when a save was refused because the settings changed since its
-  // preview, so the admin is told to preview again; cleared by the next one.
-  const [stale, setStale] = useState(false);
+  // Set when a save was refused (409): the server's reason, and whether the
+  // latest settings have loaded yet. Cleared by the next preview.
+  const [stale, setStale] = useState<StaleSave | null>(null);
+  const reloadAttempt = useRef(0);
+
+  // Reload after a refused save, and say so only once it has landed.
+  const reloadAfterStale = (message: string) => {
+    reloadAttempt.current += 1;
+    const attempt = reloadAttempt.current;
+    setStale({ message, reload: "pending", attempt });
+    void onReload().then((ok) =>
+      setStale((prev) =>
+        prev && prev.attempt === attempt
+          ? { ...prev, reload: ok ? "done" : "failed" }
+          : prev,
+      ),
+    );
+  };
 
   // A box set back to the saved value drops its override.
   const set = <K extends keyof CashbackBandsDraft>(
@@ -447,8 +527,8 @@ function CashbackBandsBody({
         )
       ).data.data,
     onSuccess: (preview, input) => {
-      setStale(false);
-      setPreviewed({ changes: input.changes, preview });
+      setStale(null);
+      setPreviewed({ changes: input.changes, preview, at: Date.now() });
       // The server previewed against newer settings than this page shows
       // (another admin saved): bring the page up to date behind the dialog.
       if (preview.revision !== overview.revision) onRefresh();
@@ -457,13 +537,20 @@ function CashbackBandsBody({
   });
 
   // Read from the form so the help lines follow what the admin is typing.
-  const baseRate = errors.baseRate ? null : fromPercentInput(form.baseRate);
-  const baseText =
-    baseRate !== null && baseRate !== undefined
-      ? formatCashbackRate(baseRate)
-      : "the base rate";
+  const rateText = (
+    field: "tier1Rate" | "tier2Rate" | "tier3Rate" | "baseRate",
+    fallback: string,
+  ) => {
+    const rate = errors[field] ? undefined : fromPercentInput(form[field]);
+    return rate === undefined ? fallback : formatCashbackRate(rate);
+  };
+  const baseText = rateText("baseRate", "the base rate");
   const startsAtIso = errors.startsAt ? null : utcInputToIso(form.startsAt);
-  const releasing = releasesCashbackBandsToEveryone(saved, form);
+  // What saving the form now would release, judged at this minute.
+  const release: ReleaseKind =
+    clock === null
+      ? null
+      : cashbackBandsRelease(saved, { ...saved, ...changes }, new Date(clock));
 
   return (
     <div className="space-y-4">
@@ -535,7 +622,9 @@ function CashbackBandsBody({
                 >
                   Config → Internal team
                 </Link>{" "}
-                ({count(overview.status.taggedMembers)} tagged now).
+                {overview.status.taggedMembers === null
+                  ? "(how many are tagged could not be read just now)."
+                  : `(${count(overview.status.taggedMembers)} tagged now).`}
               </p>
             </div>
             <DateField
@@ -554,13 +643,34 @@ function CashbackBandsBody({
             <div className="mt-4 flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <p>
-                {releasing ? (
+                {release === "audience" ? (
                   <>
                     <strong>Saving this puts every cardholder on the bands.</strong>{" "}
                     Once saved, their purchases earn on the bands instead of
                     being held to the monthly caps — not only tagged team
                     members — except those kept on the caps below. The preview
                     shows what last month would have cost.
+                  </>
+                ) : release === "start" ? (
+                  <>
+                    <strong>
+                      Saving this puts purchases held to the caps until the
+                      start on the bands now.
+                    </strong>{" "}
+                    The bands are released to everyone, and the start is{" "}
+                    {startsAtIso ? "moved to a time already passed" : "cleared"}
+                    : every cardholder&apos;s purchases from now on earn on the
+                    bands instead of the monthly caps.
+                  </>
+                ) : release === "grandfather" ? (
+                  <>
+                    <strong>
+                      Saving this takes paid Prime members off their capped
+                      terms.
+                    </strong>{" "}
+                    The bands are released to everyone: paid Prime members who
+                    were kept on the caps until their renewal earn on the
+                    bands from now on.
                   </>
                 ) : form.enabled ? (
                   <>
@@ -582,38 +692,55 @@ function CashbackBandsBody({
 
         <Group
           title="Bands"
-          description="Each tier earns its full rate on the first part of its eligible card spend in a calendar month (UTC), then the base rate on the rest. Euro spend counts in USD. A purchase that crosses the line is split; a refund takes its spend back out of the month."
+          description="Each tier earns its band rate on the first part of its eligible card spend in a calendar month (UTC), then the base rate on the rest. The band rates are the bands' own: the tier percentages in Cashback on Card Transactions only price purchases on capped terms. Euro spend counts in USD. A purchase that crosses the line is split; a refund takes its spend back out of the month."
         >
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <NumberField
-              field="baseRate"
-              value={form.baseRate}
-              onChange={(value) => set("baseRate", value)}
-              onBlur={() => settle("baseRate")}
-              error={errors.baseRate}
-              suffix="%"
-              help="What spend past a tier's band earns, every tier alike."
-            />
-            {CASHBACK_BANDS_TIERS.map(({ tier, key, limitField }) => {
-              const limit = errors[limitField] ? null : Number(form[limitField]);
-              return (
-                <NumberField
-                  key={limitField}
-                  field={limitField}
-                  value={form[limitField]}
-                  onChange={(value) => set(limitField, value)}
-                  onBlur={() => settle(limitField)}
-                  error={errors[limitField]}
-                  suffix="USD"
-                  label={`${CASHBACK_BANDS_FIELD_LABELS[limitField]} (${key.replace("tier", "tier ")})`}
-                  help={`${CASHBACK_BANDS_TIER_LABELS[tier]} earns ${formatCashbackRate(
-                    overview.tierRates[key],
-                  )} on the first ${
-                    limit === null ? "part" : formatBandUsd(limit)
-                  } of eligible spend each month, then ${baseText}.`}
-                />
-              );
-            })}
+          <div className="space-y-4">
+            <div className="md:w-1/2 md:pr-2">
+              <NumberField
+                field="baseRate"
+                value={form.baseRate}
+                onChange={(value) => set("baseRate", value)}
+                onBlur={() => settle("baseRate")}
+                error={errors.baseRate}
+                suffix="%"
+                help="What spend past a tier's band earns, every tier alike."
+              />
+            </div>
+            <TierGrid>
+              {CASHBACK_BANDS_TIERS.map(({ tier, key, rateField, limitField }) => {
+                const label = CASHBACK_BANDS_TIER_LABELS[tier];
+                const limit = errors[limitField]
+                  ? null
+                  : Number(form[limitField]);
+                return (
+                  <TierCard key={key} tier={key.replace("tier", "Tier ")}>
+                    <NumberField
+                      field={rateField}
+                      value={form[rateField]}
+                      onChange={(value) => set(rateField, value)}
+                      onBlur={() => settle(rateField)}
+                      error={errors[rateField]}
+                      suffix="%"
+                      help={`What ${label} earns inside its band.`}
+                    />
+                    <NumberField
+                      field={limitField}
+                      value={form[limitField]}
+                      onChange={(value) => set(limitField, value)}
+                      onBlur={() => settle(limitField)}
+                      error={errors[limitField]}
+                      suffix="USD"
+                      help={`${label} earns ${rateText(
+                        rateField,
+                        "its band rate",
+                      )} on the first ${
+                        limit === null ? "part" : formatBandUsd(limit)
+                      } of eligible spend each month, then ${baseText}.`}
+                    />
+                  </TierCard>
+                );
+              })}
+            </TierGrid>
           </div>
         </Group>
 
@@ -639,7 +766,7 @@ function CashbackBandsBody({
 
         <Group
           title="Who stays on the caps"
-          description="Cardholders the bands do not cover keep today's monthly caps, set in Cashback on Card Transactions."
+          description="Cardholders the bands do not cover keep today's capped terms — the tier rates and monthly caps set in Cashback on Card Transactions."
         >
           <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">
             <SwitchField
@@ -719,29 +846,51 @@ function CashbackBandsBody({
       </div>
 
       {stale && (
-        <p className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          The settings were changed since your preview, so nothing was saved.
-          The latest settings are loaded and your edits are kept: preview again
-          before confirming.
-        </p>
+        <div className="flex flex-wrap items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          {stale.reload === "pending" ? (
+            <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" />
+          ) : (
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          )}
+          <p className="min-w-0 flex-1">
+            <strong>Nothing was saved.</strong>{" "}
+            {stale.message.replace(/[.\s]+$/, "")}.{" "}
+            {stale.reload === "pending"
+              ? "Loading the latest settings… Your edits are kept."
+              : stale.reload === "done"
+                ? "The latest settings are loaded and your edits are kept: preview again before confirming."
+                : "The latest settings could not be loaded. Your edits are kept: retry, then preview again before confirming."}
+          </p>
+          {stale.reload === "failed" && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => reloadAfterStale(stale.message)}
+              className="cursor-pointer"
+            >
+              Retry
+            </Button>
+          )}
+        </div>
       )}
 
       {previewed && (
         <ConfigPreviewDialog
           changes={previewed.changes}
           preview={previewed.preview}
+          previewedAt={previewed.at}
           onClose={() => setPreviewed(null)}
           onSaved={(next) => {
             setPreviewed(null);
             onSaved(next);
           }}
-          onStale={() => {
-            // Saved by someone else since the preview: close it and reload,
-            // so the next preview is against theirs.
+          onStale={(message) => {
+            // The save was refused as no longer the previewed change (saved
+            // by someone else, another save in progress, or not what was
+            // previewed): close it and reload, so the next preview is
+            // against the latest settings.
             setPreviewed(null);
-            setStale(true);
-            onRefresh();
+            reloadAfterStale(message);
           }}
         />
       )}
@@ -780,35 +929,48 @@ function StatusPanel({
       <CardContent className="space-y-4">
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 md:grid-cols-6">
           <Stat label="Month (UTC)" value={formatBandsMonth(status.month)} />
-          <Stat label="Users counted" value={count(status.countedUsers)} />
-          <Stat label="Spend counted" value={formatUsd(status.countedSpendUsd)} />
-          <Stat label="Past their band" value={count(status.usersPastBand)} />
+          <Stat
+            label="Users counted"
+            value={figure(status.countedUsers, count)}
+          />
+          <Stat
+            label="Spend counted"
+            value={figure(status.countedSpendUsd, (value) => formatUsd(value))}
+          />
+          <Stat
+            label="Past their band"
+            value={figure(status.usersPastBand, count)}
+          />
           <Stat
             label="Tagged members"
             value={
-              <Link
-                href="/internal-team"
-                className="text-indigo-600 hover:underline"
-              >
-                {count(status.taggedMembers)}
-              </Link>
+              status.taggedMembers === null ? (
+                figure(null, count)
+              ) : (
+                <Link
+                  href="/internal-team"
+                  className="text-indigo-600 hover:underline"
+                >
+                  {count(status.taggedMembers)}
+                </Link>
+              )
             }
           />
           <Stat
             label="Paid Prime on caps"
-            value={count(status.grandfatheredSubscriptions)}
+            value={figure(status.grandfatheredSubscriptions, count)}
           />
         </dl>
 
         <div>
           <h5 className="mb-1 text-xs font-medium text-gray-500 uppercase">
-            Rates (saved)
+            Bands (saved)
           </h5>
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Tier</TableHead>
-                <TableHead className="text-right">Full rate</TableHead>
+                <TableHead className="text-right">Band rate</TableHead>
                 <TableHead className="text-right">On the first</TableHead>
                 <TableHead className="text-right">Then</TableHead>
               </TableRow>
@@ -832,14 +994,6 @@ function StatusPanel({
               ))}
             </TableBody>
           </Table>
-          <p className="mt-2 text-xs text-gray-500">
-            The full rates are each tier&apos;s cashback percentage, read-only
-            here: they are edited in{" "}
-            <SectionLink id="card-cashback">
-              Cashback on Card Transactions
-            </SectionLink>
-            . The bands and the base rate are set below.
-          </p>
         </div>
       </CardContent>
     </Card>
@@ -854,38 +1008,51 @@ function StatusPanel({
 function ConfigPreviewDialog({
   changes,
   preview,
+  previewedAt,
   onClose,
   onSaved,
   onStale,
 }: {
   changes: Partial<CashbackBandsConfig>;
   preview: CashbackBandsPreview;
+  /** When the preview arrived (epoch ms). */
+  previewedAt: number;
   onClose: () => void;
   onSaved: (next: CashbackBandsOverview) => void;
-  /** The settings changed since this preview; the save was refused. */
-  onStale: () => void;
+  /** The save was refused (409) as not the previewed change; the server's reason. */
+  onStale: (message: string) => void;
 }) {
   const [reason, setReason] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
+  // The last time Confirm was pressed: a start that has passed since the
+  // minute clock last ticked still asks for the acknowledgement.
+  const [confirmedAt, setConfirmedAt] = useState<number | null>(null);
+  const clock = useMinuteClock();
   const { impact } = preview;
   const difference = describeBandsDifference(impact.differenceUsd);
-  // Widening the audience of bands that are on, or switching on bands whose
-  // audience is already everyone.
-  const releasing = releasesCashbackBandsToEveryone(
+  // Whether saving now releases the bands: the audience widening while they
+  // are on, bands set to everyone switched on, a start cleared or moved to
+  // now or earlier, or paid Prime taken off the caps.
+  const saveAt = Math.max(clock ?? 0, confirmedAt ?? 0, previewedAt);
+  const release: ReleaseKind = cashbackBandsRelease(
     preview.current,
     preview.proposed,
+    new Date(saveAt),
   );
+  const releasing = release !== null;
   const hasChanges =
     preview.changes.length > 0 && Object.keys(changes).length > 0;
 
   const mutation = useMutation({
     // Bound to the preview: the server saves only if the settings are still
-    // the ones this preview (and its release acknowledgement) was computed on.
+    // the ones this preview (and its release acknowledgement) was computed
+    // on, and the change sent is the one previewed.
     mutationFn: async () =>
       (
         await updateCashbackBandsConfig({
           ...changes,
           expectedRevision: preview.revision,
+          confirmation: preview.confirmation,
           ...(reason.trim() ? { reason: reason.trim() } : {}),
         })
       ).data.data,
@@ -893,12 +1060,26 @@ function ConfigPreviewDialog({
       toast.success("Cashback bands saved");
       onSaved(next);
     },
-    // The API layer toasts the server's reason. A stale preview closes, to
-    // be previewed again; anything else leaves the dialog open to retry.
+    // The API layer toasts the server's reason. A refused preview (409)
+    // closes, to be previewed again; anything else (an inactive admin
+    // account, the account check failing) stays open with the reason.
     onError: (error) => {
-      if (statusOf(error) === 409) onStale();
+      if (statusOf(error) === 409) onStale(describeApiError(error));
     },
   });
+
+  const confirm = () => {
+    // Judged at the save instant, not only at the last clock tick.
+    const now = Date.now();
+    setConfirmedAt(now);
+    if (
+      cashbackBandsRelease(preview.current, preview.proposed, new Date(now)) &&
+      !acknowledged
+    ) {
+      return;
+    }
+    mutation.mutate();
+  };
 
   const close = () => {
     if (!mutation.isPending) onClose();
@@ -936,10 +1117,37 @@ function ConfigPreviewDialog({
         {releasing && (
           <div className="space-y-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-900">
             <p>
-              <strong>This puts every cardholder on the bands.</strong> Their
-              purchases earn on the bands instead of being held to the monthly
-              caps — not only tagged team members — except those kept on the
-              caps.
+              {release === "start" ? (
+                <>
+                  <strong>
+                    This puts purchases held to the caps until the start on the
+                    bands now.
+                  </strong>{" "}
+                  The bands are released to everyone and the start is{" "}
+                  {preview.proposed.startsAt
+                    ? `moved to ${formatUtc(preview.proposed.startsAt)}`
+                    : "cleared"}
+                  : every cardholder&apos;s purchases from now on earn on the
+                  bands instead of the monthly caps, except those still kept
+                  on the caps.
+                </>
+              ) : release === "grandfather" ? (
+                <>
+                  <strong>
+                    This takes paid Prime members off their capped terms.
+                  </strong>{" "}
+                  The bands are released to everyone: paid Prime members who
+                  were kept on the caps until their renewal earn on the bands
+                  from now on.
+                </>
+              ) : (
+                <>
+                  <strong>This puts every cardholder on the bands.</strong>{" "}
+                  Their purchases earn on the bands instead of being held to
+                  the monthly caps — not only tagged team members — except
+                  those kept on the caps.
+                </>
+              )}
             </p>
             <div className="flex items-center gap-2">
               <Checkbox
@@ -948,7 +1156,9 @@ function ConfigPreviewDialog({
                 onCheckedChange={(checked) => setAcknowledged(checked === true)}
               />
               <Label htmlFor="cashback-bands-release-ack" className="text-xs">
-                I understand this releases the bands to all cardholders.
+                {release === "audience"
+                  ? "I understand this releases the bands to all cardholders."
+                  : "I understand this puts these purchases on the bands from now on."}
               </Label>
             </div>
           </div>
@@ -1004,6 +1214,17 @@ function ConfigPreviewDialog({
             USD figure are converted at {formatNumber(impact.eurToUsd, 4, 2)}{" "}
             USD per EUR.
           </p>
+          {impact.estimatedTierUsers > 0 && (
+            <p className="mb-3 flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              {count(impact.estimatedTierUsers)}{" "}
+              {impact.estimatedTierUsers === 1
+                ? "cardholder's tier"
+                : "cardholders' tiers"}{" "}
+              that month had to be estimated, so their figures are
+              approximate.
+            </p>
+          )}
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-md border border-gray-100 bg-gray-50 p-3 md:grid-cols-4">
             <Stat label="Cardholders" value={count(impact.users)} />
             <Stat label="Eligible spend" value={formatUsd(impact.spendUsd)} />
@@ -1111,6 +1332,18 @@ function ConfigPreviewDialog({
           </div>
         )}
 
+        {/* Refused for a reason other than a stale preview — the admin
+            account is not active (403), the account check failed (503) —
+            the dialog stays open and says why. */}
+        {mutation.isError && statusOf(mutation.error) !== 409 && (
+          <p className="flex gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              <strong>Not saved.</strong> {describeApiError(mutation.error)}
+            </span>
+          </p>
+        )}
+
         <DialogFooter>
           <Button
             variant="outline"
@@ -1123,7 +1356,7 @@ function ConfigPreviewDialog({
           {hasChanges && (
             <Button
               variant={releasing ? "destructive" : "default"}
-              onClick={() => mutation.mutate()}
+              onClick={confirm}
               disabled={mutation.isPending || (releasing && !acknowledged)}
               className="cursor-pointer"
             >

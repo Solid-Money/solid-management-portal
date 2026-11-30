@@ -1285,9 +1285,10 @@ export const runTierBalance = (body: TierBalanceRunRequest) =>
 // --- Config → Rewards: Cashback bands (T-284) --------------------------------
 
 /**
- * The cashback bands' config and where they stand this month: users and spend
- * counted, users past their band, tagged team members, grandfathered paid
- * Prime subscriptions, and the tiers' full rates (read-only here).
+ * The cashback bands' config (with the bands' own tier rates) and where they
+ * stand this month: users and spend counted, users past their band, tagged
+ * team members, grandfathered paid Prime subscriptions. A count the server
+ * could not read is null.
  *
  * Quiet: the section says so itself when the backend does not serve it yet.
  */
@@ -1310,8 +1311,11 @@ export const previewCashbackBandsConfig = (body: CashbackBandsPreviewRequest) =>
 
 /**
  * Save config changes. Only send what was previewed, with the preview's
- * `revision` as `expectedRevision`: the server answers 409 when the settings
- * changed since. The admin identity comes from the Firebase token server-side.
+ * `revision` as `expectedRevision` and its `confirmation`. 409: the settings
+ * changed since, what is sent is not the change that was previewed, or
+ * another save is in progress. 403: the admin account is not active. 503: the
+ * account check failed. The admin identity comes from the Firebase token
+ * server-side.
  */
 export const updateCashbackBandsConfig = (body: CashbackBandsConfigUpdate) =>
   api.patch<{ data: CashbackBandsOverview }>("/admin/v1/cashback-bands", body);
