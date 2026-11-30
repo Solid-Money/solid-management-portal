@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
   AlertTriangle,
@@ -57,6 +57,7 @@ import {
 import WalletAssetModal from "@/components/wallets/wallet-asset-modal";
 import ThresholdEditor from "@/components/wallets/threshold-editor";
 import { useAnchorPing } from "@/components/wallets/use-anchor-ping";
+import { useTreasurySettings } from "@/components/wallets/use-treasury-settings";
 import {
   anchorNamesWallet,
   assetAnchorId,
@@ -86,6 +87,7 @@ export default function WalletsBoard({
 }) {
   const [target, setTarget] = useState<AssetTarget | null>(null);
   const { anchor, pinging } = useAnchorPing();
+  const settings = useTreasurySettings();
 
   /**
    * The open popup's flow, read live rather than captured at click time.
@@ -193,6 +195,27 @@ export default function WalletsBoard({
     );
   }, [data, filter, planIndex, plansReady, anchor]);
 
+  /**
+   * The detail each shown card has read, if it has read one.
+   *
+   * The cards' own cache entries, watched and never fetched from here, so the
+   * board sees the same flow a card colours its tokens from (a card keeps
+   * using its flow after it is collapsed). Used to tell which tokens take
+   * their colour from the live status alone.
+   */
+  const shownWallets = useMemo(
+    () => groups.flatMap((group) => group.wallets),
+    [groups]
+  );
+  const cardFlows = useQueries({
+    queries: shownWallets.map((wallet) => ({
+      queryKey: ["wallet-flow", wallet.name],
+      queryFn: () => getWalletFlow(wallet.name, 7),
+      enabled: false,
+      staleTime: 5 * 60 * 1000,
+    })),
+  });
+
   if (isLoading) {
     return (
       <div className="flex h-64 items-center justify-center">
@@ -213,7 +236,7 @@ export default function WalletsBoard({
     return <Notice>No wallets configured.</Notice>;
   }
 
-  const shown = groups.flatMap((group) => group.wallets);
+  const shown = shownWallets;
   const severities = shown.map(
     (wallet) =>
       walletVerdictSeverity(wallet, planIndex, plansReady) ??
@@ -221,11 +244,55 @@ export default function WalletsBoard({
   );
   const criticalCount = severities.filter((s) => s === 0).length;
   const lowCount = severities.filter((s) => s === 1).length;
+  // A token is coloured from the live status only when neither a plan row
+  // nor its card's flow gives it a verdict, in the order `assetVerdict`
+  // reads them: the plans are still loading or failed, or it is on an
+  // inactive wallet the plans skip, and its card has not read a verdict.
+  const flowByWallet = new Map(
+    shownWallets.map((wallet, index) => [wallet.name, cardFlows[index]?.data])
+  );
+  const statusColoured = shown.some((wallet) => {
+    const flow = flowByWallet.get(wallet.name);
+    return wallet.chains.some((chain) =>
+      monitoredAssets(chain).some(
+        (reading) =>
+          !planIndex.has(planKey(wallet.name, chain.chainId, reading.asset)) &&
+          flow?.assets.find(
+            (asset) =>
+              asset.chainId === chain.chainId && asset.asset === reading.asset
+          )?.verdict == null
+      )
+    );
+  });
 
   return (
     // Lands on its own anchors (opening the card, pinging the row), so the
     // page-wide section scroller leaves everything in here alone.
     <div data-anchor-self className="space-y-5">
+      {/* The backend falls back to the starting settings rather than failing
+          the page, and says so. Without this, a 3-day floor an admin just set
+          to 5 reads as the edit not having saved. Worded for the response
+          that fell back: the plans carry every verdict, floor and refill
+          amount, while the status only colours a token that neither a plan
+          row nor its card's flow gives a verdict (against a fixed threshold's
+          critical share), so its notice shows only when such a token is on
+          screen. A card that has read its own detail says so in its header,
+          opened or not. */}
+      {plans?.settingsUnavailable ? (
+        <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          The Treasury settings could not be read just now, so the colours,
+          floors and refill amounts below use their starting values rather
+          than the saved ones. The saved settings apply again on the next
+          refresh once they can be read.
+        </div>
+      ) : data.settingsUnavailable && statusColoured ? (
+        <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          The Treasury settings could not be read for the live balances just
+          now, so a token below with no cover plan, and no verdict from its
+          opened card, is coloured against the starting critical share of its
+          threshold rather than the saved one.
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-gray-500">
           Balances as of {new Date(data.lastUpdated).toLocaleString()}
@@ -243,17 +310,25 @@ export default function WalletsBoard({
         {plansReady && criticalCount > 0 && (
           <span
             className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white"
-            title="Inside a day of running out, or holding funds that should have moved on."
+            title={
+              settings
+                ? `At or under ${settings.criticalDays} days of cover (Critical at), or holding funds that should have moved on. The only level that reaches Slack.`
+                : "At or under the critical days of cover set on this page, or holding funds that should have moved on. The only level that reaches Slack."
+            }
           >
-            {criticalCount} need funding today
+            {criticalCount} critical
           </span>
         )}
         {plansReady && lowCount > 0 && (
           <span
             className="rounded-full bg-yellow-100 px-2 py-0.5 text-xs font-medium text-yellow-800"
-            title="Inside its floor — worth funding this week."
+            title={
+              settings
+                ? `At or under ${settings.lowDays} days of cover (Low at). Worth funding soon; never sent to Slack.`
+                : "At or under the low days of cover set on this page. Worth funding soon; never sent to Slack."
+            }
           >
-            {lowCount} need funding this week
+            {lowCount} low
           </span>
         )}
         <span className="ml-auto text-xs text-gray-500">
@@ -520,7 +595,8 @@ function WalletCard({
   const worstCause = rows.find((row) => row.plan?.cause)?.plan?.cause;
 
   /**
-   * A healthy asset heading for its floor inside the week.
+   * A healthy asset heading for its floor inside the heads-up window, which
+   * the backend applies when it marks the row's urgency `info`.
    *
    * Only shown when nothing is already wrong: on a card that is red, a note
    * about next Tuesday is noise competing with today's problem.
@@ -658,11 +734,26 @@ function WalletCard({
             </p>
           )}
 
+          {/* The board's notice covers the plans. A row reads this card's
+              own detail only when it has no plan row, so the notice shows
+              only when such a row exists. In the header rather than the
+              opened section: a collapsed card keeps colouring its chips from
+              the detail it read. */}
+          {flow?.settingsUnavailable &&
+            rows.some((row) => !row.plan && row.flow) && (
+              <p className="mt-1 text-xs text-amber-700">
+                The Treasury settings could not be read for this wallet just
+                now, so the colours, floors and refill amounts of its tokens
+                without a cover plan use their starting values rather than the
+                saved ones.
+              </p>
+            )}
+
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <AddressChip address={wallet.address} />
             {rows
               .slice(0, 4)
-              .map(({ chain, reading, verdict, refill, runwayDays }) => (
+              .map(({ chain, reading, verdict, refill, runwayDays, plan }) => (
                 <AssetChip
                   key={`${chain.chainId}:${reading.asset}`}
                   label={reading.label}
@@ -672,6 +763,7 @@ function WalletCard({
                   plan={refill}
                   verdict={verdict}
                   runwayDays={runwayDays}
+                  daysToFloor={plan?.forecast?.daysToFloor}
                 />
               ))}
             {rows.length > 4 && (
@@ -1204,6 +1296,20 @@ function GapsNotice({ plans }: { plans: WalletPlansResponse }) {
   );
 }
 
+/**
+ * Whether an asset reaches its floor within the heads-up window — the test
+ * the backend's `info` urgency applies (`daysToFloor <= headsUpDays`). False
+ * with no measured forecast or no settings yet: neutral, not a guess.
+ */
+function withinHeadsUp(
+  daysToFloor: number | undefined,
+  headsUpDays: number | undefined
+): boolean {
+  return (
+    daysToFloor != null && headsUpDays != null && daysToFloor <= headsUpDays
+  );
+}
+
 function RunwayCell({
   plan,
   flow,
@@ -1215,9 +1321,10 @@ function RunwayCell({
   runwayDays?: number;
   verdict: BalanceStatus;
 }) {
+  const headsUpDays = useTreasurySettings()?.headsUpDays;
   // Same read as the chip above it, which already quotes days of cover on
-  // anything inside a week. Two different runways for one asset on one screen
-  // is the contradiction this page exists to remove.
+  // anything inside the heads-up window. Two different runways for one asset
+  // on one screen is the contradiction this page exists to remove.
   const reading = assetReading(plan, flow);
   const snapshotCount = reading?.snapshotCount;
   const basis = reading?.runwayBasis;
@@ -1249,14 +1356,17 @@ function RunwayCell({
     );
   }
 
-  // Under a week of cover is worth planning around whatever the threshold
-  // says — a wallet at 3x its floor with two days left needs money soon. Red
-  // is kept for a CRITICAL verdict, though: red runway beside a status that
-  // says OK read as the page contradicting itself.
+  // Amber once the asset reaches its floor within the heads-up window (a
+  // Treasury setting) — the same days-to-floor and the same comparison the
+  // backend's heads-up note uses, so the note and the colour cannot disagree.
+  // Red is kept for a CRITICAL verdict only: red runway beside a status that
+  // says OK or LOW read as the page contradicting itself. Neutral with no
+  // measured forecast, and until the settings load, rather than a guess.
+  const daysToFloor = plan?.forecast?.daysToFloor;
   const tone =
     verdict === "CRITICAL"
       ? "font-medium text-red-700"
-      : runwayDays < 7
+      : withinHeadsUp(daysToFloor, headsUpDays)
       ? "font-medium text-amber-700"
       : "text-gray-700";
   return (
@@ -1291,6 +1401,7 @@ function AssetChip({
   plan,
   verdict,
   runwayDays,
+  daysToFloor,
 }: {
   label: string;
   chainName: string;
@@ -1299,7 +1410,10 @@ function AssetChip({
   plan?: WalletRefillPlan;
   verdict: BalanceStatus;
   runwayDays?: number;
+  /** Days until it reaches its floor, from the backend's forecast. */
+  daysToFloor?: number;
 }) {
+  const headsUpDays = useTreasurySettings()?.headsUpDays;
   const tone =
     verdict === "CRITICAL"
       ? "bg-red-100 text-red-900 border-red-200"
@@ -1322,7 +1436,7 @@ function AssetChip({
     >
       {label} {formatAmount(balance)}
       <span className="opacity-60"> / {formatAmount(floor)}</span>
-      {runwayDays != null && runwayDays < 7 && (
+      {runwayDays != null && withinHeadsUp(daysToFloor, headsUpDays) && (
         /* "left", so a duration next to two amounts cannot be read as a third. */
         <span className="ml-1 font-medium">
           · {formatRunway(runwayDays)} left

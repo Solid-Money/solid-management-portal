@@ -1136,6 +1136,20 @@ export interface WalletTreasurySettings {
   criticalDays: number;
   /** Days of cover at or below which it wants funding this week. */
   lowDays: number;
+  /**
+   * Days of measured cost every wallet should hold at least — what "send at
+   * least" is sized from. A per-asset minimum (the pencil) can only raise it.
+   */
+  floorDays: number;
+  /** Days of measured cost a refill brings a wallet back up to. */
+  targetDays: number;
+  /**
+   * For a token with no measured cost yet, the share of its fixed threshold,
+   * in percent, below which it is critical rather than low.
+   */
+  configuredCriticalPercent: number;
+  /** Days ahead a healthy token is flagged as heading for its floor. */
+  headsUpDays: number;
   /** The shortest gap between two Slack digests, in minutes. */
   alertIntervalMinutes: number;
   updatedBy?: string;
@@ -1143,6 +1157,11 @@ export interface WalletTreasurySettings {
 }
 
 export interface WalletPlansResponse {
+  /**
+   * Set when the backend could not read the Treasury settings and judged this
+   * against their starting values instead of the saved ones.
+   */
+  settingsUnavailable?: boolean;
   windowDays: number;
   assets: WalletAssetPlan[];
   /**
@@ -1209,6 +1228,11 @@ export interface WalletAssetFlow {
 }
 
 export interface WalletFlowResponse {
+  /**
+   * Set when the backend could not read the Treasury settings and judged this
+   * against their starting values instead of the saved ones.
+   */
+  settingsUnavailable?: boolean;
   walletName: string;
   address: string;
   windowDays: number;
@@ -1292,6 +1316,11 @@ export interface FundingLedgerResponse {
 
 /** A prepaid balance held with a third party, as last recorded by a person. */
 export interface ExternalAccountStatus {
+  /**
+   * Set when the backend could not read the Treasury settings and judged this
+   * against their starting values instead of the saved ones.
+   */
+  settingsUnavailable?: boolean;
   name: string;
   provider: string;
   role: WalletRole | "Unclassified";
@@ -1324,6 +1353,11 @@ export interface ExternalAccountsResponse {
 export interface WalletStatusResponse {
   wallets: WalletInfo[];
   lastUpdated: string;
+  /**
+   * Set when the backend could not read the Treasury settings and judged this
+   * against their starting values instead of the saved ones.
+   */
+  settingsUnavailable?: boolean;
 }
 
 export type WalletFilter = "active" | "inactive" | "all";
