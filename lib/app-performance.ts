@@ -466,6 +466,68 @@ export function tokenFetchDetails(
   return lines;
 }
 
+// --- Balance gaps -----------------------------------------------------------
+
+/** The app's vault keys in a gap id (`savings.eth.price`), by product name. */
+const VAULT_NAMES: Record<string, string> = {
+  usdc: "USD Yield",
+  eth: "ETH Yield",
+  fuse: "FUSE Yield",
+  btc: "BTC Yield",
+  eur: "EUR Yield",
+};
+
+const vaultName = (key: string | undefined): string =>
+  (key && own(VAULT_NAMES, key)) || (key ? key.toUpperCase() : "A vault");
+
+const SAVINGS_PARTS: Record<string, string> = {
+  balance: "share balance unreadable",
+  rate: "share rate unreadable",
+  price: "no price",
+  unknown: "value unknown",
+};
+
+const FIXED_GAPS: Record<string, string> = {
+  wallet: "Wallet unreadable",
+  "wallet.stale": "Wallet refresh failed (last read shown)",
+  lock: "Locked FUSE unreadable",
+  "price.fuse": "No FUSE price (locked FUSE)",
+  card: "Card balance unreadable",
+  credit: "Card credit unreadable (debt and collateral)",
+  "credit.details": "Credit position unreadable (debt known)",
+  membership: "Tier membership unreadable",
+  withdrawals: "Queued withdrawal amount unknown",
+  unknown: "Incomplete, part not named",
+};
+
+/**
+ * A balance part the app could not read (`AppPerformanceSampleView.portfolioGaps`)
+ * in words: `savings.eth.price` → "ETH Yield: no price", `wallet.chain.8453` →
+ * "Wallet: Base read failed". Unknown ids come back as they are.
+ */
+export function describePortfolioGap(gap: string): string {
+  const fixed = own(FIXED_GAPS, gap);
+  if (fixed) return fixed;
+  const [kind, first, second] = gap.split(".");
+  switch (kind) {
+    case "savings":
+      return `${vaultName(first)}: ${own(SAVINGS_PARTS, second ?? "") ?? second ?? "value unknown"}`;
+    case "bridged":
+      return `${vaultName(first)}: shares on other networks have no price`;
+    case "collateral":
+      return `${vaultName(first)}: credit collateral has no price`;
+    case "unpriced":
+      return `${first ?? "A token"} has no price`;
+    case "wallet":
+      if (first === "chain" && second && /^\d+$/.test(second)) {
+        return `Wallet: ${chainName(Number(second))} read failed`;
+      }
+      return gap;
+    default:
+      return gap;
+  }
+}
+
 /** Every timing the sample carries, labelled, in the order they happen. */
 export function sampleTimings(sample: Sample): { label: string; value: string }[] {
   // [label, ms, text shown in place of the duration]
