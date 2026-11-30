@@ -2234,13 +2234,31 @@ export interface TierLockThresholds {
  * `existing`: already on the lock's record. `lock-time`: the price in force
  * the day it was opened, from the config history. `admin`: entered by support
  * because that day's price is not on record. `live`: today's price, used only
- * when nothing better was known.
+ * when nothing better was known. `top-up`: lowered by a top-up this
+ * re-evaluation recorded, locked while the lock cost less.
  */
 export type TierLockThresholdsSource =
   | "existing"
   | "lock-time"
   | "admin"
-  | "live";
+  | "live"
+  | "top-up";
+
+/**
+ * One time a top-up lowered the prices a lock is graded against.
+ *
+ * A top-up is bought at the price on the day it is locked, so when that is
+ * lower than what the lock held — a sale, or a price cut — the whole lock is
+ * graded at it from then on. Prices are never raised this way.
+ */
+export interface TierLockRepricing {
+  /** When the lock's record was re-priced. */
+  at: string;
+  /** When the top-up was locked: the price is that moment's. */
+  trancheLockedAt: string;
+  from: TierLockThresholds;
+  to: TierLockThresholds;
+}
 
 /** What re-evaluating a user's lock found and changed. */
 export interface TierLockReevaluationResult {
@@ -2259,6 +2277,11 @@ export interface TierLockReevaluationResult {
   pinnedThresholds?: TierLockThresholds | null;
   thresholdsSource?: TierLockThresholdsSource | null;
   tranches: TierLockTrancheReport[];
+  /**
+   * Every time a top-up lowered the lock's prices, oldest first. Optional only
+   * because a backend from before it existed omits it.
+   */
+  repricings?: TierLockRepricing[];
 }
 
 /**
@@ -2280,6 +2303,11 @@ export interface TierLockReevaluationPreview {
   recorded: boolean;
   /** The prices on the existing record. */
   pinnedThresholds: TierLockThresholds | null;
+  /**
+   * Every time a top-up lowered those prices, oldest first. Optional only
+   * because a backend from before it existed omits it.
+   */
+  repricings?: TierLockRepricing[];
   /** The price in force the day the lock was opened; null when not on record. */
   lockTimeThresholds: TierLockThresholds | null;
   /** Today's price, for reference only. */
