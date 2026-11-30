@@ -35,7 +35,7 @@ const ROUTE_LABELS: Record<AutoRefillRoute, string> = {
 
 const LEG_STATUS: Record<
   AutoRefillLegStatus,
-  { label: string; variant: "muted" | "info" | "success" | "danger" }
+  { label: string; variant: "muted" | "info" | "success" | "warning" | "danger" }
 > = {
   planned: { label: "Planned", variant: "muted" },
   submitted: { label: "Sending", variant: "info" },
@@ -43,6 +43,8 @@ const LEG_STATUS: Record<
   done: { label: "Done", variant: "success" },
   skipped: { label: "Skipped", variant: "muted" },
   failed: { label: "Failed", variant: "danger" },
+  // Money may have moved: the error says what to look at.
+  check: { label: "Check", variant: "warning" },
 };
 
 export const RUN_STATUS: Record<
@@ -140,7 +142,11 @@ export function AutoRefillLegs({
                       </a>
                     ))}
                     {leg.error && (
-                      <span className="max-w-56 text-xs break-words text-red-700">
+                      <span
+                        className={`max-w-56 text-xs break-words ${
+                          leg.status === "skipped" ? "text-gray-600" : "text-red-700"
+                        }`}
+                      >
                         {leg.error}
                       </span>
                     )}
