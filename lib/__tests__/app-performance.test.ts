@@ -791,6 +791,8 @@ describe("describePortfolioGap", () => {
 
   it("passes an id it does not know through as it is", () => {
     expect(describePortfolioGap("something.new")).toBe("something.new");
+    expect(describePortfolioGap("savings.eth.newPart")).toBe("savings.eth.newPart");
+    expect(describePortfolioGap("savings.eth.constructor")).toBe("savings.eth.constructor");
     expect(describePortfolioGap("wallet.chain.base")).toBe("wallet.chain.base");
     // Never a prototype key read as a description.
     expect(describePortfolioGap("constructor")).toBe("constructor");

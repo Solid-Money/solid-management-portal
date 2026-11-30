@@ -510,8 +510,12 @@ export function describePortfolioGap(gap: string): string {
   if (fixed) return fixed;
   const [kind, first, second] = gap.split(".");
   switch (kind) {
-    case "savings":
-      return `${vaultName(first)}: ${own(SAVINGS_PARTS, second ?? "") ?? second ?? "value unknown"}`;
+    case "savings": {
+      if (second === undefined) return `${vaultName(first)}: value unknown`;
+      const part = own(SAVINGS_PARTS, second);
+      // A part this portal doesn't know yet reads as the app sent it.
+      return part ? `${vaultName(first)}: ${part}` : gap;
+    }
     case "bridged":
       return `${vaultName(first)}: shares on other networks have no price`;
     case "collateral":
