@@ -33,6 +33,7 @@ export type AppPerformanceSampleView = {
   gateWaits?: { gate: string; ms: number }[];
   slowQueries?: { key: string; ms: number; failed?: boolean }[];
   tokenFetch?: { totalMs?: number; readsMs?: number; pricingMs?: number; tokenCount?: number; unpricedCount?: number; timedOutReads?: number; failedChains?: number[]; slowestChain?: number; slowestChainMs?: number };
+  portfolioGaps?: string[];  // balance parts the app could not read: savings.eth.price, wallet.chain.8453, credit, … (never shown to the user)
   networkType?: string; jsHeapMb?: number;
 };
 type Percentiles = { p50: number | null; p90: number | null; p95: number | null };
@@ -49,6 +50,7 @@ export type AppPerformanceSummary = {
   slowQueries: Array<{ key: string; samples: number; p50Ms: number | null }>;
   cacheOutcomes: Array<{ platform: string; outcome: string; samples: number; over10s: number }>;
   appVersions: Array<{ appVersion: string; samples: number; over10s: number }>;
+  portfolioGaps: Array<{ gap: string; samples: number; users: number }>;
 };
 
 // ───────────────────────────── Response envelopes (portal names for the shapes above)

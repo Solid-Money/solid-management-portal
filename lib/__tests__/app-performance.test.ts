@@ -12,6 +12,7 @@ import {
   countsLine,
   describeCacheOutcome,
   describeGate,
+  describePortfolioGap,
   formatMs,
   formatShare,
   heldUpByPhrase,
@@ -494,6 +495,7 @@ describe("the fleet summary", () => {
     slowQueries: [],
     cacheOutcomes: [],
     appVersions: [],
+    portfolioGaps: [],
   });
 
   it("sorts groups by platform, launches first, cold first", () => {
@@ -762,5 +764,47 @@ describe("the app version field and the page's navigations", () => {
     expect(p.sent).toEqual([""]);
     p.publish("");
     expect(p.draft).toBe("  ");
+  });
+});
+
+describe("describePortfolioGap", () => {
+  it.each([
+    ["savings.eth.price", "ETH Yield: no price"],
+    ["savings.usdc.rate", "USD Yield: share rate unreadable"],
+    ["savings.btc.balance", "BTC Yield: share balance unreadable"],
+    ["savings.btc", "BTC Yield: value unknown"],
+    ["bridged.usdc", "USD Yield: shares on other networks have no price"],
+    ["collateral.eth", "ETH Yield: credit collateral has no price"],
+    ["unpriced.WBTC", "WBTC has no price"],
+    ["wallet.chain.8453", "Wallet: Base read failed"],
+    ["wallet.chain.999", "Wallet: Chain 999 read failed"],
+    ["wallet", "Wallet unreadable"],
+    ["wallet.stale", "Wallet refresh failed (last read shown)"],
+    ["credit", "Card credit unreadable (debt and collateral)"],
+    ["credit.details", "Credit position unreadable (debt known)"],
+    ["price.fuse", "No FUSE price (locked FUSE)"],
+    ["membership", "Tier membership unreadable"],
+    ["withdrawals", "Queued withdrawal amount unknown"],
+  ])("%s → %s", (gap, text) => {
+    expect(describePortfolioGap(gap)).toBe(text);
+  });
+
+  it("passes an id it does not know through as it is", () => {
+    expect(describePortfolioGap("something.new")).toBe("something.new");
+    expect(describePortfolioGap("savings.eth.newPart")).toBe("savings.eth.newPart");
+    // Anything beyond a known shape is shown as sent: an extra segment, or an unknown vault.
+    expect(describePortfolioGap("savings.eth.price.future")).toBe("savings.eth.price.future");
+    expect(describePortfolioGap("savings.xyz.price")).toBe("savings.xyz.price");
+    expect(describePortfolioGap("savings.xyz")).toBe("savings.xyz");
+    expect(describePortfolioGap("bridged.xyz")).toBe("bridged.xyz");
+    expect(describePortfolioGap("collateral.eth.extra")).toBe("collateral.eth.extra");
+    expect(describePortfolioGap("unpriced.WBTC.extra")).toBe("unpriced.WBTC.extra");
+    expect(describePortfolioGap("unpriced")).toBe("unpriced");
+    expect(describePortfolioGap("wallet.chain.8453.extra")).toBe("wallet.chain.8453.extra");
+    expect(describePortfolioGap("savings.constructor.price")).toBe("savings.constructor.price");
+    expect(describePortfolioGap("savings.eth.constructor")).toBe("savings.eth.constructor");
+    expect(describePortfolioGap("wallet.chain.base")).toBe("wallet.chain.base");
+    // Never a prototype key read as a description.
+    expect(describePortfolioGap("constructor")).toBe("constructor");
   });
 });

@@ -39,6 +39,7 @@ import {
   DEFAULT_APP_PERF_DAYS,
   describeCacheOutcome,
   describeGate,
+  describePortfolioGap,
   formatMs,
   formatShare,
   gateHint,
@@ -563,6 +564,47 @@ function QueriesTable({
   );
 }
 
+function GapsTable({
+  gaps,
+}: {
+  gaps: AppPerformanceSummary["portfolioGaps"] | undefined;
+}) {
+  // Older backends send no `portfolioGaps`: read as none reported.
+  const rows = bySamples(gaps ?? []);
+  return (
+    <Section
+      title="Missing balance parts"
+      description="Parts of a user's balance the app could not read when home was ready. Users are not told: the app retries in the background, and these reports are how we find out."
+    >
+      <Table className="text-xs">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Part</TableHead>
+            <TableHead className={NUM_HEAD}>Samples</TableHead>
+            <TableHead className={NUM_HEAD}>Users</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.length === 0 ? (
+            <EmptyRow colSpan={3}>No missing balance parts reported</EmptyRow>
+          ) : (
+            rows.map((row) => (
+              <TableRow key={row.gap}>
+                <TableCell className="max-w-72 text-gray-900" title={row.gap}>
+                  <div className="truncate">{describePortfolioGap(row.gap)}</div>
+                  <div className="truncate font-mono text-[10px] text-gray-500">{row.gap}</div>
+                </TableCell>
+                <TableCell className={NUM_CELL}>{count(row.samples)}</TableCell>
+                <TableCell className={NUM_CELL}>{count(row.users)}</TableCell>
+              </TableRow>
+            ))
+          )}
+        </TableBody>
+      </Table>
+    </Section>
+  );
+}
+
 const RAW_SHARE_HINT =
   "Of the reports received. Fast resumes are only sometimes reported, so compare rows rather than reading it as a rate.";
 
@@ -740,6 +782,7 @@ export default function AppPerformancePage() {
           <QueriesTable queries={data.slowQueries} />
           <CacheTable outcomes={data.cacheOutcomes} />
           <VersionsTable versions={data.appVersions} />
+          <GapsTable gaps={data.portfolioGaps} />
         </div>
       </div>
     );

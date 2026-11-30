@@ -466,6 +466,78 @@ export function tokenFetchDetails(
   return lines;
 }
 
+// --- Balance gaps -----------------------------------------------------------
+
+/** The app's vault keys in a gap id (`savings.eth.price`), by product name. */
+const VAULT_NAMES: Record<string, string> = {
+  usdc: "USD Yield",
+  eth: "ETH Yield",
+  fuse: "FUSE Yield",
+  btc: "BTC Yield",
+  eur: "EUR Yield",
+};
+
+/** The product name for a vault key the portal knows, else undefined. */
+const vaultName = (key: string | undefined): string | undefined =>
+  key === undefined ? undefined : own(VAULT_NAMES, key);
+
+const SAVINGS_PARTS: Record<string, string> = {
+  balance: "share balance unreadable",
+  rate: "share rate unreadable",
+  price: "no price",
+  unknown: "value unknown",
+};
+
+const FIXED_GAPS: Record<string, string> = {
+  wallet: "Wallet unreadable",
+  "wallet.stale": "Wallet refresh failed (last read shown)",
+  lock: "Locked FUSE unreadable",
+  "price.fuse": "No FUSE price (locked FUSE)",
+  card: "Card balance unreadable",
+  credit: "Card credit unreadable (debt and collateral)",
+  "credit.details": "Credit position unreadable (debt known)",
+  membership: "Tier membership unreadable",
+  withdrawals: "Queued withdrawal amount unknown",
+  unknown: "Incomplete, part not named",
+};
+
+/**
+ * A balance part the app could not read (`AppPerformanceSampleView.portfolioGaps`)
+ * in words: `savings.eth.price` → "ETH Yield: no price", `wallet.chain.8453` →
+ * "Wallet: Base read failed". Unknown ids come back as they are.
+ */
+export function describePortfolioGap(gap: string): string {
+  const fixed = own(FIXED_GAPS, gap);
+  if (fixed) return fixed;
+  // Only an id of exactly a known shape is put in words: an extra segment, an unknown vault or
+  // an unknown part means the app sent something this portal doesn't know yet, shown as sent.
+  const parts = gap.split(".");
+  const [kind, first, second] = parts;
+  const vault = vaultName(first);
+  switch (kind) {
+    case "savings": {
+      if (!vault) return gap;
+      if (parts.length === 2) return `${vault}: value unknown`;
+      const part = parts.length === 3 ? own(SAVINGS_PARTS, second) : undefined;
+      return part ? `${vault}: ${part}` : gap;
+    }
+    case "bridged":
+      return vault && parts.length === 2
+        ? `${vault}: shares on other networks have no price`
+        : gap;
+    case "collateral":
+      return vault && parts.length === 2 ? `${vault}: credit collateral has no price` : gap;
+    case "unpriced":
+      return parts.length === 2 && first ? `${first} has no price` : gap;
+    case "wallet":
+      return parts.length === 3 && first === "chain" && /^\d+$/.test(second)
+        ? `Wallet: ${chainName(Number(second))} read failed`
+        : gap;
+    default:
+      return gap;
+  }
+}
+
 /** Every timing the sample carries, labelled, in the order they happen. */
 export function sampleTimings(sample: Sample): { label: string; value: string }[] {
   // [label, ms, text shown in place of the duration]
