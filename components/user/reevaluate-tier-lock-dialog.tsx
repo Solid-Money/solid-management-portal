@@ -83,7 +83,8 @@ function RepricingHistory({
  * The two prices support typed, or why they cannot be pinned.
  *
  * Mirrors the backend's checks so the button can say what is wrong before
- * anything is sent: pinned prices cannot be edited afterwards.
+ * anything is sent: pinned prices cannot be edited afterwards, only lowered
+ * by a cheaper top-up.
  */
 function parsePrices(
   prime: string,
@@ -378,8 +379,9 @@ function PricesSection({
           This lock has no record, and it was locked on {lockedOn} — before the
           lock price history begins, so the price it was bought at is not on
           record. Enter the lock prices that were in force that day. They are
-          pinned for the rest of the lock&apos;s term and cannot be changed
-          afterwards. Today&apos;s prices are{" "}
+          pinned for the rest of the lock&apos;s term: they can never rise, and
+          only a top-up locked while the lock costs less lowers them, to that
+          day&apos;s price. Today&apos;s prices are{" "}
           {formatPrices(preview.liveThresholds)}; use them only if they were
           already in force then.
         </p>
