@@ -371,8 +371,11 @@ function keepEdits(
 /**
  * The admin's edits after setting one box. An edit equal to the saved text is
  * dropped rather than kept: a box typed back to what is saved must not become
- * a rollback once another admin saves something else there. A box edited again
- * keeps the baseline it was first typed against.
+ * a rollback once another admin saves something else there. The baseline is
+ * the saved value shown when this input was typed — after a refresh, the
+ * refreshed one — so typing a box back to an older value is a real change,
+ * kept; only an edit left untouched across a refresh keeps the baseline it
+ * was typed against (see {@link rebaseCashbackBandsEdits}).
  */
 export function withCashbackBandsEdit<K extends CashbackBandsConfigField>(
   edits: CashbackBandsEdits,
@@ -385,11 +388,7 @@ export function withCashbackBandsEdit<K extends CashbackBandsConfigField>(
     delete next[field];
     return next;
   }
-  const previous = edits[field] as CashbackBandsEdit<K> | undefined;
-  const edit: CashbackBandsEdit<K> = {
-    value,
-    baseline: previous ? previous.baseline : saved[field],
-  };
+  const edit: CashbackBandsEdit<K> = { value, baseline: saved[field] };
   Object.assign(next, { [field]: edit });
   return next;
 }

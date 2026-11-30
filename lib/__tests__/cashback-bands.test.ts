@@ -191,11 +191,18 @@ describe("cashback bands edits", () => {
     expect(valuesOf(typed({ tier2LimitUsd: "" }))).toEqual({ tier2LimitUsd: "" });
   });
 
-  it("keeps the baseline an edit was first typed against", () => {
+  it("measures input against the settings shown when it was typed, so typing back an older value is kept", () => {
     const first = withCashbackBandsEdit({}, "tier1LimitUsd", "1100", config());
-    // A refresh brought 1,200 while the box was still being typed in.
-    const again = withCashbackBandsEdit(first, "tier1LimitUsd", "1150", config({ tier1LimitUsd: 1_200 }));
-    expect(again.tier1LimitUsd).toEqual({ value: "1150", baseline: 1_000 });
+    expect(first.tier1LimitUsd).toEqual({ value: "1100", baseline: 1_000 });
+    // A refresh brought another admin's 1,200; the admin then types 1,000.
+    const refreshed = config({ tier1LimitUsd: 1_200 });
+    const reverted = withCashbackBandsEdit(first, "tier1LimitUsd", "1000", refreshed);
+    expect(reverted.tier1LimitUsd).toEqual({ value: "1000", baseline: 1_200 });
+    // Leaving the box keeps it: a deliberate change back, not a reformat.
+    const settled = settleCashbackBandsEdit(reverted, "tier1LimitUsd", refreshed);
+    expect(cashbackBandsChanges(applyCashbackBandsEdits(refreshed, settled), refreshed)).toEqual({
+      tier1LimitUsd: 1_000,
+    });
   });
 
   it("drops an edit that only reformats the saved value once the box is left", () => {
