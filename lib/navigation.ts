@@ -218,7 +218,7 @@ export const NAV_GROUPS: NavGroup[] = [
         href: "/wallets",
         label: "Wallets",
         description:
-          "Every production wallet: what it funds, what it burns, and who it has blocked",
+          "Every production wallet's balance, refills and auto-refill",
         icon: Wallet,
       },
       {
