@@ -94,25 +94,44 @@ function changesOf(
 export default function TreasurySettings() {
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
-  const { data: settings, isLoading } = useQuery<WalletTreasurySettings>({
+  const {
+    data: settings,
+    isLoading,
+    isError,
+    isFetching,
+    refetch,
+  } = useQuery<WalletTreasurySettings>({
     queryKey: ["treasury-settings"],
     queryFn: getTreasurySettings,
   });
   const [draft, setDraft] = useState<Draft | null>(null);
+  /**
+   * The settings as they were when the sheet opened. Edits are measured
+   * against these, not the live copy: if another admin switches auto-refill
+   * off while this sheet is open, saving an unrelated field here must not
+   * switch it back on.
+   */
+  const [baseline, setBaseline] = useState<WalletTreasurySettings | null>(
+    null
+  );
 
   // A fresh copy of the saved values each time the sheet opens, and only
   // then: a background refetch must not wipe what the admin is typing.
   const onOpenChange = (next: boolean) => {
-    if (next && settings) setDraft(toDraft(settings));
+    if (next && !settings) return;
+    if (next && settings) {
+      setDraft(toDraft(settings));
+      setBaseline(settings);
+    }
     setOpen(next);
   };
 
   const { changes, error } = useMemo(
     () =>
-      draft && settings
-        ? changesOf(draft, settings)
+      draft && baseline
+        ? changesOf(draft, baseline)
         : { changes: {}, error: undefined },
-    [draft, settings]
+    [draft, baseline]
   );
   const changed = Object.keys(changes).length > 0;
 
@@ -133,6 +152,28 @@ export default function TreasurySettings() {
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((current) => (current ? { ...current, [key]: value } : current));
 
+  // Nothing to edit until the settings have loaded: say so, and let the
+  // admin ask again rather than open an empty sheet.
+  if (!settings) {
+    return (
+      <Button
+        id="treasury-settings"
+        variant="outline"
+        size="sm"
+        disabled={isLoading || isFetching}
+        onClick={() => void refetch()}
+        title={isError ? "The settings could not be loaded" : undefined}
+      >
+        {isLoading || isFetching ? (
+          <Loader2 className="animate-spin" />
+        ) : (
+          <Settings />
+        )}
+        {isError && !isFetching ? "Settings · retry" : "Settings"}
+      </Button>
+    );
+  }
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetTrigger asChild>
@@ -141,7 +182,6 @@ export default function TreasurySettings() {
           data-search-open
           variant="outline"
           size="sm"
-          disabled={isLoading}
         >
           <Settings />
           Settings

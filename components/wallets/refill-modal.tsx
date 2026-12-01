@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG } from "qrcode.react";
-import { Loader2 } from "lucide-react";
+import { Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -21,6 +21,7 @@ import {
   acknowledgeRefill,
   formatAmount,
   RefillItem,
+  refillKey,
   truncateAddress,
 } from "@/lib/wallets";
 
@@ -30,6 +31,9 @@ import {
  * Each screen is one transfer — the address, the chain, the token and what
  * brings it back to full. This is how Fuse tokens are refilled, and anything
  * auto-refill cannot reach.
+ *
+ * `items` is the queue as it stood when the dialog opened, so a balance poll
+ * cannot move the operator onto another token between sending and confirming.
  */
 export default function RefillModal({
   items,
@@ -41,31 +45,43 @@ export default function RefillModal({
   onClose: () => void;
 }) {
   const [index, setIndex] = useState(0);
+  /** Refills recorded in this opening of the dialog, by token. */
+  const [recorded, setRecorded] = useState<ReadonlySet<string>>(new Set());
+  /**
+   * Which opening of the dialog this is. A confirmation still in flight when
+   * the dialog closed must not move or close the next opening's dialog.
+   */
+  const session = useRef(0);
   const queryClient = useQueryClient();
 
-  // Back to the first token on every close, so the next open starts there; and
-  // never past the end of a list that shrank while the dialog was open.
   const close = () => {
+    session.current += 1;
     setIndex(0);
+    setRecorded(new Set());
     onClose();
   };
   const position = Math.min(index, Math.max(items.length - 1, 0));
   const current = items[position];
 
   const acknowledge = useMutation({
-    mutationFn: (item: RefillItem) =>
+    mutationFn: ({ item }: { item: RefillItem; session: number }) =>
       acknowledgeRefill(item.wallet.name, {
         chainId: item.chain.chainId,
         asset: item.reading.asset,
-        amount: item.amount,
+        amount: Number(item.amount),
       }),
-    onSuccess: () => {
+    onSuccess: (_, { item, session: startedIn }) => {
       void queryClient.invalidateQueries({ queryKey: ["wallet-audit"] });
-      if (position + 1 < items.length) {
-        setIndex(position + 1);
+      void queryClient.invalidateQueries({ queryKey: ["wallets"] });
+      if (startedIn !== session.current) return;
+      setRecorded((done) => new Set(done).add(refillKey(item)));
+      const next = items.findIndex(
+        (candidate, at) => at > position && !recorded.has(refillKey(candidate))
+      );
+      if (next !== -1) {
+        setIndex(next);
         return;
       }
-      void queryClient.invalidateQueries({ queryKey: ["wallets"] });
       toast.success("Refills recorded. Balances update as they arrive.");
       close();
     },
@@ -74,6 +90,7 @@ export default function RefillModal({
 
   if (!current) return null;
   const { wallet, chain, reading } = current;
+  const alreadyRecorded = recorded.has(refillKey(current));
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && close()}>
@@ -96,7 +113,7 @@ export default function RefillModal({
         </div>
 
         <dl className="grid grid-cols-2 gap-y-2 text-sm">
-          <dt className="text-muted-foreground">Now</dt>
+          <dt className="text-muted-foreground">When opened</dt>
           <dd className="text-right">
             {formatAmount(reading.balance)} {reading.label}{" "}
             <Badge variant="danger">{current.percent}%</Badge>
@@ -107,8 +124,8 @@ export default function RefillModal({
           </dd>
           <dt className="font-medium">Send</dt>
           <dd className="flex items-center justify-end gap-1 font-medium">
-            {formatAmount(current.amount)} {reading.label}
-            <CopyButton value={String(current.amount)} label="Amount" />
+            {current.amount} {reading.label}
+            <CopyButton value={current.amount} label="Amount" />
           </dd>
           <dt className="text-muted-foreground">Chain</dt>
           <dd className="text-right">{chain.chainName}</dd>
@@ -135,13 +152,27 @@ export default function RefillModal({
           >
             Back
           </Button>
-          <Button
-            onClick={() => acknowledge.mutate(current)}
-            disabled={acknowledge.isPending}
-          >
-            {acknowledge.isPending && <Loader2 className="animate-spin" />}
-            Confirm paid
-          </Button>
+          {alreadyRecorded ? (
+            <Button
+              variant="outline"
+              onClick={() =>
+                position + 1 < items.length ? setIndex(position + 1) : close()
+              }
+            >
+              <Check />
+              Recorded · {position + 1 < items.length ? "Next" : "Done"}
+            </Button>
+          ) : (
+            <Button
+              onClick={() =>
+                acknowledge.mutate({ item: current, session: session.current })
+              }
+              disabled={acknowledge.isPending}
+            >
+              {acknowledge.isPending && <Loader2 className="animate-spin" />}
+              Confirm paid
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

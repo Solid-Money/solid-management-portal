@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG } from "qrcode.react";
 import { AlertTriangle, Loader2 } from "lucide-react";
@@ -101,11 +101,18 @@ export default function AutoRefillDialog({
     void queryClient.invalidateQueries({ queryKey: ["wallet-audit"] });
   }, [settled, queryClient]);
 
-  const preview = useMutation({
-    mutationFn: previewAutoRefill,
-    onSuccess: (next) => {
+  /**
+   * Which opening of the dialog this is. A preview that lands after the
+   * dialog was closed is cached but never shown, so it cannot replace (and
+   * be confirmed in place of) the preview asked for after reopening.
+   */
+  const session = useRef(0);
+  // The variable is the session the preview was asked for in.
+  const preview = useMutation<AutoRefillRun, Error, number>({
+    mutationFn: () => previewAutoRefill(),
+    onSuccess: (next, startedIn) => {
       queryClient.setQueryData(["auto-refill", "run", next.id], next);
-      setRunId(next.id);
+      if (startedIn === session.current) setRunId(next.id);
     },
     // Failures are toasted by the API client with the backend's reason.
   });
@@ -137,6 +144,7 @@ export default function AutoRefillDialog({
   });
 
   const close = () => {
+    session.current += 1;
     setRunId(null);
     preview.reset();
     confirm.reset();
@@ -205,7 +213,7 @@ export default function AutoRefillDialog({
             <>
               <Button
                 variant="outline"
-                onClick={() => preview.mutate()}
+                onClick={() => preview.mutate(session.current)}
                 disabled={preview.isPending || confirm.isPending}
               >
                 {preview.isPending && <Loader2 className="animate-spin" />}
@@ -229,7 +237,7 @@ export default function AutoRefillDialog({
             <Button
               onClick={() => {
                 setRunId(null);
-                preview.mutate();
+                preview.mutate(session.current);
               }}
               disabled={!canPreview || preview.isPending}
             >

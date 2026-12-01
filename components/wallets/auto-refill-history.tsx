@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -80,17 +81,17 @@ export default function AutoRefillHistory() {
             const done = run.legs.filter((leg) => leg.status === "done").length;
             return (
               <Fragment key={run.id}>
-                <TableRow
-                  className="cursor-pointer"
-                  onClick={() => setOpenId(open ? null : run.id)}
-                  aria-expanded={open}
-                >
+                <TableRow>
                   <TableCell>
-                    {open ? (
-                      <ChevronDown className="h-4 w-4 text-gray-400" />
-                    ) : (
-                      <ChevronRight className="h-4 w-4 text-gray-400" />
-                    )}
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-expanded={open}
+                      aria-label={`${open ? "Hide" : "Show"} the tokens of this run`}
+                      onClick={() => setOpenId(open ? null : run.id)}
+                    >
+                      {open ? <ChevronDown /> : <ChevronRight />}
+                    </Button>
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
                     {formatDateTime(run.confirmedAt ?? run.createdAt)}

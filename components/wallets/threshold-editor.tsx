@@ -77,7 +77,12 @@ export default function ThresholdEditor({
     );
   }
 
-  const submit = () => save.mutate({ threshold: value.trim() });
+  // Enter and the Save button share these guards.
+  const submit = () => {
+    const threshold = value.trim();
+    if (threshold === "" || save.isPending) return;
+    save.mutate({ threshold });
+  };
 
   return (
     <span

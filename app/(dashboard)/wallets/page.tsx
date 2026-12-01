@@ -21,7 +21,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useUrlTab } from "@/hooks/use-url-tab";
 import api from "@/lib/api";
-import { redTokens } from "@/lib/wallets";
+import { formatDateTime, redTokens, RefillItem } from "@/lib/wallets";
 import {
   WALLET_FILTERS,
   WalletFilter,
@@ -43,7 +43,9 @@ function WalletsScreen() {
   const [filter, setFilter] = useState<WalletFilter>("active");
   // In the URL so search and pasted links land on the right tab.
   const [tab, setTab] = useUrlTab<Tab>(TAB_VALUES, "wallets");
-  const [refilling, setRefilling] = useState(false);
+  // The manual queue as it stood when Refill was clicked: a balance poll
+  // while the dialog is open must not move the operator onto another token.
+  const [refillQueue, setRefillQueue] = useState<RefillItem[] | null>(null);
   const [autoRefilling, setAutoRefilling] = useState(false);
 
   const { data, isLoading, error } = useQuery<WalletStatusResponse>({
@@ -75,7 +77,7 @@ function WalletsScreen() {
               variant="destructive"
               size="sm"
               disabled={red.length === 0}
-              onClick={() => setRefilling(true)}
+              onClick={() => setRefillQueue(red)}
             >
               Refill{red.length > 0 && ` (${red.length})`}
             </Button>
@@ -125,12 +127,21 @@ function WalletsScreen() {
             <div className="flex h-64 items-center justify-center">
               <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
             </div>
-          ) : error || !data ? (
+          ) : !data ? (
             <p className="rounded-md border border-red-200 bg-red-50 p-4 text-red-800">
               Failed to load wallet balances. Try again.
             </p>
           ) : (
-            <WalletsBoard data={data} filter={filter} />
+            <>
+              {error && (
+                // A failed refresh keeps the last read on screen, and says so.
+                <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  Couldn&apos;t refresh balances. These are from{" "}
+                  {formatDateTime(data.lastUpdated)} and may be out of date.
+                </p>
+              )}
+              <WalletsBoard data={data} filter={filter} />
+            </>
           )}
         </TabsContent>
         <TabsContent value="auto-refill">
@@ -142,9 +153,9 @@ function WalletsScreen() {
       </Tabs>
 
       <RefillModal
-        items={red}
-        open={refilling}
-        onClose={() => setRefilling(false)}
+        items={refillQueue ?? []}
+        open={refillQueue !== null}
+        onClose={() => setRefillQueue(null)}
       />
       <AutoRefillDialog
         open={autoRefilling}

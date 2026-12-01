@@ -65,7 +65,7 @@ export default function WaitingPayoutsDialog({
               {data.summary.affectedUsers === 1 ? "" : "s"} ·{" "}
               {formatUsd(data.summary.amountUsd)} held up by the balance
               {data.summary.firstFailureAt &&
-                ` · since ${formatAge(data.summary.firstFailureAt)}`}
+                ` · first failure ${formatAge(data.summary.firstFailureAt)}`}
             </p>
             {data.note && <p className="text-xs text-gray-500">{data.note}</p>}
             {data.events.length === 0 ? (

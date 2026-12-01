@@ -11,7 +11,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatAmount, formatDateTime, getWalletAudit } from "@/lib/wallets";
+import { formatDateTime, getWalletAudit } from "@/lib/wallets";
+import { formatNumber } from "@/lib/utils";
 import { WalletTreasuryAuditEntry } from "@/types";
 
 /** Who changed what on this page, newest first. */
@@ -84,6 +85,15 @@ const SETTING_LABELS: Record<string, string> = {
   masterGasReserve: "Master wallet gas reserve (ETH)",
 };
 
+/**
+ * An amount as the trail records it. Not the page's rounded `formatAmount`:
+ * a change from 1,000.1 to 1,000.2 must not read as 1,000 to 1,000.
+ */
+const exact = (value?: string): string => {
+  const amount = Number.parseFloat(value ?? "");
+  return Number.isFinite(amount) ? formatNumber(amount, 18, 0) : (value ?? "—");
+};
+
 /** One entry as a sentence. */
 function describe(entry: WalletTreasuryAuditEntry): string {
   const where = entry.walletName
@@ -92,9 +102,9 @@ function describe(entry: WalletTreasuryAuditEntry): string {
 
   switch (entry.action) {
     case "threshold_changed":
-      return `Changed the ${where} full amount from ${formatAmount(entry.previousValue ?? "")} to ${formatAmount(entry.newValue ?? "")}`;
+      return `Changed the ${where} full amount from ${exact(entry.previousValue)} to ${exact(entry.newValue)}`;
     case "threshold_reset":
-      return `Reset the ${where} full amount to the default ${formatAmount(entry.newValue ?? "")}`;
+      return `Reset the ${where} full amount to the default ${exact(entry.newValue)}`;
     case "refill_acknowledged":
       return `Marked ${where} as paid by hand`;
     case "setting_changed": {
@@ -105,7 +115,7 @@ function describe(entry: WalletTreasuryAuditEntry): string {
     case "auto_refill_asset_changed":
       return `Turned auto-refill ${entry.newValue === "true" ? "on" : "off"} for ${where}`;
     case "auto_refill_run":
-      return `Confirmed an auto-refill of ${formatAmount(entry.newValue ?? "")} USDC`;
+      return `Confirmed an auto-refill of ${exact(entry.newValue)} USDC`;
     default:
       return entry.action;
   }

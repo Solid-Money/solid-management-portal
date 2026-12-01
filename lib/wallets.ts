@@ -373,10 +373,44 @@ export function percentOf(
 
 /** What it takes to bring a token back to full, never negative. */
 export function topUpAmount(reading: ChainAssetReading): number {
-  const full = Number.parseFloat(reading.threshold);
-  const balance = Number.parseFloat(reading.balance);
-  if (!Number.isFinite(full) || !Number.isFinite(balance)) return 0;
-  return Math.max(0, full - balance);
+  return Number(topUpExact(reading));
+}
+
+/**
+ * The same, exact, as a decimal string: what the Refill dialog shows and
+ * copies. Float subtraction turns 0.3 − 0.1 into 0.19999999999999998, which
+ * a send form holding the token's decimals rejects.
+ */
+export function topUpExact(reading: ChainAssetReading): string {
+  return subtractDecimal(reading.threshold, reading.balance);
+}
+
+const DECIMAL = /^\d+(\.\d+)?$/;
+
+/** `a − b` for non-negative decimal strings, exactly; "0" when b ≥ a. */
+export function subtractDecimal(a: string, b: string): string {
+  const left = a.trim();
+  const right = b.trim();
+  if (!DECIMAL.test(left) || !DECIMAL.test(right)) {
+    // Not plain decimals (never expected from the API): fall back to floats.
+    const difference = Number.parseFloat(left) - Number.parseFloat(right);
+    return Number.isFinite(difference) && difference > 0 ? String(difference) : "0";
+  }
+  const places = Math.max(
+    left.split(".")[1]?.length ?? 0,
+    right.split(".")[1]?.length ?? 0
+  );
+  const scaled = (value: string) => {
+    const [whole, fraction = ""] = value.split(".");
+    return BigInt(whole + fraction.padEnd(places, "0"));
+  };
+  const difference = scaled(left) - scaled(right);
+  if (difference <= BigInt(0)) return "0";
+  const digits = difference.toString().padStart(places + 1, "0");
+  if (places === 0) return digits;
+  const whole = digits.slice(0, -places);
+  const fraction = digits.slice(-places).replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : whole;
 }
 
 /** One red token, as the manual Refill dialog walks them. */
@@ -385,8 +419,13 @@ export interface RefillItem {
   chain: ChainBalance;
   reading: ChainAssetReading;
   percent: number;
-  amount: number;
+  /** What brings it back to full, exactly, as a decimal string. */
+  amount: string;
 }
+
+/** A token's identity, which a refill is recorded against. */
+export const refillKey = (item: RefillItem): string =>
+  autoRefillKey(item.wallet.name, item.chain.chainId, item.reading.asset);
 
 /** Every red token on active wallets, emptiest first. */
 export function redTokens(wallets: WalletInfo[]): RefillItem[] {
@@ -401,7 +440,7 @@ export function redTokens(wallets: WalletInfo[]): RefillItem[] {
             chain,
             reading,
             percent: percentOf(chain, reading),
-            amount: topUpAmount(reading),
+            amount: topUpExact(reading),
           }))
       )
     )

@@ -6,7 +6,9 @@ import {
   percentOf,
   readChainAsset,
   redTokens,
+  subtractDecimal,
   topUpAmount,
+  topUpExact,
 } from "@/lib/wallets";
 import type { ChainBalance, WalletInfo } from "@/types";
 
@@ -106,6 +108,18 @@ describe("what brings a token back to full", () => {
 
   it("is never negative", () => {
     expect(topUpAmount(readChainAsset(baseRow, "soEUR"))).toBe(0);
+    expect(topUpExact(readChainAsset(baseRow, "soEUR"))).toBe("0");
+  });
+
+  it("is exact, so the amount copied is the amount a send form takes", () => {
+    const gas = { ...baseRow, gasBalance: "0.1", gasThreshold: "0.3" };
+    // Float subtraction gives 0.19999999999999998.
+    expect(topUpExact(readChainAsset(gas, "gas"))).toBe("0.2");
+    expect(subtractDecimal("1000", "0.000000000000000001")).toBe(
+      "999.999999999999999999"
+    );
+    expect(subtractDecimal("5", "5.0")).toBe("0");
+    expect(subtractDecimal("12.50", "0.5")).toBe("12");
   });
 });
 
@@ -141,7 +155,7 @@ describe("the manual Refill queue", () => {
       ["C", 2],
       ["A", 8],
     ]);
-    expect(queue[0].amount).toBe(490);
+    expect(queue[0].amount).toBe("490");
   });
 });
 

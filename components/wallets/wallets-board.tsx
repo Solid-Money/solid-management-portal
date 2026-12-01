@@ -73,11 +73,18 @@ export default function WalletsBoard({
   const [payoutsFor, setPayoutsFor] = useState<WalletInfo | null>(null);
 
   // Read here for the per-token switches; the Auto-refill dialog shares it.
-  const { data: overview } = useQuery<AutoRefillOverview>({
-    queryKey: ["auto-refill", "overview"],
-    queryFn: getAutoRefillOverview,
-    staleTime: 60 * 1000,
-  });
+  const { data: overview, isError: overviewFailed } =
+    useQuery<AutoRefillOverview>({
+      queryKey: ["auto-refill", "overview"],
+      queryFn: getAutoRefillOverview,
+      staleTime: 60 * 1000,
+    });
+  // "Manual" is only true once the overview has said so.
+  const switchState: SwitchState = overview
+    ? "ready"
+    : overviewFailed
+      ? "failed"
+      : "loading";
   const switches = useMemo(
     () => new Map((overview?.assets ?? []).map((asset) => [asset.key, asset])),
     [overview]
@@ -144,6 +151,7 @@ export default function WalletsBoard({
                 anchor={anchor}
                 pinging={pinging}
                 switches={switches}
+                switchState={switchState}
                 onShowPayouts={() => setPayoutsFor(wallet)}
               />
             ))}
@@ -164,6 +172,7 @@ function WalletCard({
   anchor,
   pinging,
   switches,
+  switchState,
   onShowPayouts,
 }: {
   wallet: WalletInfo;
@@ -171,6 +180,7 @@ function WalletCard({
   anchor?: string;
   pinging: boolean;
   switches: Map<string, AutoRefillOverview["assets"][number]>;
+  switchState: SwitchState;
   onShowPayouts: () => void;
 }) {
   // Null until somebody clicks. A card a Slack link names starts open, so the
@@ -242,6 +252,9 @@ function WalletCard({
         aria-expanded={expanded}
         onClick={toggle}
         onKeyDown={(event) => {
+          // Only the header's own keys: Enter on the copy button inside it
+          // copies, and must not also open or close the card.
+          if (event.target !== event.currentTarget) return;
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             toggle();
@@ -357,6 +370,7 @@ function WalletCard({
                         option={switches.get(
                           autoRefillKey(wallet.name, chain.chainId, reading.asset)
                         )}
+                        state={switchState}
                       />
                     </TableCell>
                   </TableRow>
@@ -382,10 +396,15 @@ function WalletCard({
 }
 
 /** A token's own switch, or why it is refilled by hand. */
+/** Whether the auto-refill overview, which says what each token can do, has loaded. */
+type SwitchState = "loading" | "failed" | "ready";
+
 function AutoRefillSwitch({
   option,
+  state,
 }: {
   option?: AutoRefillOverview["assets"][number];
+  state: SwitchState;
 }) {
   const queryClient = useQueryClient();
   const save = useMutation({
@@ -404,6 +423,21 @@ function AutoRefillSwitch({
     },
     // Failures are toasted by the API client with the backend's reason.
   });
+
+  if (!option && state !== "ready") {
+    return (
+      <span
+        className="text-xs text-gray-400"
+        title={
+          state === "failed"
+            ? "Could not load which tokens auto-refill can reach"
+            : "Loading"
+        }
+      >
+        —
+      </span>
+    );
+  }
 
   if (!option) {
     return (
