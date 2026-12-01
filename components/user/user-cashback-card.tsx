@@ -6,15 +6,14 @@ import { ExternalLink, Loader2, Percent } from "lucide-react";
 import { getUserCashback, getUserTierTrials } from "@/lib/api";
 import { CashbackEntry, CashbackHistory, TierTrialView } from "@/types";
 import {
-  cashbackCurrencyOf,
   cashbackPayoutLink,
   cashbackStatusVariant,
   formatCashbackAmount,
   formatCashbackTotals,
 } from "@/lib/card-transactions";
 import {
+  cashbackRowTerms,
   formatCashbackRate,
-  formatMonthlyCap,
 } from "@/lib/cashback-percentage";
 import { formatCurrency } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -25,13 +24,6 @@ import WithholdCashbackDialog from "@/components/user/withhold-cashback-dialog";
 
 /** Rows a cron will still pay — what "Withhold unpaid" cancels. */
 const UNPAID_STATUSES = new Set(["Escrowed", "Pending", "Failed"]);
-
-/** The monthly cap frozen on a row, in the row's own currency. */
-function capOf(entry: CashbackEntry): string | undefined {
-  return cashbackCurrencyOf(entry) === "EUR"
-    ? formatMonthlyCap(entry.monthlyCapEur, "EUR")
-    : formatMonthlyCap(entry.monthlyCapUsd);
-}
 
 /**
  * The payout transaction on its chain's explorer — Basescan for soEUR and for
@@ -188,72 +180,82 @@ export default function UserCashbackCard({ userId }: { userId: string }) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
-                    {entries.map((entry) => (
-                      <tr key={entry._id} className="hover:bg-gray-50">
-                        <td className="px-3 py-2 whitespace-nowrap text-gray-500">
-                          {new Date(entry.createdAt).toLocaleDateString(
-                            "en-US",
-                            { month: "short", day: "numeric", year: "numeric" }
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-gray-900">
-                          {entry.merchantName || "—"}
-                          {entry.type === "SubscriptionDiscount" && (
-                            <span className="ml-1 text-[10px] text-indigo-600">
-                              subscription
-                              {entry.subscriptionCategory
-                                ? ` · ${entry.subscriptionCategory}`
-                                : ""}
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-right whitespace-nowrap text-gray-700">
-                          {Number(entry.fiatAmount || 0).toFixed(2)}{" "}
-                          {entry.fiatCurrency}
-                          {/* A euro purchase the network billed in another
-                              currency, converted to EUR once at accrual. */}
-                          {entry.billedAmount && entry.billedCurrency && (
-                            <p className="mt-0.5 text-[10px] text-gray-500">
-                              billed{" "}
-                              {formatCurrency(
-                                entry.billedAmount,
-                                entry.billedCurrency,
-                              ) ?? entry.billedAmount}
-                            </p>
-                          )}
-                          {/* The terms the row was made on: what it pays,
-                              and the monthly cap it is held to even after
-                              the tier it was made on (a trial) has ended. */}
-                          {(entry.cashbackPercentage !== undefined ||
-                            capOf(entry) !== undefined) && (
-                            <p className="mt-0.5 text-[10px] text-gray-500">
-                              {[
-                                entry.cashbackPercentage !== undefined
-                                  ? formatCashbackRate(entry.cashbackPercentage)
-                                  : undefined,
-                                capOf(entry),
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </p>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-right whitespace-nowrap font-medium text-gray-900">
-                          {formatCashbackAmount(entry)?.amount ?? "—"}
-                          <PayoutTxLink entry={entry} />
-                        </td>
-                        <td className="px-3 py-2">
-                          <Badge variant={cashbackStatusVariant(entry.status)}>
-                            {entry.status}
-                          </Badge>
-                          {entry.lastError && (
-                            <p className="mt-0.5 text-[10px] text-red-600">
-                              {entry.lastError}
-                            </p>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                    {entries.map((entry) => {
+                      const terms = cashbackRowTerms(entry);
+                      return (
+                        <tr key={entry._id} className="hover:bg-gray-50">
+                          <td className="px-3 py-2 whitespace-nowrap text-gray-500">
+                            {new Date(entry.createdAt).toLocaleDateString(
+                              "en-US",
+                              { month: "short", day: "numeric", year: "numeric" }
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-gray-900">
+                            {entry.merchantName || "—"}
+                            {entry.type === "SubscriptionDiscount" && (
+                              <span className="ml-1 text-[10px] text-indigo-600">
+                                subscription
+                                {entry.subscriptionCategory
+                                  ? ` · ${entry.subscriptionCategory}`
+                                  : ""}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-right whitespace-nowrap text-gray-700">
+                            {Number(entry.fiatAmount || 0).toFixed(2)}{" "}
+                            {entry.fiatCurrency}
+                            {/* A euro purchase the network billed in another
+                                currency, converted to EUR once at accrual. */}
+                            {entry.billedAmount && entry.billedCurrency && (
+                              <p className="mt-0.5 text-[10px] text-gray-500">
+                                billed{" "}
+                                {formatCurrency(
+                                  entry.billedAmount,
+                                  entry.billedCurrency,
+                                ) ?? entry.billedAmount}
+                              </p>
+                            )}
+                            {/* The terms the row was made on: what it pays,
+                                and the monthly cap it is held to even after
+                                the tier it was made on (a trial) has ended —
+                                or, on the cashback bands, the split of the
+                                band it was priced on (no cap then). */}
+                            {(entry.cashbackPercentage !== undefined ||
+                              terms !== undefined) && (
+                              <p className="mt-0.5 text-[10px] text-gray-500">
+                                {[
+                                  entry.cashbackPercentage !== undefined
+                                    ? formatCashbackRate(entry.cashbackPercentage)
+                                    : undefined,
+                                  terms?.label,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </p>
+                            )}
+                            {terms?.detail && (
+                              <p className="mt-0.5 ml-auto max-w-56 text-[10px] whitespace-normal text-gray-400">
+                                {terms.detail}
+                              </p>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-right whitespace-nowrap font-medium text-gray-900">
+                            {formatCashbackAmount(entry)?.amount ?? "—"}
+                            <PayoutTxLink entry={entry} />
+                          </td>
+                          <td className="px-3 py-2">
+                            <Badge variant={cashbackStatusVariant(entry.status)}>
+                              {entry.status}
+                            </Badge>
+                            {entry.lastError && (
+                              <p className="mt-0.5 text-[10px] text-red-600">
+                                {entry.lastError}
+                              </p>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
