@@ -1,25 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   WALLET_ASSETS,
-  assetCostPerDay,
-  assetHistoryNote,
-  assetOwedNow,
-  groupPlanGaps,
-  listJoin,
-  assetReading,
-  assetRefillPlan,
-  assetRunwayDays,
+  autoRefillKey,
   monitoredAssets,
+  percentOf,
   readChainAsset,
+  redTokens,
+  topUpAmount,
 } from "@/lib/wallets";
-import type {
-  ChainBalance,
-  WalletAssetFlow,
-  WalletAssetPlan,
-  WalletOwedNow,
-  WalletPlansResponse,
-  WalletRefillPlan,
-} from "@/types";
+import type { ChainBalance, WalletInfo } from "@/types";
 
 // `@/lib/wallets` imports the API client, which starts Firebase on load; the
 // helpers under test never call it. (Hoisted above the imports by vitest.)
@@ -87,162 +76,79 @@ describe("soEUR on a chain row", () => {
   });
 });
 
-describe("an asset's figures come from one read", () => {
-  const owed: WalletOwedNow = {
-    kind: "card-refunds",
-    count: 1,
-    amount: 8000,
-    clearAmount: 0,
-    failedCount: 0,
-    unpricedCount: 0,
-  };
-  const refill = { refillAmount: 18000 } as WalletRefillPlan;
-  // An older flow read, taken while a refund was still queued.
-  const flow = {
-    balance: "10000",
-    owedNow: owed,
-    plan: refill,
-    daysOfRunway: 2,
-  } as WalletAssetFlow;
-  // The board-wide plan, read after the refund paid: nothing owed, no refill.
-  const plan = { balance: "2000", verdict: "OK" } as WalletAssetPlan;
-
-  it("does not fill a plan's empty fields from the flow", () => {
-    expect(assetOwedNow(plan, flow)).toBeUndefined();
-    expect(assetRefillPlan(plan, flow)).toBeUndefined();
-    expect(assetRunwayDays(plan, flow)).toBeUndefined();
-    expect(assetReading(plan, flow)?.balance).toBe("2000");
+describe("a token's level", () => {
+  it("takes the backend's percent when it sends one", () => {
+    const row = { ...baseRow, percents: { soEUR: 12.5 } };
+    expect(percentOf(row, readChainAsset(row, "soEUR"))).toBe(12.5);
   });
 
-  it("falls back to the flow only when there is no plan", () => {
-    expect(assetOwedNow(undefined, flow)).toBe(owed);
-    expect(assetRefillPlan(undefined, flow)).toBe(refill);
-    expect(assetRunwayDays(undefined, flow)).toBe(2);
-    expect(assetReading(undefined, flow)?.balance).toBe("10000");
+  it("works it out, rounded down to a tenth, for a backend that predates it", () => {
+    // 1250.5 of 500 is 250.1%.
+    expect(percentOf(baseRow, readChainAsset(baseRow, "soEUR"))).toBe(250.1);
+    const low = { ...baseRow, soEurBalance: "33.33", soEurThreshold: "1000" };
+    expect(percentOf(low, readChainAsset(low, "soEUR"))).toBe(3.3);
+    // Float division puts this a hair under 10%.
+    const line = { ...baseRow, soEurBalance: "0.3", soEurThreshold: "3" };
+    expect(percentOf(line, readChainAsset(line, "soEUR"))).toBe(10);
+  });
+
+  it("reads a token with no full amount as full rather than empty", () => {
+    const unset = { ...baseRow, soEurThreshold: "0" };
+    expect(percentOf(unset, readChainAsset(unset, "soEUR"))).toBe(100);
   });
 });
 
-describe("an asset's daily cost", () => {
-  const flow = {
-    realCostPerDay: 1000,
-    outflowPerDay: 400,
-    isFloat: false,
-  } as WalletAssetFlow;
-
-  it("is the plan's, and a plan with none quotes none", () => {
-    // History too short for a cost: the runway says "not draining", so an
-    // older flow's cost or outflow must not appear beside it.
-    const plan = { snapshotCount: 3, isFloat: false } as WalletAssetPlan;
-    expect(assetCostPerDay(plan, flow)).toEqual({
-      measured: undefined,
-      estimate: undefined,
-      isFloat: false,
-    });
-    expect(
-      assetCostPerDay({ ...plan, realCostPerDay: 27 } as WalletAssetPlan, flow)
-        .measured
-    ).toBe(27);
+describe("what brings a token back to full", () => {
+  it("is the gap to its full amount", () => {
+    const low = { ...baseRow, soEurBalance: "40", soEurThreshold: "500" };
+    expect(topUpAmount(readChainAsset(low, "soEUR"))).toBe(460);
   });
 
-  it("comes from the flow only when there is no plan", () => {
-    expect(assetCostPerDay(undefined, flow).measured).toBe(1000);
-    const unmeasured = { ...flow, realCostPerDay: undefined };
-    expect(assetCostPerDay(undefined, unmeasured).estimate).toBe(400);
-    // On a float, outflow is a user's money leaving: never a cost estimate.
-    expect(
-      assetCostPerDay(undefined, { ...unmeasured, isFloat: true }).estimate,
-    ).toBeUndefined();
+  it("is never negative", () => {
+    expect(topUpAmount(readChainAsset(baseRow, "soEUR"))).toBe(0);
   });
 });
 
-describe("an asset whose transfer history is incomplete", () => {
-  // The Cashback Payout Wallet's Base soUSD while its top-ups were still
-  // being read in: no cost measured, judged against the configured 1,000.
-  const note =
-    "Top-ups on Base are only on record since 2026-11-22 09:00 UTC while " +
-    "the rest of the history is read in, so no cost per day is measured " +
-    "from them: a top-up missing from the history would read as money spent.";
-  const plan = {
-    snapshotCount: 140,
-    transferHistory: { complete: false, note },
-  } as WalletAssetPlan;
-
-  it("says why, from the same read as the verdict", () => {
-    expect(assetHistoryNote(plan)).toBe(note);
+describe("the manual Refill queue", () => {
+  const wallet = (
+    name: string,
+    chains: ChainBalance[],
+    active?: boolean
+  ): WalletInfo => ({
+    name,
+    description: "",
+    address: "0xabc",
+    ...(active === undefined ? {} : { active }),
+    chains,
+  });
+  const red = (percent: number): ChainBalance => ({
+    ...baseRow,
+    soEurBalance: String(percent * 5),
+    soEurThreshold: "500",
+    soEurStatus: "CRITICAL",
+    percents: { soEUR: percent },
   });
 
-  it("says nothing when the history is complete or not reported", () => {
-    expect(
-      assetHistoryNote({
-        ...plan,
-        transferHistory: { complete: true },
-      } as WalletAssetPlan),
-    ).toBeUndefined();
-    // A backend from before the field existed.
-    expect(
-      assetHistoryNote({ snapshotCount: 140 } as WalletAssetPlan),
-    ).toBeUndefined();
-  });
-
-  it("does not borrow an older flow's gap beside a plan that has none", () => {
-    const flow = {
-      transferHistory: { complete: false, note: "older read" },
-    } as WalletAssetFlow;
-    expect(
-      assetHistoryNote({ snapshotCount: 140 } as WalletAssetPlan, flow),
-    ).toBeUndefined();
-    expect(assetHistoryNote(undefined, flow)).toBe("older read");
-  });
-});
-
-describe("the plans' gaps, as the board names them", () => {
-  const asset = (walletName: string, chainId: number, chainName: string) =>
-    ({ walletName, chainId, chainName }) as WalletAssetPlan;
-  const plans = {
-    windowDays: 7,
-    generatedAt: "2026-11-22T14:00:00.000Z",
-    assets: [
-      asset("Treasury", 122, "Fuse"),
-      asset("Treasury", 8453, "Base"),
-      asset("Cashback Payout Wallet", 8453, "Base"),
-    ],
-    gaps: [
-      { walletName: "Treasury", chainId: 122, reason: "fuse reason" },
-      { walletName: "Treasury", chainId: 8453, reason: "base reason" },
-      { walletName: "Paymaster", reason: "indexer down" },
-      { walletName: "Paymaster", chainId: 122, reason: "also fuse" },
-      { walletName: "Cashback Payout Wallet", chainId: 8453, reason: "b" },
-    ],
-  } as WalletPlansResponse;
-
-  it("names a wallet with gaps on several chains once, with its chains", () => {
-    const { whole, partial } = groupPlanGaps(plans);
-
-    expect(whole).toEqual(["Paymaster"]);
-    // Paymaster's chain gap is covered by its whole-wallet one.
-    expect(partial).toEqual([
-      { walletName: "Treasury", chains: ["Fuse", "Base"] },
-      { walletName: "Cashback Payout Wallet", chains: ["Base"] },
+  it("holds only red tokens on active wallets, emptiest first", () => {
+    const queue = redTokens([
+      wallet("A", [red(8)]),
+      wallet("B", [baseRow]),
+      wallet("C", [red(2)]),
+      wallet("Off", [red(1)], false),
     ]);
-  });
 
-  it("keeps every reason for the hover text", () => {
-    const { title } = groupPlanGaps(plans);
-
-    expect(title.split("\n")).toEqual([
-      "Treasury (Fuse): fuse reason",
-      "Treasury (Base): base reason",
-      "Paymaster: indexer down",
-      "Paymaster (chain 122): also fuse",
-      "Cashback Payout Wallet (Base): b",
+    expect(queue.map((item) => [item.wallet.name, item.percent])).toEqual([
+      ["C", 2],
+      ["A", 8],
     ]);
+    expect(queue[0].amount).toBe(490);
   });
+});
 
-  it("joins chain names as a sentence", () => {
-    expect(listJoin(["Fuse"])).toBe("Fuse");
-    expect(listJoin(["Fuse", "Base"])).toBe("Fuse and Base");
-    expect(listJoin(["Fuse", "Base", "Ethereum"])).toBe(
-      "Fuse, Base and Ethereum",
+describe("a token's auto-refill switch", () => {
+  it("is keyed the way the backend stores it", () => {
+    expect(autoRefillKey("Paymaster (Base)", 8453, "gas")).toBe(
+      "Paymaster (Base):8453:gas"
     );
   });
 });
