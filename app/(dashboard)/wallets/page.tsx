@@ -113,6 +113,26 @@ function WalletsScreen() {
         </div>
       </div>
 
+      {/* Above the tabs: what they say holds for every tab, and for Refill. */}
+      {data?.overridesUnavailable && (
+        // Otherwise indistinguishable from defaults nobody changed.
+        <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          The saved full amounts couldn&apos;t be read, so every full amount,
+          colour and Refill amount on this page is from the configured
+          defaults. Auto-refill is paused until they can be read. Refresh in a
+          minute.
+        </p>
+      )}
+      {data?.settingsUnavailable && (
+        <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          The Treasury settings couldn&apos;t be read, so the red and yellow
+          lines below are the defaults
+          {data.bands
+            ? ` (${data.bands.redPercent}% and ${data.bands.yellowPercent}%)`
+            : ""}
+          , not the saved ones.
+        </p>
+      )}
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="mb-4">
           <TabsTrigger value="wallets">Wallets</TabsTrigger>
@@ -136,25 +156,6 @@ function WalletsScreen() {
                 <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
                   Couldn&apos;t refresh balances. These are from{" "}
                   {formatDateTime(data.lastUpdated)} and may be out of date.
-                </p>
-              )}
-              {data.overridesUnavailable && (
-                // Otherwise indistinguishable from defaults nobody changed.
-                <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                  The saved full amounts couldn&apos;t be read, so every full
-                  amount and colour below is from the configured defaults.
-                  Auto-refill is paused until they can be read. Refresh in a
-                  minute.
-                </p>
-              )}
-              {data.settingsUnavailable && (
-                <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                  The Treasury settings couldn&apos;t be read, so the red and
-                  yellow lines below are the defaults
-                  {data.bands
-                    ? ` (${data.bands.redPercent}% and ${data.bands.yellowPercent}%)`
-                    : ""}
-                  , not the saved ones.
                 </p>
               )}
               <WalletsBoard data={data} filter={filter} />
