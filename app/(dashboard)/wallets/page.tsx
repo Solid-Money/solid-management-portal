@@ -113,25 +113,31 @@ function WalletsScreen() {
         </div>
       </div>
 
-      {/* Above the tabs: what they say holds for every tab, and for Refill. */}
-      {data?.overridesUnavailable && (
-        // Otherwise indistinguishable from defaults nobody changed.
-        <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          The saved full amounts couldn&apos;t be read, so every full amount,
-          colour and Refill amount on this page is from the configured defaults.
-          Auto-refill is paused until they can be read. Refresh in a minute.
-        </p>
-      )}
-      {data?.settingsUnavailable && (
-        <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          The Treasury settings couldn&apos;t be read, so the red and yellow
-          lines below are the defaults
-          {data.bands
-            ? ` (${data.bands.redPercent}% and ${data.bands.yellowPercent}%)`
-            : ""}
-          , not the saved ones.
-        </p>
-      )}
+      {/* Above the tabs: what they say holds for every tab, and for Refill.
+          One polite live region that is always there, so a warning a status
+          poll brings in is announced (one that appears with its region
+          often is not). */}
+      <div role="status" aria-live="polite">
+        {data?.overridesUnavailable && (
+          // Otherwise indistinguishable from defaults nobody changed.
+          <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            The saved full amounts couldn&apos;t be read, so every full amount,
+            colour and Refill amount on this page is from the configured
+            defaults. Auto-refill is paused until they can be read. Refresh in a
+            minute.
+          </p>
+        )}
+        {data?.settingsUnavailable && (
+          <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            The Treasury settings couldn&apos;t be read, so the red and yellow
+            lines below are the defaults
+            {data.bands
+              ? ` (${data.bands.redPercent}% and ${data.bands.yellowPercent}%)`
+              : ""}
+            , not the saved ones.
+          </p>
+        )}
+      </div>
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="mb-4">
           <TabsTrigger value="wallets">Wallets</TabsTrigger>
