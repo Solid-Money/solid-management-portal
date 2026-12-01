@@ -118,9 +118,8 @@ function WalletsScreen() {
         // Otherwise indistinguishable from defaults nobody changed.
         <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           The saved full amounts couldn&apos;t be read, so every full amount,
-          colour and Refill amount on this page is from the configured
-          defaults. Auto-refill is paused until they can be read. Refresh in a
-          minute.
+          colour and Refill amount on this page is from the configured defaults.
+          Auto-refill is paused until they can be read. Refresh in a minute.
         </p>
       )}
       {data?.settingsUnavailable && (
