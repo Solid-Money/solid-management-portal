@@ -894,6 +894,13 @@ export interface WalletStatusResponse {
   lastUpdated: string;
   /** The red and yellow lines the statuses were judged against. */
   bands?: { redPercent: number; yellowPercent: number };
+  /** The Treasury settings could not be read: `bands` are the defaults. */
+  settingsUnavailable?: true;
+  /**
+   * The saved full amounts could not be read: every full amount shown is
+   * the configured default, and auto-refill refuses to plan until they can.
+   */
+  overridesUnavailable?: true;
 }
 
 export type WalletFilter = "active" | "inactive" | "all";
@@ -2124,7 +2131,11 @@ export type TierBalanceConfigUpdate = Partial<TierBalanceConfig> & {
 
 export type TierBalanceRunKind = "full" | "watch" | "users";
 export type TierBalanceRunTrigger = "cron" | "admin" | "transfer";
-export type TierBalanceRunStatus = "running" | "completed" | "partial" | "failed";
+export type TierBalanceRunStatus =
+  | "running"
+  | "completed"
+  | "partial"
+  | "failed";
 
 /** One measurement run. */
 export interface TierBalanceRunView {

@@ -22,11 +22,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useUrlTab } from "@/hooks/use-url-tab";
 import api from "@/lib/api";
 import { formatDateTime, redTokens, RefillItem } from "@/lib/wallets";
-import {
-  WALLET_FILTERS,
-  WalletFilter,
-  WalletStatusResponse,
-} from "@/types";
+import { WALLET_FILTERS, WalletFilter, WalletStatusResponse } from "@/types";
 
 const TAB_VALUES = ["wallets", "auto-refill", "history"] as const;
 type Tab = (typeof TAB_VALUES)[number];
@@ -63,7 +59,9 @@ function WalletsScreen() {
     <div className="mx-auto max-w-7xl">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="mr-1 text-2xl font-semibold text-gray-900">Treasury</h1>
+          <h1 className="mr-1 text-2xl font-semibold text-gray-900">
+            Treasury
+          </h1>
           <span
             title={
               red.length === 0
@@ -138,6 +136,25 @@ function WalletsScreen() {
                 <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
                   Couldn&apos;t refresh balances. These are from{" "}
                   {formatDateTime(data.lastUpdated)} and may be out of date.
+                </p>
+              )}
+              {data.overridesUnavailable && (
+                // Otherwise indistinguishable from defaults nobody changed.
+                <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  The saved full amounts couldn&apos;t be read, so every full
+                  amount and colour below is from the configured defaults.
+                  Auto-refill is paused until they can be read. Refresh in a
+                  minute.
+                </p>
+              )}
+              {data.settingsUnavailable && (
+                <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  The Treasury settings couldn&apos;t be read, so the red and
+                  yellow lines below are the defaults
+                  {data.bands
+                    ? ` (${data.bands.redPercent}% and ${data.bands.yellowPercent}%)`
+                    : ""}
+                  , not the saved ones.
                 </p>
               )}
               <WalletsBoard data={data} filter={filter} />
