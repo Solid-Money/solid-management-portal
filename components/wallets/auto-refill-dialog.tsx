@@ -17,6 +17,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import {
   AutoRefillLegs,
   AutoRefillSkipped,
@@ -32,6 +34,7 @@ import {
   getTreasurySettings,
   previewAutoRefill,
   truncateAddress,
+  updateTreasurySettings,
 } from "@/lib/wallets";
 import {
   AutoRefillOverview,
@@ -118,6 +121,21 @@ export default function AutoRefillDialog({
     },
   });
 
+  // Any Fuse team member may switch auto-refill on or off, right here.
+  const toggle = useMutation({
+    mutationFn: (enabled: boolean) =>
+      updateTreasurySettings({ autoRefillEnabled: enabled }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(["treasury-settings"], next);
+      void queryClient.invalidateQueries({ queryKey: ["auto-refill", "overview"] });
+      void queryClient.invalidateQueries({ queryKey: ["wallet-audit"] });
+      toast.success(
+        next.autoRefillEnabled ? "Auto-refill is on" : "Auto-refill is off"
+      );
+    },
+    // Failures are toasted by the API client with the backend's reason.
+  });
+
   const close = () => {
     setRunId(null);
     preview.reset();
@@ -126,8 +144,7 @@ export default function AutoRefillDialog({
   };
 
   const blocked = overview?.blockedReason;
-  const canPreview =
-    overview?.configured && overview.enabled && overview.canRun && !blocked;
+  const canPreview = overview?.configured && overview.enabled && !blocked;
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && close()}>
@@ -153,6 +170,23 @@ export default function AutoRefillDialog({
           </div>
         ) : (
           <div className="space-y-4">
+            {overview && (
+              <div className="flex items-center justify-between rounded-md border px-3 py-2">
+                <div>
+                  <Label htmlFor="auto-refill-on">Auto-refill on</Label>
+                  <p className="text-muted-foreground text-xs">
+                    Off, nothing can be previewed or sent. A run already
+                    sending finishes the token it is on, then stops.
+                  </p>
+                </div>
+                <Switch
+                  id="auto-refill-on"
+                  checked={toggle.isPending ? toggle.variables : overview.enabled}
+                  disabled={toggle.isPending}
+                  onCheckedChange={(enabled) => toggle.mutate(enabled)}
+                />
+              </div>
+            )}
             <MasterWallet overview={overview} settings={settings} />
 
             {blocked && !run && (

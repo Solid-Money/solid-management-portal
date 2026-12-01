@@ -22,14 +22,13 @@ import {
   ALERT_SETTING_FIELDS,
   AUTO_REFILL_SETTING_FIELDS,
   formatDateTime,
-  getAutoRefillOverview,
   getTreasurySettings,
   NumericSettingField,
   NumericSettingKey,
   TreasurySettingsUpdate,
   updateTreasurySettings,
 } from "@/lib/wallets";
-import { AutoRefillOverview, WalletTreasurySettings } from "@/types";
+import { WalletTreasurySettings } from "@/types";
 
 type Draft = Record<NumericSettingKey, string> & {
   pingOnUrgent: boolean;
@@ -100,14 +99,6 @@ export default function TreasurySettings() {
     queryFn: getTreasurySettings,
   });
   const [draft, setDraft] = useState<Draft | null>(null);
-  // What auto-refill sends is for admins on the auto-refill list to change;
-  // anyone may switch it off.
-  const { data: overview } = useQuery<AutoRefillOverview>({
-    queryKey: ["auto-refill", "overview"],
-    queryFn: getAutoRefillOverview,
-    enabled: open,
-  });
-  const canChangeAutoRefill = overview?.canRun ?? false;
 
   // A fresh copy of the saved values each time the sheet opens, and only
   // then: a background refetch must not wipe what the admin is typing.
@@ -191,19 +182,11 @@ export default function TreasurySettings() {
               <h3 className="text-sm font-semibold text-gray-900">
                 Auto-refill
               </h3>
-              {!canChangeAutoRefill && (
-                <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                  Only admins on the auto-refill list can change these. You
-                  can still switch auto-refill off.
-                </p>
-              )}
               <SwitchField
                 id="auto-refill-enabled"
                 label="Auto-refill on"
                 help="Off, the Auto-refill button can still show the master wallet but can't preview or send."
                 checked={draft.autoRefillEnabled}
-                // Switching off is open to everyone; on needs the list.
-                disabled={!canChangeAutoRefill && !draft.autoRefillEnabled}
                 onChange={(value) => set("autoRefillEnabled", value)}
               />
               {AUTO_REFILL_SETTING_FIELDS.map((field) => (
@@ -211,7 +194,6 @@ export default function TreasurySettings() {
                   key={field.key}
                   field={field}
                   value={draft[field.key]}
-                  disabled={!canChangeAutoRefill}
                   onChange={(value) => set(field.key, value)}
                 />
               ))}
@@ -237,12 +219,10 @@ export default function TreasurySettings() {
 function NumberField({
   field,
   value,
-  disabled = false,
   onChange,
 }: {
   field: NumericSettingField;
   value: string;
-  disabled?: boolean;
   onChange: (value: string) => void;
 }) {
   const id = `setting-${field.key}`;
@@ -258,7 +238,6 @@ function NumberField({
           max={field.max}
           step={field.step}
           value={value}
-          disabled={disabled}
           onChange={(event) => onChange(event.target.value)}
           className="w-32"
         />
@@ -276,14 +255,12 @@ function SwitchField({
   label,
   help,
   checked,
-  disabled = false,
   onChange,
 }: {
   id: string;
   label: string;
   help: string;
   checked: boolean;
-  disabled?: boolean;
   onChange: (value: boolean) => void;
 }) {
   return (
@@ -292,12 +269,7 @@ function SwitchField({
         <Label htmlFor={id}>{label}</Label>
         <p className="text-xs text-gray-500">{help}</p>
       </div>
-      <Switch
-        id={id}
-        checked={checked}
-        disabled={disabled}
-        onCheckedChange={onChange}
-      />
+      <Switch id={id} checked={checked} onCheckedChange={onChange} />
     </div>
   );
 }

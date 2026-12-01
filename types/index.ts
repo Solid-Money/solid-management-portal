@@ -1001,7 +1001,6 @@ export interface AutoRefillAssetOption {
 export interface AutoRefillOverview {
   configured: boolean;
   enabled: boolean;
-  canRun: boolean;
   master?: {
     address: string;
     chainId: number;
