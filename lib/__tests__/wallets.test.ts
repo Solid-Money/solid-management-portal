@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   WALLET_ASSETS,
   autoRefillKey,
+  exactAmount,
   monitoredAssets,
   percentOf,
   readChainAsset,
@@ -164,5 +165,29 @@ describe("a token's auto-refill switch", () => {
     expect(autoRefillKey("Paymaster (Base)", 8453, "gas")).toBe(
       "Paymaster (Base):8453:gas"
     );
+  });
+});
+
+describe("an amount in the History trail", () => {
+  it("is shown digit for digit, so a small change never reads as none", () => {
+    expect(exactAmount("1000.1")).toBe("1,000.1");
+    expect(exactAmount("1000.2")).toBe("1,000.2");
+    expect(exactAmount("1000.000000000000000001")).toBe(
+      "1,000.000000000000000001"
+    );
+    expect(exactAmount("1000.000000000000000002")).toBe(
+      "1,000.000000000000000002"
+    );
+  });
+
+  it("drops trailing zeros and groups thousands", () => {
+    expect(exactAmount("1234567.500")).toBe("1,234,567.5");
+    expect(exactAmount("0.05")).toBe("0.05");
+    expect(exactAmount("12")).toBe("12");
+  });
+
+  it("leaves anything that is not a plain decimal as it is", () => {
+    expect(exactAmount(undefined)).toBe("—");
+    expect(exactAmount("n/a")).toBe("n/a");
   });
 });

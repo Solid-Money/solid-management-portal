@@ -511,6 +511,21 @@ export function formatAmount(value: string | number): string {
   return formatNumber(amount, decimals, 0);
 }
 
+/**
+ * A decimal string exactly as stored, digit for digit, with thousands
+ * separators: for the History trail, where a change from 1,000.1 to 1,000.2,
+ * or in the 18th decimal of a gas amount, must not read as no change. Never
+ * goes through a float or `formatAmount`'s rounding.
+ */
+export function exactAmount(value?: string): string {
+  if (value == null || value === "") return "—";
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(value.trim());
+  if (!match) return value;
+  const whole = match[1].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const fraction = match[2]?.replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : whole;
+}
+
 /** "3 days ago", "2h ago". */
 export function formatAge(iso?: string): string {
   if (!iso) return "—";

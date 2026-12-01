@@ -11,8 +11,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatDateTime, getWalletAudit } from "@/lib/wallets";
-import { formatNumber } from "@/lib/utils";
+import { exactAmount, formatDateTime, getWalletAudit } from "@/lib/wallets";
 import { WalletTreasuryAuditEntry } from "@/types";
 
 /** Who changed what on this page, newest first. */
@@ -85,14 +84,8 @@ const SETTING_LABELS: Record<string, string> = {
   masterGasReserve: "Master wallet gas reserve (ETH)",
 };
 
-/**
- * An amount as the trail records it. Not the page's rounded `formatAmount`:
- * a change from 1,000.1 to 1,000.2 must not read as 1,000 to 1,000.
- */
-const exact = (value?: string): string => {
-  const amount = Number.parseFloat(value ?? "");
-  return Number.isFinite(amount) ? formatNumber(amount, 18, 0) : (value ?? "—");
-};
+// Exactly as stored, never rounded: see `exactAmount`.
+const exact = exactAmount;
 
 /** One entry as a sentence. */
 function describe(entry: WalletTreasuryAuditEntry): string {
