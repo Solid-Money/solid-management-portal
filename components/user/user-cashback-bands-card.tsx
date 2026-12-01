@@ -30,6 +30,7 @@ import {
 import { getUserCashbackBands } from "@/lib/api";
 import {
   CASHBACK_BANDS_USER_REASON,
+  describeGrandfathering,
   bandProgressPct,
   formatBandsMonth,
 } from "@/lib/cashback-bands";
@@ -40,8 +41,9 @@ import type { CashbackBandsUserView } from "@/types";
 
 /**
  * One user's cashback band this month: whether they are on the bands and why
- * (or why not — grandfathered paid Prime, not tagged, a pinned rate), their
- * eligible spend against the tier's band, the rate the next purchase earns,
+ * (or why not — grandfathered on the tier they held before, not tagged, a
+ * pinned rate), their eligible spend against the tier's band, the rate the
+ * next purchase earns,
  * and the purchases counted. "Why did I only get 1%?" is answered here.
  */
 export default function UserCashbackBandsCard({ userId }: { userId: string }) {
@@ -106,10 +108,8 @@ function CashbackBandsDetails({ view }: { view: CashbackBandsUserView }) {
           {view.onBands ? "On the bands" : "On the monthly cap"}
         </Badge>
         <span className="text-gray-600">{reason?.label ?? view.reason}</span>
-        {view.reason === "grandfathered" && view.grandfatheredUntil && (
-          <span className="text-gray-600">
-            until {formatUtc(view.grandfatheredUntil)}
-          </span>
+        {view.reason === "grandfathered" && describeGrandfathering(view) && (
+          <span className="text-gray-600">{describeGrandfathering(view)}</span>
         )}
         {view.reason === "not-tagged" && (
           <Link

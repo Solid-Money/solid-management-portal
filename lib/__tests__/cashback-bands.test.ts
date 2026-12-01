@@ -9,11 +9,13 @@ import {
   cashbackBandsRelease,
   describeBandsDifference,
   describeCapsUnderBands,
+  describeGrandfathering,
   describeRewardsBand,
   formatBandsMonth,
   formatCashbackBandsValue,
   formatRatePoints,
   formatSignedUsd,
+  grandfatheredTiers,
   isBandsMonth,
   pendingCashbackBandsEdits,
   rebaseCashbackBandsEdits,
@@ -42,6 +44,7 @@ function config(overrides: Partial<CashbackBandsConfig> = {}): CashbackBandsConf
     countCategorySpend: true,
     countCampaignSpend: true,
     grandfatherPaidPrime: true,
+    grandfatherPaidUltra: true,
     grandfatherSubscribedBefore: null,
     ...overrides,
   };
@@ -341,11 +344,19 @@ describe("cashback bands release", () => {
     ).toBe(true);
   });
 
-  it("is a release when paid Prime members on open bands lose their capped terms", () => {
+  it("is a release when grandfathered members on open bands lose their capped terms", () => {
     const kept = open({ grandfatherSubscribedBefore: "2026-12-01T00:00:00.000Z" });
+    // Either tier's grandfathering switched off, while the other's stays on.
     expect(cashbackBandsRelease(kept, open({ ...kept, grandfatherPaidPrime: false }), at)).toBe(
       "grandfather",
     );
+    expect(cashbackBandsRelease(kept, open({ ...kept, grandfatherPaidUltra: false }), at)).toBe(
+      "grandfather",
+    );
+    // Switched back on is not a release.
+    expect(
+      cashbackBandsRelease(open({ ...kept, grandfatherPaidUltra: false }), kept, at),
+    ).toBeNull();
     expect(
       cashbackBandsRelease(
         kept,
@@ -465,10 +476,23 @@ describe("the caps under the bands", () => {
         now,
       ),
     ).toBe(
-      "Cashback bands are on for everyone: these monthly caps now apply only to cardholders not on the bands — paid Prime members who subscribed before Dec 1, 2026, 00:00 UTC, until their renewal, and purchases made before Dec 1, 2026, 00:00 UTC.",
+      "Cashback bands are on for everyone: these monthly caps now apply only to cardholders not on the bands — Prime and Ultra members who have held their tier since before Dec 1, 2026, 00:00 UTC, until that membership renews, FUSE lock ends or Earn hold lapses, and purchases made before Dec 1, 2026, 00:00 UTC.",
     );
     // No start and no cutoff: nobody is kept on the caps by date.
     expect(describeCapsUnderBands(config({ audience: "everyone" }), now)).toBe(
+      "Cashback bands are on for everyone: these monthly caps now apply only to cardholders not on the bands.",
+    );
+    expect(
+      describeCapsUnderBands(
+        config({
+          audience: "everyone",
+          grandfatherPaidPrime: false,
+          grandfatherPaidUltra: false,
+          grandfatherSubscribedBefore: "2026-11-01T00:00:00.000Z",
+        }),
+        now,
+      ),
+    ).toBe(
       "Cashback bands are on for everyone: these monthly caps now apply only to cardholders not on the bands.",
     );
     expect(
@@ -480,9 +504,30 @@ describe("the caps under the bands", () => {
         }),
         now,
       ),
-    ).toBe(
-      "Cashback bands are on for everyone: these monthly caps now apply only to cardholders not on the bands.",
+    ).toContain("— Ultra members who have held their tier since before Nov 1, 2026");
+  });
+
+  it("names the tiers kept on the caps, and how a member is kept", () => {
+    expect(grandfatheredTiers(config())).toBe("Prime and Ultra");
+    expect(grandfatheredTiers(config({ grandfatherPaidUltra: false }))).toBe("Prime");
+    expect(
+      grandfatheredTiers(config({ grandfatherPaidPrime: false, grandfatherPaidUltra: false })),
+    ).toBeNull();
+
+    expect(
+      describeGrandfathering({
+        grandfatheredUntil: "2027-10-01T00:00:00.000Z",
+        grandfatheredRoute: "lock",
+      }),
+    ).toBe("by their FUSE lock, until Oct 1, 2027, 00:00 UTC");
+    expect(
+      describeGrandfathering({ grandfatheredUntil: null, grandfatheredRoute: "balance" }),
+    ).toBe("by holding in Earn, for as long as they hold");
+    // An older server names no route.
+    expect(describeGrandfathering({ grandfatheredUntil: "2027-11-27T00:00:00.000Z" })).toBe(
+      "until Nov 27, 2027, 00:00 UTC",
     );
+    expect(describeGrandfathering({ grandfatheredUntil: null })).toBeNull();
   });
 
   it("for the team, keeps tagged members' purchases before a future start on the caps", () => {

@@ -44,6 +44,7 @@ export const CASHBACK_BANDS_BOOLEAN_FIELDS = [
   "countCategorySpend",
   "countCampaignSpend",
   "grandfatherPaidPrime",
+  "grandfatherPaidUltra",
 ] as const;
 
 /** ISO instants on the API, edited as UTC `datetime-local` text; null = not set. */
@@ -147,8 +148,9 @@ export const CASHBACK_BANDS_FIELD_LABELS: Record<
   tier3LimitUsd: "Ultra band",
   countCategorySpend: "Count category spend",
   countCampaignSpend: "Count campaign spend",
-  grandfatherPaidPrime: "Keep paid Prime on caps",
-  grandfatherSubscribedBefore: "Paid Prime subscribed before (UTC)",
+  grandfatherPaidPrime: "Keep Prime on caps",
+  grandfatherPaidUltra: "Keep Ultra on caps",
+  grandfatherSubscribedBefore: "Tier held since before (UTC)",
 };
 
 export const CASHBACK_BANDS_AUDIENCE_LABELS: Record<
@@ -176,6 +178,8 @@ export function toCashbackBandsDraft(
     countCategorySpend: config.countCategorySpend,
     countCampaignSpend: config.countCampaignSpend,
     grandfatherPaidPrime: config.grandfatherPaidPrime,
+    // Servers that predate the switch grandfather Prime alone.
+    grandfatherPaidUltra: config.grandfatherPaidUltra ?? false,
     grandfatherSubscribedBefore: isoToUtcInput(
       config.grandfatherSubscribedBefore,
     ),
@@ -464,14 +468,20 @@ function instant(value: string | null | undefined): number | null {
   return Number.isNaN(at) ? null : at;
 }
 
-/** Who counts as paid Prime before the change: the cutoff, else the start. */
+/**
+ * Who counts as holding their tier before the change: the cutoff, else the
+ * start — and nobody when neither paid tier is grandfathered.
+ */
 function grandfatherCutoff(
   config: Pick<
     CashbackBandsConfig,
-    "grandfatherPaidPrime" | "grandfatherSubscribedBefore" | "startsAt"
+    | "grandfatherPaidPrime"
+    | "grandfatherPaidUltra"
+    | "grandfatherSubscribedBefore"
+    | "startsAt"
   >,
 ): number | null {
-  if (!config.grandfatherPaidPrime) return null;
+  if (!config.grandfatherPaidPrime && !config.grandfatherPaidUltra) return null;
   return instant(config.grandfatherSubscribedBefore ?? config.startsAt);
 }
 
@@ -482,6 +492,7 @@ export type CashbackBandsReach = Pick<
   | "audience"
   | "startsAt"
   | "grandfatherPaidPrime"
+  | "grandfatherPaidUltra"
   | "grandfatherSubscribedBefore"
 >;
 
@@ -494,10 +505,10 @@ export type CashbackBandsReach = Pick<
  * - `start`: on bands open to everyone, the start is cleared, or moved earlier
  *   to the save instant or before it (a start moved earlier but still in the
  *   future only reschedules a release that was already coming);
- * - `grandfather`: paid Prime members kept on the caps lose that — the
- *   grandfathering switched off, or its cutoff moved earlier, to the save
- *   instant or before (a membership whose period began exactly at the new
- *   cutoff is no longer before it).
+ * - `grandfather`: members kept on the caps lose that — grandfathering
+ *   switched off for Prime or Ultra, or its cutoff moved earlier, to the save
+ *   instant or before (a hold that began exactly at the new cutoff is no
+ *   longer before it).
  *
  * `at` is the instant of the save.
  */
@@ -524,6 +535,14 @@ export function cashbackBandsRelease(
   if (
     cutoffBefore !== null &&
     (cutoffAfter === null || (cutoffAfter < cutoffBefore && cutoffAfter <= now))
+  ) {
+    return "grandfather";
+  }
+  // One tier's grandfathering switched off while the other's stays on.
+  if (
+    cutoffBefore !== null &&
+    ((current.grandfatherPaidPrime && !proposed.grandfatherPaidPrime) ||
+      (current.grandfatherPaidUltra && !proposed.grandfatherPaidUltra))
   ) {
     return "grandfather";
   }
@@ -670,9 +689,10 @@ export function describeCapsUnderBands(
   }
   const kept: string[] = [];
   const cutoff = config.grandfatherSubscribedBefore ?? config.startsAt;
-  if (config.grandfatherPaidPrime && cutoff) {
+  const tiers = grandfatheredTiers(config);
+  if (tiers && cutoff) {
     kept.push(
-      `paid Prime members who subscribed before ${formatUtc(cutoff)}, until their renewal`,
+      `${tiers} members who have held their tier since before ${formatUtc(cutoff)}, until that membership renews, FUSE lock ends or Earn hold lapses`,
     );
   }
   if (config.startsAt) {
@@ -714,6 +734,47 @@ export function describeRewardsBand(bands: CashbackBandsRewards): string {
   )} left, then ${base}`;
 }
 
+/** "Prime", "Ultra", "Prime and Ultra", or null when neither is grandfathered. */
+export function grandfatheredTiers(
+  config: Pick<CashbackBandsConfig, "grandfatherPaidPrime" | "grandfatherPaidUltra">,
+): string | null {
+  const tiers = [
+    config.grandfatherPaidPrime && "Prime",
+    config.grandfatherPaidUltra && "Ultra",
+  ].filter(Boolean);
+  return tiers.length > 0 ? tiers.join(" and ") : null;
+}
+
+/** How each route keeps a grandfathered member on the caps, for the user card. */
+export const CASHBACK_BANDS_GRANDFATHER_ROUTE: Record<
+  "subscription" | "lock" | "balance",
+  string
+> = {
+  subscription: "by their USDC membership",
+  lock: "by their FUSE lock",
+  balance: "by holding in Earn",
+};
+
+/**
+ * When a grandfathered member's capped terms end, as the user card says it:
+ * "until 1 Oct 2027" — or, held in Earn, "for as long as they hold".
+ */
+export function describeGrandfathering(view: {
+  grandfatheredUntil: string | null;
+  grandfatheredRoute?: "subscription" | "lock" | "balance" | null;
+}): string | null {
+  const route = view.grandfatheredRoute
+    ? CASHBACK_BANDS_GRANDFATHER_ROUTE[view.grandfatheredRoute]
+    : null;
+  const when = view.grandfatheredUntil
+    ? `until ${formatUtc(view.grandfatheredUntil)}`
+    : view.grandfatheredRoute === "balance"
+      ? "for as long as they hold"
+      : null;
+  const parts = [route, when].filter(Boolean);
+  return parts.length > 0 ? parts.join(", ") : null;
+}
+
 /** Why a user is, or is not, on the bands, as the user card says it. */
 export const CASHBACK_BANDS_USER_REASON: Record<
   CashbackBandsUserReason,
@@ -728,7 +789,7 @@ export const CASHBACK_BANDS_USER_REASON: Record<
   disabled: { label: "The bands are switched off", variant: "warning" },
   "not-started": { label: "The bands have not started yet", variant: "info" },
   grandfathered: {
-    label: "Paid Prime kept on the capped terms until renewal",
+    label: "Kept on the capped terms: held their tier since before the bands",
     variant: "info",
   },
   "custom-rate": {

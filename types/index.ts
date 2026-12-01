@@ -2701,9 +2701,19 @@ export interface CashbackBandsConfig {
   countCategorySpend: boolean;
   /** Campaign purchases (keeping their own rate) count toward the band. */
   countCampaignSpend: boolean;
-  /** Paid Prime members keep the capped terms until their renewal. */
+  /**
+   * Prime members who have held Prime since before the cutoff — by a USDC
+   * membership, a FUSE lock or Hold in Earn — keep the capped terms until that
+   * hold ends: the membership renews, the lock's term ends, or they stop
+   * holding in Earn.
+   */
   grandfatherPaidPrime: boolean;
-  /** ISO cutoff for the above. Null: uses `startsAt` (nobody if both are null). */
+  /** The same for Ultra. */
+  grandfatherPaidUltra: boolean;
+  /**
+   * ISO cutoff for both of the above (named for the first route it covered).
+   * Null: uses `startsAt` (nobody if both are null).
+   */
   grandfatherSubscribedBefore: string | null;
 }
 
@@ -2749,8 +2759,18 @@ export interface CashbackBandsOverview {
     usersPastBand: number | null;
     /** Internal team members tagged `cashback_bands`. */
     taggedMembers: number | null;
-    /** Paid Prime subscriptions that keep the caps now. */
+    /** USDC memberships from before the cutoff (`grandfathered.subscription`). */
     grandfatheredSubscriptions: number | null;
+    /**
+     * Holds from before the cutoff still running, per route: at most this many
+     * are kept on the caps (one who has moved up a tier since is not). Absent
+     * from servers that predate it.
+     */
+    grandfathered?: {
+      subscription: number | null;
+      lock: number | null;
+      balance: number | null;
+    };
   };
 }
 
@@ -2830,8 +2850,13 @@ export interface CashbackBandsUserView {
   userId: string;
   onBands: boolean;
   reason: CashbackBandsUserReason;
-  /** Grandfathered: when their capped terms end (ISO). */
+  /**
+   * Grandfathered: when their capped terms end (ISO). Null for Hold in Earn,
+   * which keeps them for as long as they hold.
+   */
   grandfatheredUntil: string | null;
+  /** Grandfathered: the route that keeps them. Absent from older servers. */
+  grandfatheredRoute?: "subscription" | "lock" | "balance" | null;
   /** 'YYYY-MM' (UTC). */
   month: string;
   /** ISO, the first instant of next month (UTC). */

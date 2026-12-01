@@ -665,12 +665,12 @@ function CashbackBandsBody({
                 ) : release === "grandfather" ? (
                   <>
                     <strong>
-                      Saving this takes paid Prime members off their capped
+                      Saving this takes grandfathered members off their capped
                       terms.
                     </strong>{" "}
-                    The bands are released to everyone: paid Prime members who
-                    were kept on the caps until their renewal earn on the
-                    bands from now on.
+                    The bands are released to everyone: members who were kept
+                    on the caps for the tier they held before the bands earn
+                    on the bands from now on.
                   </>
                 ) : form.enabled ? (
                   <>
@@ -773,7 +773,13 @@ function CashbackBandsBody({
               field="grandfatherPaidPrime"
               checked={form.grandfatherPaidPrime}
               onChange={(value) => set("grandfatherPaidPrime", value)}
-              help="Paid Prime members who subscribed before the cutoff keep the capped terms until their subscription period ends."
+              help="Members who have held Prime since before the cutoff keep the capped terms until that hold ends: their USDC membership renews, their FUSE lock's term ends, or they stop holding in Earn."
+            />
+            <SwitchField
+              field="grandfatherPaidUltra"
+              checked={form.grandfatherPaidUltra}
+              onChange={(value) => set("grandfatherPaidUltra", value)}
+              help="The same for Ultra. A member who has moved up a tier since the cutoff is on the bands at their new tier."
             />
             <DateField
               field="grandfatherSubscribedBefore"
@@ -781,10 +787,10 @@ function CashbackBandsBody({
               onChange={(value) => set("grandfatherSubscribedBefore", value)}
               error={errors.grandfatherSubscribedBefore}
               help={
-                !form.grandfatherPaidPrime
-                  ? "Not used while paid Prime is not kept on the caps."
+                !form.grandfatherPaidPrime && !form.grandfatherPaidUltra
+                  ? "Not used while no tier is kept on the caps."
                   : form.grandfatherSubscribedBefore
-                    ? "Paid Prime members who subscribed before this keep the caps until renewal."
+                    ? "A tier held since before this — by USDC membership, FUSE lock or Hold in Earn — keeps the caps until that hold ends."
                     : startsAtIso
                       ? `Empty: uses the start (${formatUtc(startsAtIso)}).`
                       : "Empty: uses the start — and with no start either, nobody is kept on the caps."
@@ -957,8 +963,18 @@ function StatusPanel({
             }
           />
           <Stat
-            label="Paid Prime on caps"
-            value={figure(status.grandfatheredSubscriptions, count)}
+            label="Held tier before bands"
+            value={
+              status.grandfathered ? (
+                <span title="Holds from before the cutoff still running: at most this many are kept on the caps — a member who has moved up a tier since is not.">
+                  {figure(status.grandfathered.subscription, count)} USDC ·{" "}
+                  {figure(status.grandfathered.lock, count)} FUSE lock ·{" "}
+                  {figure(status.grandfathered.balance, count)} Earn
+                </span>
+              ) : (
+                figure(status.grandfatheredSubscriptions, count)
+              )
+            }
           />
         </dl>
 
@@ -1134,11 +1150,11 @@ function ConfigPreviewDialog({
               ) : release === "grandfather" ? (
                 <>
                   <strong>
-                    This takes paid Prime members off their capped terms.
+                    This takes grandfathered members off their capped terms.
                   </strong>{" "}
-                  The bands are released to everyone: paid Prime members who
-                  were kept on the caps until their renewal earn on the bands
-                  from now on.
+                  The bands are released to everyone: members who were kept
+                  on the caps for the tier they held before the bands earn on
+                  the bands from now on.
                 </>
               ) : (
                 <>
