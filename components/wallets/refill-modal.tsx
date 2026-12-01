@@ -34,15 +34,21 @@ import {
  *
  * `items` is the queue as it stood when the dialog opened, so a balance poll
  * cannot move the operator onto another token between sending and confirming.
+ * The fallback flags are as they stood then too: the amounts shown were
+ * worked out under them, so their warnings stay for the whole session.
  */
 export default function RefillModal({
   items,
   open,
   onClose,
+  overridesUnavailable = false,
+  settingsUnavailable = false,
 }: {
   items: RefillItem[];
   open: boolean;
   onClose: () => void;
+  overridesUnavailable?: boolean;
+  settingsUnavailable?: boolean;
 }) {
   const [index, setIndex] = useState(0);
   /** Refills recorded in this opening of the dialog, by token. */
@@ -76,7 +82,7 @@ export default function RefillModal({
       if (startedIn !== session.current) return;
       setRecorded((done) => new Set(done).add(refillKey(item)));
       const next = items.findIndex(
-        (candidate, at) => at > position && !recorded.has(refillKey(candidate))
+        (candidate, at) => at > position && !recorded.has(refillKey(candidate)),
       );
       if (next !== -1) {
         setIndex(next);
@@ -103,6 +109,20 @@ export default function RefillModal({
             {wallet.name} · {reading.label} on {chain.chainName}
           </DialogDescription>
         </DialogHeader>
+
+        {overridesUnavailable && (
+          <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            When this opened, the saved full amounts couldn&apos;t be read, so
+            the full amount and what to send are from the configured defaults.
+            Check them before sending.
+          </p>
+        )}
+        {settingsUnavailable && (
+          <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            When this opened, the Treasury settings couldn&apos;t be read, so
+            which tokens are red was judged against the default red line.
+          </p>
+        )}
 
         <div className="flex flex-col items-center gap-3">
           <QRCodeSVG value={wallet.address} size={180} />

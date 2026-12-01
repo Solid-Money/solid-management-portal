@@ -41,7 +41,13 @@ function WalletsScreen() {
   const [tab, setTab] = useUrlTab<Tab>(TAB_VALUES, "wallets");
   // The manual queue as it stood when Refill was clicked: a balance poll
   // while the dialog is open must not move the operator onto another token.
-  const [refillQueue, setRefillQueue] = useState<RefillItem[] | null>(null);
+  // The fallback flags are kept with it: its amounts were worked out under
+  // them, even if a later poll clears them.
+  const [refillQueue, setRefillQueue] = useState<{
+    items: RefillItem[];
+    overridesUnavailable: boolean;
+    settingsUnavailable: boolean;
+  } | null>(null);
   const [autoRefilling, setAutoRefilling] = useState(false);
 
   const { data, isLoading, error } = useQuery<WalletStatusResponse>({
@@ -75,7 +81,13 @@ function WalletsScreen() {
               variant="destructive"
               size="sm"
               disabled={red.length === 0}
-              onClick={() => setRefillQueue(red)}
+              onClick={() =>
+                setRefillQueue({
+                  items: red,
+                  overridesUnavailable: Boolean(data?.overridesUnavailable),
+                  settingsUnavailable: Boolean(data?.settingsUnavailable),
+                })
+              }
             >
               Refill{red.length > 0 && ` (${red.length})`}
             </Button>
@@ -176,9 +188,11 @@ function WalletsScreen() {
       </Tabs>
 
       <RefillModal
-        items={refillQueue ?? []}
+        items={refillQueue?.items ?? []}
         open={refillQueue !== null}
         onClose={() => setRefillQueue(null)}
+        overridesUnavailable={refillQueue?.overridesUnavailable ?? false}
+        settingsUnavailable={refillQueue?.settingsUnavailable ?? false}
       />
       <AutoRefillDialog
         open={autoRefilling}
