@@ -361,7 +361,7 @@ export function earlySkipReason(path: string, size: number, limits: InvestorRoom
 }
 
 /** A path as uploaded: forward slashes, no leading `./` or `/`. */
-function cleanPath(path: string): string {
+export function cleanPath(path: string): string {
   return path.replace(/\\/g, "/").replace(/^\.?\/+/, "");
 }
 
@@ -373,11 +373,31 @@ export function isHiddenPath(path: string): boolean {
 }
 
 /** Why a file at this path (as it would be uploaded) is left out, or null. */
-function excludedReason(uploadPath: string): string | null {
+export function excludedReason(uploadPath: string): string | null {
   if (isHiddenPath(uploadPath)) return "hidden file";
   if (uploadPath.split("/")[0] === "_room") return "the room's own folder name";
   if (uploadPath.length > 200) return "path too long";
   return null;
+}
+
+/**
+ * The folder a zip or folder wraps the page in (`investor-room/`), dropped
+ * from every path: one top-level folder around everything, with index.html
+ * inside it. '' when there is none. `paths` are cleaned, junk left out.
+ */
+export function wrappingFolder(paths: string[]): string {
+  const tops = new Set(paths.map((path) => path.split("/")[0]));
+  const wrapped =
+    tops.size === 1 &&
+    paths.every((path) => path.includes("/")) &&
+    paths.some((path) => /^[^/]+\/index\.html?$/i.test(path));
+  return wrapped ? `${[...tops][0]}/` : "";
+}
+
+/** A path inside the page: the wrapping folder dropped. */
+export function inPage(path: string, prefix: string): string {
+  const clean = cleanPath(path);
+  return clean.startsWith(prefix) ? clean.slice(prefix.length) : clean;
 }
 
 /**
@@ -403,16 +423,10 @@ export function prepareUpload(
   // "Everything" includes whatever the zip reader left out before unpacking
   // (its type, size, a hidden name, the limits), so a zip is read exactly as
   // the same files picked as a folder would be.
-  const everyPath = [
+  const prefix = wrappingFolder([
     ...normalized.map((f) => f.clean),
     ...skippedEarly.map((file) => cleanPath(file.path)).filter((path) => path && !isJunkPath(path)),
-  ];
-  const tops = new Set(everyPath.map((path) => path.split("/")[0]));
-  const wrapped =
-    tops.size === 1 &&
-    everyPath.every((path) => path.includes("/")) &&
-    normalized.some((f) => /^[^/]+\/index\.html?$/i.test(f.clean));
-  const prefix = wrapped ? `${[...tops][0]}/` : "";
+  ]);
   const files: PreparedUpload["files"] = [];
   for (const file of normalized) {
     const uploadPath = file.clean.slice(prefix.length);
@@ -427,9 +441,7 @@ export function prepareUpload(
   // What the page really is, counting the files the zip reader left out for
   // being over the limits (those that would have gone up): a zip over them
   // is refused, as the same folder would be, never uploaded in part.
-  const over = skippedEarly.filter(
-    (file) => file.over && !excludedReason(cleanPath(file.path).slice(prefix.length)),
-  );
+  const over = skippedEarly.filter((file) => file.over && !excludedReason(inPage(file.path, prefix)));
   const fileCount = files.length + over.length;
   const pageBytes = totalBytes + over.reduce((sum, file) => sum + (file.over?.size ?? 0), 0);
   let problem: string | null = null;
