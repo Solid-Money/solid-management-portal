@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  canApproveTierRefund,
+  canRejectTierRefund,
+  canRetryTierRefund,
+  formatTierRefundValue,
+  percent,
+  shortAddress,
+  usd,
+} from "@/lib/tier-refunds";
+import type { TierRefundView } from "@/types/tier-refunds";
+
+const refund = (overrides: Partial<TierRefundView> = {}): TierRefundView =>
+  ({
+    id: "r1",
+    userId: "u1",
+    username: "koriant",
+    subscriptionId: "s1",
+    tier: "prime",
+    safeAddress: "0x54fbc8b7185eadbd956e41a1f8db41207054d144",
+    amountUsd: "199.00",
+    paidUsd: "199.00",
+    reason: "Card account closed",
+    status: "pending_approval",
+    approvalRequired: true,
+    approvalReasons: ["benefits_paid"],
+    requestedBy: "gideon@fuse.io",
+    requestedAt: "2026-12-02T10:00:00.000Z",
+    ...overrides,
+  }) as TierRefundView;
+
+describe("tier refunds", () => {
+  it("never offers approval to the team member who asked", () => {
+    expect(canApproveTierRefund(refund(), "GIDEON@fuse.io")).toBe(false);
+    expect(canApproveTierRefund(refund(), "mark@fuse.io")).toBe(true);
+    expect(
+      canApproveTierRefund(refund({ status: "approved" }), "mark@fuse.io"),
+    ).toBe(false);
+  });
+
+  it("rejects only what has not been sent, and sends again only what is waiting or failed", () => {
+    expect(canRejectTierRefund(refund({ status: "approved" }))).toBe(true);
+    expect(canRejectTierRefund(refund({ status: "submitted" }))).toBe(false);
+    expect(canRetryTierRefund(refund({ status: "failed" }))).toBe(true);
+    expect(canRetryTierRefund(refund({ status: "confirmed" }))).toBe(false);
+  });
+
+  it("formats settings and amounts as the preview shows them", () => {
+    expect(formatTierRefundValue("maxRefundUsd", 1000)).toBe("$1,000");
+    expect(formatTierRefundValue("requestExpiryHours", 72)).toBe("72 hours");
+    expect(formatTierRefundValue("enabled", false)).toBe("Off");
+    expect(usd("173.27")).toBe("$173.27");
+    expect(percent(0.04)).toBe("4%");
+    expect(shortAddress("0x54fbc8b7185eadbd956e41a1f8db41207054d144")).toBe(
+      "0x54fb…d144",
+    );
+  });
+});

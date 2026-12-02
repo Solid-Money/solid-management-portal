@@ -37,6 +37,7 @@ import {
   UserCog,
   Users,
   UsersRound,
+  Undo2,
   Wallet,
   Workflow,
   Zap,
@@ -220,6 +221,13 @@ export const NAV_GROUPS: NavGroup[] = [
         description:
           "Every production wallet's balance, refills and auto-refill",
         icon: Wallet,
+      },
+      {
+        href: "/tier-refunds",
+        label: "Tier refunds",
+        description:
+          "Refund paid Prime/Ultra memberships, approve and follow refunds",
+        icon: Undo2,
       },
       {
         href: "/landing-apy",

@@ -2,6 +2,16 @@ import axios from "axios";
 import { auth } from "./firebase";
 import { toast } from "sonner";
 import { formatErrorRef, requestIdOf } from "@/lib/error-ref";
+import type {
+  TierRefundActionResult,
+  TierRefundConfig,
+  TierRefundConfigPreview,
+  TierRefundConfigUpdate,
+  TierRefundOverview,
+  TierRefundPreview,
+  TierRefundRequest,
+  TierRefundView,
+} from "@/types/tier-refunds";
 import {
   AdminAuditEntry,
   AdminUserReferrals,
@@ -1403,5 +1413,72 @@ export const getCohortEmails = (cohortId: string) =>
 
 export const triggerCohortSnapshots = () =>
   api.post("/admin/v1/cohort-snapshots/trigger");
+
+// --- Tier refunds (T-453) ---------------------------------------------------
+//
+// Refund a paid Prime/Ultra membership in USDC from the Tier Refund Payout
+// Wallet. The admin named on every refund comes from the Firebase token,
+// verified again by accounts-service, never from these bodies.
+
+/** Settings, the payout wallet, and the refunds open and recent. */
+export const getTierRefundsOverview = () =>
+  api.get<{ data: TierRefundOverview }>("/admin/v1/tier-refunds");
+
+/** What saving these settings would do, without saving. */
+export const previewTierRefundConfig = (changes: Partial<TierRefundConfig>) =>
+  api.post<{ data: TierRefundConfigPreview }>(
+    "/admin/v1/tier-refunds/config/preview",
+    changes,
+  );
+
+/**
+ * Save settings after their preview was confirmed. Only send what was
+ * previewed, with the preview's `revision` as `expectedRevision`: the server
+ * answers 409 when the settings changed since.
+ */
+export const updateTierRefundConfig = (body: TierRefundConfigUpdate) =>
+  api.patch<{ data: TierRefundOverview }>(
+    "/admin/v1/tier-refunds/config",
+    body,
+  );
+
+/** What refunding this user's paid membership would mean. Read-only. */
+export const getTierRefundPreview = (userId: string) =>
+  api.get<{ data: TierRefundPreview }>(
+    `/admin/v1/tier-refunds/users/${userId}/preview`,
+  );
+
+/** Every refund this user has had. */
+export const getUserTierRefunds = (userId: string) =>
+  api.get<{ data: TierRefundView[] }>(`/admin/v1/tier-refunds/users/${userId}`);
+
+/**
+ * Ask for a refund, confirmed from the preview (its `revision`). Sent at once
+ * unless a second team member must approve it.
+ */
+export const requestTierRefund = (userId: string, body: TierRefundRequest) =>
+  api.post<{ data: TierRefundActionResult }>(
+    `/admin/v1/tier-refunds/users/${userId}`,
+    body,
+  );
+
+/** A second team member approves a refund waiting for one; it is sent. */
+export const approveTierRefund = (refundId: string) =>
+  api.post<{ data: TierRefundActionResult }>(
+    `/admin/v1/tier-refunds/${refundId}/approve`,
+  );
+
+/** Reject (or withdraw) a refund not yet sent. */
+export const rejectTierRefund = (refundId: string, reason: string) =>
+  api.post<{ data: TierRefundActionResult }>(
+    `/admin/v1/tier-refunds/${refundId}/reject`,
+    { reason },
+  );
+
+/** Send an approved refund still waiting, or a failed one again. */
+export const retryTierRefund = (refundId: string) =>
+  api.post<{ data: TierRefundActionResult }>(
+    `/admin/v1/tier-refunds/${refundId}/retry`,
+  );
 
 export default api;
