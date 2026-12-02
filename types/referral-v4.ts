@@ -447,6 +447,26 @@ export interface AdminReferralV4Debt {
   /** Admin email, when written off by hand. */
   closedBy?: string;
   recoveries: ReferralV4DebtRecovery[];
+  /**
+   * What was netted under a debt that was never owed — cancelled, or booked
+   * for a reward that has since been reinstated — and can still be paid back.
+   * Absent otherwise, once a refund has started, and from a backend that
+   * predates refunds.
+   */
+  refundableUsd?: number;
+  /** Paying back what was netted under it, once an admin started it. */
+  refund?: {
+    status: "pending" | "paid" | "failed";
+    amountUsd: number;
+    token: string;
+    requestedAt: string;
+    requestedBy: string;
+    reason: string;
+    attempts: number;
+    lastError?: string;
+    txHash?: string;
+    paidAt?: string;
+  };
 }
 
 export interface AdminUserReferralsV4 {

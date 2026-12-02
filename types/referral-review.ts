@@ -173,3 +173,40 @@ export interface ReferralRecheckRun {
   skipped: (RecheckEntry & { error: string })[];
   error?: string;
 }
+
+/** Where a debt stands for a refund. */
+export type DebtRefundState =
+  | "ready"
+  | "retry"
+  | "paid"
+  | "pending"
+  | "not_refundable";
+
+export interface DebtRefundLine {
+  debtId: string;
+  userId: string;
+  username: string;
+  referredUserId: string;
+  side: string;
+  step: string;
+  debtStatus: string;
+  /** What was netted under the debt — what a refund pays back. */
+  amountUsd: number;
+  token: string;
+  state: DebtRefundState;
+  note?: string;
+  txHash?: string;
+}
+
+export interface DebtRefundPreview {
+  lines: DebtRefundLine[];
+  toSend: { count: number; amountUsd: number };
+  unknownIds: string[];
+}
+
+export interface DebtRefundResult {
+  lines: DebtRefundLine[];
+  sent: { count: number; amountUsd: number };
+  failed: number;
+  unknownIds: string[];
+}
