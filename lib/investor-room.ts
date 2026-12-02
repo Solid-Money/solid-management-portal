@@ -360,6 +360,22 @@ export function earlySkipReason(path: string, size: number, limits: InvestorRoom
   return null;
 }
 
+/** A hidden file or folder anywhere in the path (and `..`): never part of a page. */
+export function isHiddenPath(path: string): boolean {
+  return path
+    .replace(/\\/g, "/")
+    .split("/")
+    .some((segment) => segment.startsWith(".") || segment === "..");
+}
+
+/** Why a file at this path (as it would be uploaded) is left out, or null. */
+function excludedReason(uploadPath: string): string | null {
+  if (isHiddenPath(uploadPath)) return "hidden file";
+  if (uploadPath.split("/")[0] === "_room") return "the room's own folder name";
+  if (uploadPath.length > 200) return "path too long";
+  return null;
+}
+
 /**
  * Which files of a zip or folder go up, and under which path. A zip of a
  * folder (`investor-room/index.html`) loses the folder, so index.html is at
@@ -392,20 +408,24 @@ export function prepareUpload(
   const files: PreparedUpload["files"] = [];
   for (const file of normalized) {
     const uploadPath = file.clean.slice(prefix.length);
+    const excluded = excludedReason(uploadPath);
     const early = earlySkipReason(uploadPath, file.size, limits);
-    if (uploadPath.split("/").some((segment) => segment.startsWith(".") || segment === ".."))
-      skipped.push({ path: file.path, reason: "hidden file" });
-    else if (uploadPath.split("/")[0] === "_room")
-      skipped.push({ path: file.path, reason: "the room's own folder name" });
+    if (excluded) skipped.push({ path: file.path, reason: excluded });
     else if (early) skipped.push({ path: file.path, reason: early });
-    else if (uploadPath.length > 200) skipped.push({ path: file.path, reason: "path too long" });
     else files.push({ ...file, uploadPath });
   }
   files.sort((a, b) => a.uploadPath.localeCompare(b.uploadPath, undefined, { numeric: true }));
   const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
-  // What the page really is, counting what the zip reader left out for being
-  // over the limits: a zip over them is refused, as the same folder would be.
-  const over = skippedEarly.filter((file) => file.over);
+  // What the page really is, counting the files the zip reader left out for
+  // being over the limits (those that would have gone up): a zip over them
+  // is refused, as the same folder would be, never uploaded in part.
+  const over = skippedEarly.filter(
+    (file) => {
+      if (!file.over) return false;
+      const path = file.path.replace(/\\/g, "/");
+      return !excludedReason(path.startsWith(prefix) ? path.slice(prefix.length) : path);
+    },
+  );
   const fileCount = files.length + over.length;
   const pageBytes = totalBytes + over.reduce((sum, file) => sum + (file.over?.size ?? 0), 0);
   let problem: string | null = null;
@@ -413,6 +433,8 @@ export function prepareUpload(
     problem = `That is ${fileCount} files; the room takes at most ${limits.maxFiles}.`;
   else if (pageBytes > limits.maxTotalBytes)
     problem = `That is ${formatBytes(pageBytes)}; the room takes at most ${formatBytes(limits.maxTotalBytes)}.`;
+  else if (over.length)
+    problem = `${over.length} file${over.length === 1 ? " wasn't" : "s weren't"} read to stay within the room's limits; remove what isn't part of the page and try again.`;
   else if (!files.some((f) => /^index\.html?$/i.test(f.uploadPath)))
     problem = "There is no index.html at the top of the zip or folder.";
   return { files, skipped, totalBytes, problem };

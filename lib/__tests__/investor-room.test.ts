@@ -161,6 +161,37 @@ describe("investor room: reading a zip", () => {
   });
 });
 
+describe("investor room: what the zip reader counts", () => {
+  it("never lets a hidden file crowd a page's own file out of the limits", async () => {
+    const { zipSync, strToU8 } = await import("fflate");
+    const { readZip } = await import("@/lib/investor-room-files");
+    const bytes = zipSync({
+      "index.html": strToU8("<html></html>"),
+      ".hidden.png": new Uint8Array(20),
+      "a.png": new Uint8Array(20),
+    });
+    const zip = new File([new Uint8Array(bytes)], "room.zip");
+    for (const limits of [
+      { ...LIMITS, maxTotalBytes: 40 },
+      { ...LIMITS, maxFiles: 2 },
+    ]) {
+      const read = await readZip(zip, limits);
+      const prepared = prepareUpload(read.files, limits, read.skipped);
+      expect(prepared.problem).toBeNull();
+      expect(prepared.files.map((f) => f.uploadPath)).toEqual(["a.png", "index.html"]);
+      expect(prepared.skipped).toEqual([{ path: ".hidden.png", reason: "hidden file" }]);
+    }
+  });
+
+  it("refuses rather than uploads part of a page, whatever crowded it out", () => {
+    const tight = { ...LIMITS, maxTotalBytes: 40 };
+    const prepared = prepareUpload([file("index.html", 13), file("_room/x.png", 20)], tight, [
+      { path: "a.png", reason: "past the 40 B total", over: { limit: "total", size: 20 } },
+    ]);
+    expect(prepared.problem).toMatch(/^1 file wasn't read/);
+  });
+});
+
 describe("investor room: zip limits before unpacking", () => {
   it("never unpacks a file the room would refuse, and lists it", async () => {
     const { zipSync, strToU8 } = await import("fflate");

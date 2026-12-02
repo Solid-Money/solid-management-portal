@@ -3,6 +3,7 @@ import { unzipSync } from "fflate";
 import {
   earlySkipReason,
   formatBytes,
+  isHiddenPath,
   isJunkPath,
   type PickedFile,
   type PreparedUpload,
@@ -33,6 +34,12 @@ export async function readZip(file: File, limits: InvestorRoomLimits): Promise<R
   const entries = unzipSync(new Uint8Array(await file.arrayBuffer()), {
     filter: (entry) => {
       if (entry.name.endsWith("/") || isJunkPath(entry.name)) return false;
+      // Never uploaded, so never counted against the limits (it would crowd out
+      // a file that is part of the page).
+      if (isHiddenPath(entry.name)) {
+        skipped.push({ path: entry.name, reason: "hidden file" });
+        return false;
+      }
       const reason = earlySkipReason(entry.name, entry.originalSize, limits);
       if (reason) {
         skipped.push({ path: entry.name, reason });
