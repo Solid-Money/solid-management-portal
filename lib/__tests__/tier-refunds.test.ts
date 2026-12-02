@@ -42,6 +42,12 @@ describe("tier refunds", () => {
   it("rejects only what has not been sent, and sends again only what is waiting or failed", () => {
     expect(canRejectTierRefund(refund({ status: "approved" }))).toBe(true);
     expect(canRejectTierRefund(refund({ status: "submitted" }))).toBe(false);
+    // Sent again after a failed transfer: the membership already ended, so it is owed.
+    expect(
+      canRejectTierRefund(
+        refund({ status: "approved", membershipEndedAt: "2026-12-01T00:00:00Z" }),
+      ),
+    ).toBe(false);
     expect(canRetryTierRefund(refund({ status: "failed" }))).toBe(true);
     expect(canRetryTierRefund(refund({ status: "confirmed" }))).toBe(false);
   });

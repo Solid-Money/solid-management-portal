@@ -601,7 +601,11 @@ function PreviewBody({ data }: { data: TierRefundPreview }) {
           <h5 className="mb-1 flex items-center gap-2 text-xs font-medium text-gray-500 uppercase">
             Paid out since {formatDateTime(data.subscription.subscribedAt)}
             <Badge variant={benefits.paidAny ? "warning" : "success"}>
-              {benefits.paidAny ? "Benefits paid" : "Nothing paid out"}
+              {benefits.unreadable.length > 0
+                ? "Not all readable: counts as paid"
+                : benefits.paidAny
+                  ? "Benefits paid"
+                  : "Nothing paid out"}
             </Badge>
           </h5>
           <ul className="space-y-1 text-xs text-gray-700">
@@ -634,9 +638,16 @@ function PreviewBody({ data }: { data: TierRefundPreview }) {
               {cashback.heldEur > 0 && `, ${eur(cashback.heldEur)}`}
             </li>
             <li>
-              Yield Boost claimed: {usd(benefits.yieldBoost.claimedUsd)} in{" "}
-              {benefits.yieldBoost.claimCount} claim
-              {benefits.yieldBoost.claimCount === 1 ? "" : "s"}
+              Yield Boost claimed:{" "}
+              {benefits.unreadable.includes("Yield Boost claims") ? (
+                "could not be read"
+              ) : (
+                <>
+                  {usd(benefits.yieldBoost.claimedUsd)} in{" "}
+                  {benefits.yieldBoost.claimCount} claim
+                  {benefits.yieldBoost.claimCount === 1 ? "" : "s"}
+                </>
+              )}
             </li>
             <li>
               Referrer upgrade bonus:{" "}

@@ -165,9 +165,16 @@ export function canApproveTierRefund(
   );
 }
 
-/** A refund not yet sent can be rejected; its requester may withdraw it. */
+/**
+ * A refund not yet sent can be rejected; its requester may withdraw it. Not
+ * one whose membership has already ended for it (an approved refund sent
+ * again after a failed transfer): that money is owed, so it is sent instead.
+ */
 export function canRejectTierRefund(refund: TierRefundView): boolean {
-  return refund.status === "pending_approval" || refund.status === "approved";
+  return (
+    (refund.status === "pending_approval" || refund.status === "approved") &&
+    !refund.membershipEndedAt
+  );
 }
 
 /** Approved and waiting, or failed: "Send now" sends it. */

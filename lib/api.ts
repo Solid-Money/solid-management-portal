@@ -1442,6 +1442,22 @@ export const updateTierRefundConfig = (body: TierRefundConfigUpdate) =>
     body,
   );
 
+/**
+ * A second team member applies a settings change waiting for approval (one
+ * that loosens the rules). Refused to the admin who asked for it.
+ */
+export const approveTierRefundConfig = (requestId: string) =>
+  api.post<{ data: TierRefundOverview }>(
+    `/admin/v1/tier-refunds/config/requests/${requestId}/approve`,
+  );
+
+/** Reject, or withdraw, a settings change waiting for approval. */
+export const rejectTierRefundConfig = (requestId: string, reason?: string) =>
+  api.post<{ data: TierRefundOverview }>(
+    `/admin/v1/tier-refunds/config/requests/${requestId}/reject`,
+    reason ? { reason } : {},
+  );
+
 /** What refunding this user's paid membership would mean. Read-only. */
 export const getTierRefundPreview = (userId: string) =>
   api.get<{ data: TierRefundPreview }>(

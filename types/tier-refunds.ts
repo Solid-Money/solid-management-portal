@@ -103,6 +103,20 @@ export interface TierRefundOverview {
   counts: Partial<Record<TierRefundStatus, number>>;
   open: TierRefundView[];
   recent: TierRefundView[];
+  /** A change that loosens the rules, waiting for a second team member. */
+  pendingConfigChange: TierRefundConfigRequestView | null;
+}
+
+/** A settings change waiting for a second team member. */
+export interface TierRefundConfigRequestView {
+  id: string;
+  changes: TierRefundConfigChange[];
+  reason: string | null;
+  requestedBy: string;
+  requestedAt: string;
+  expiresAt: string;
+  /** The settings moved since it was asked for: approving it would be refused. */
+  stale: boolean;
 }
 
 export interface TierRefundConfigChange {
@@ -117,6 +131,10 @@ export interface TierRefundConfigPreview {
   changes: TierRefundConfigChange[];
   warnings: string[];
   revision: string;
+  /** The fields the change loosens. */
+  loosens: (keyof TierRefundConfig)[];
+  /** Saving it waits for a second team member (it loosens the rules). */
+  needsApproval: boolean;
 }
 
 export interface TierRefundConfigUpdate extends Partial<TierRefundConfig> {
@@ -203,7 +221,10 @@ export interface TierRefundPreview {
   };
   tiers: { current: string; refunded: string; kept: string };
   benefits: {
+    /** True as well when a source could not be read (`unreadable`). */
     paidAny: boolean;
+    /** Benefit sources that could not be read, and so count as paid out. */
+    unreadable: string[];
     cashback: TierRefundCashbackSummary;
     yieldBoost: { claimCount: number; claimedUsd: number };
     referralBonuses: TierRefundFriendBonus[] | null;

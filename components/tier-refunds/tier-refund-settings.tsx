@@ -2,9 +2,19 @@
 
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Eye, Loader2, RotateCcw, Settings2 } from "lucide-react";
+import {
+  AlertTriangle,
+  Eye,
+  Loader2,
+  RotateCcw,
+  Settings2,
+  ShieldCheck,
+  XCircle,
+} from "lucide-react";
 import { toast } from "sonner";
 
+import { useAuth } from "@/components/auth-provider";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -34,9 +44,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { previewTierRefundConfig, updateTierRefundConfig } from "@/lib/api";
+import {
+  approveTierRefundConfig,
+  previewTierRefundConfig,
+  rejectTierRefundConfig,
+  updateTierRefundConfig,
+} from "@/lib/api";
 import {
   formatTierRefundValue,
+  sameAdmin,
   TIER_REFUND_BOOLEAN_FIELDS,
   TIER_REFUND_FIELDS,
   TIER_REFUND_NUMBER_FIELDS,
@@ -46,6 +62,7 @@ import { cn, formatDateTime } from "@/lib/utils";
 import type {
   TierRefundConfig,
   TierRefundConfigPreview,
+  TierRefundConfigRequestView,
   TierRefundOverview,
 } from "@/types/tier-refunds";
 
@@ -68,6 +85,10 @@ function shown(
  * fresh on every refund; nothing is saved until the server's preview of the
  * change is confirmed, and a save prepared against settings someone else has
  * changed since is refused (409) and previewed again.
+ *
+ * A change that loosens the rules (a higher ceiling, threshold or daily limit,
+ * refunds switched on, a safeguard switched off) is not applied on save: it
+ * waits here for a second team member, as a refund needing approval does.
  */
 export default function TierRefundSettings({
   overview,
@@ -173,6 +194,9 @@ export default function TierRefundSettings({
         </CardAction>
       </CardHeader>
       <CardContent className="space-y-6">
+        {overview.pendingConfigChange && (
+          <PendingSettingsChange request={overview.pendingConfigChange} />
+        )}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {TIER_REFUND_NUMBER_FIELDS.map((field) => {
             const id = `tier-refund-${field}`;
@@ -281,9 +305,16 @@ function ConfirmSettingsDialog({
         })
       ).data.data,
     onSuccess: (next) => {
-      toast.success("Refund settings saved", {
-        description: "They apply to the next refund.",
-      });
+      if (preview.needsApproval) {
+        toast.success("Waiting for a second team member", {
+          description:
+            "Nothing changes until another team member approves it on this page.",
+        });
+      } else {
+        toast.success("Refund settings saved", {
+          description: "They apply to the next refund.",
+        });
+      }
       onSaved(next);
     },
     onError: (error) => {
@@ -306,6 +337,20 @@ function ConfirmSettingsDialog({
             is saved until you confirm.
           </DialogDescription>
         </DialogHeader>
+
+        {preview.needsApproval && (
+          <div className="flex gap-2 rounded-md border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+            <p>
+              This loosens the rules (
+              {preview.loosens
+                .map((field) => TIER_REFUND_FIELDS[field]?.label ?? field)
+                .join(", ")}
+              ), so it is not applied yet: it waits for another team member to
+              approve it on this page. Every change listed below waits with it.
+            </p>
+          </div>
+        )}
 
         {preview.warnings.length > 0 && (
           <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
@@ -381,10 +426,212 @@ function ConfirmSettingsDialog({
             className="cursor-pointer"
           >
             {mutation.isPending && <Loader2 className="animate-spin" />}
-            Confirm and save
+            {preview.needsApproval ? "Ask for approval" : "Confirm and save"}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * A settings change waiting for a second team member: what it would change,
+ * who asked and why, with Approve (anyone else) and Reject (anyone; its
+ * requester withdraws it), each confirmed in a dialog. The server enforces
+ * every rule, including that its requester cannot approve it.
+ */
+function PendingSettingsChange({
+  request,
+}: {
+  request: TierRefundConfigRequestView;
+}) {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const [action, setAction] = useState<"approve" | "reject" | null>(null);
+  const [note, setNote] = useState("");
+  const ownRequest = sameAdmin(request.requestedBy, user?.email);
+
+  const mutation = useMutation({
+    mutationFn: async (which: "approve" | "reject") =>
+      which === "approve"
+        ? (await approveTierRefundConfig(request.id)).data.data
+        : (await rejectTierRefundConfig(request.id, note.trim() || undefined))
+            .data.data,
+    onSuccess: (next, which) => {
+      toast.success(
+        which === "approve"
+          ? "Refund settings changed"
+          : ownRequest
+            ? "Settings change withdrawn"
+            : "Settings change rejected",
+        {
+          description:
+            which === "approve"
+              ? "They apply to the next refund."
+              : "The settings stay as they are.",
+        },
+      );
+      queryClient.setQueryData(["tier-refunds"], next);
+      setAction(null);
+      setNote("");
+    },
+    // The API layer toasts the server's reason. A change refused because the
+    // settings moved under it is closed by the server: reload to show that.
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: ["tier-refunds"] });
+    },
+  });
+  const close = () => {
+    if (!mutation.isPending) {
+      setAction(null);
+      setNote("");
+    }
+  };
+
+  return (
+    <div className="space-y-3 rounded-md border border-blue-200 bg-blue-50/60 p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <p className="flex items-center gap-2 text-sm font-medium text-blue-950">
+            <ShieldCheck className="h-4 w-4" />
+            Settings change waiting for approval
+            {request.stale && <Badge variant="warning">Out of date</Badge>}
+          </p>
+          <p className="text-xs text-blue-900">
+            Asked for by {request.requestedBy} on{" "}
+            {formatDateTime(request.requestedAt)}; lapses{" "}
+            {formatDateTime(request.expiresAt)}.
+            {request.reason ? ` Reason: ${request.reason}` : ""}
+          </p>
+          {request.stale && (
+            <p className="text-xs text-amber-800">
+              The settings changed after this was asked for, so approving it
+              would be refused. Reject it and ask again.
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {ownRequest ? (
+            <span className="text-xs text-gray-600">
+              Another team member must approve your change.
+            </span>
+          ) : (
+            <Button
+              size="sm"
+              onClick={() => setAction("approve")}
+              disabled={request.stale}
+              className="cursor-pointer"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Approve
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setAction("reject")}
+            className="cursor-pointer text-red-700 hover:text-red-800"
+          >
+            <XCircle className="h-3.5 w-3.5" />
+            {ownRequest ? "Withdraw" : "Reject"}
+          </Button>
+        </div>
+      </div>
+
+      <ChangesTable changes={request.changes} />
+
+      <Dialog
+        open={action !== null}
+        onOpenChange={(open) => (open ? null : close())}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              {action === "approve"
+                ? "Approve this settings change?"
+                : ownRequest
+                  ? "Withdraw this settings change?"
+                  : "Reject this settings change?"}
+            </DialogTitle>
+            <DialogDescription>
+              {action === "approve"
+                ? `It applies at once, to every refund from now on, and is recorded as asked for by ${request.requestedBy} and approved by you.`
+                : "The settings stay as they are. Recorded with your name."}
+            </DialogDescription>
+          </DialogHeader>
+
+          <ChangesTable changes={request.changes} />
+
+          {action === "reject" && (
+            <div className="space-y-2">
+              <Label htmlFor={`config-reject-${request.id}`}>Note</Label>
+              <Textarea
+                id={`config-reject-${request.id}`}
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                maxLength={500}
+                placeholder="Optional"
+                disabled={mutation.isPending}
+              />
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={close}
+              disabled={mutation.isPending}
+              className="cursor-pointer"
+            >
+              Cancel
+            </Button>
+            <Button
+              variant={action === "reject" ? "destructive" : "default"}
+              onClick={() => action && mutation.mutate(action)}
+              disabled={mutation.isPending}
+              className="cursor-pointer"
+            >
+              {mutation.isPending && <Loader2 className="animate-spin" />}
+              {action === "approve"
+                ? "Approve and apply"
+                : ownRequest
+                  ? "Withdraw"
+                  : "Reject"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function ChangesTable({
+  changes,
+}: {
+  changes: TierRefundConfigRequestView["changes"];
+}) {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Setting</TableHead>
+          <TableHead>Now</TableHead>
+          <TableHead>After</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {changes.map((change) => (
+          <TableRow key={change.field}>
+            <TableCell className="font-medium">
+              {TIER_REFUND_FIELDS[change.field]?.label ?? change.field}
+            </TableCell>
+            <TableCell className="text-gray-500">
+              {formatTierRefundValue(change.field, change.from)}
+            </TableCell>
+            <TableCell>{formatTierRefundValue(change.field, change.to)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
