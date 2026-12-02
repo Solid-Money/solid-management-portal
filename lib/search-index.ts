@@ -225,21 +225,25 @@ const SUPPORT_ENTRIES: SearchEntry[] = [
 ];
 
 const TREASURY_ENTRIES: SearchEntry[] = [
-  section("/wallets?tab=funding", "Funding ledger", "Treasury › Wallets", Receipt, {
-    description: "What we have actually spent topping wallets up",
-    keywords: ["top up", "spend", "refills"],
+  section("/wallets?tab=auto-refill", "Auto-refill runs", "Treasury › Wallets", Receipt, {
+    description: "Every auto-refill sent from the master wallet, before and after",
+    keywords: ["top up", "master wallet", "refills", "log"],
   }),
   section("/wallets?tab=history", "Treasury history", "Treasury › Wallets", History, {
-    description: "Threshold changes and confirmed top-ups",
+    description: "Full amount, setting and switch changes, and refills marked paid",
     keywords: ["audit", "log", "who changed"],
   }),
-  section("/wallets#wallet-alert-settings", "Wallet alert thresholds", "Treasury › Wallets", Bell, {
-    description: "Days of cover that count as urgent or low, and Slack pacing",
-    keywords: ["critical", "low", "slack", "alerts", "runway"],
+  action("/wallets#treasury-settings", "Treasury settings", "Treasury › Wallets", Bell, {
+    description: "Red and yellow lines, Slack alerts and auto-refill limits",
+    keywords: ["critical", "low", "slack", "alerts", "thresholds", "caps"],
   }),
   action("/wallets#refill-wallets", "Refill wallets", "Treasury › Wallets", Wallet, {
-    description: "The queue of tokens that need funding today",
-    keywords: ["top up", "fund", "gas", "empty", "admin wallet"],
+    description: "Red tokens to refill by hand, one at a time",
+    keywords: ["top up", "fund", "gas", "empty", "admin wallet", "fuse"],
+  }),
+  action("/wallets#auto-refill", "Auto-refill wallets", "Treasury › Wallets", RefreshCw, {
+    description: "Split USDC from the master wallet across the emptiest tokens",
+    keywords: ["top up", "master wallet", "fund", "usdc", "base"],
   }),
 ];
 

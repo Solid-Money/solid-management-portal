@@ -1,176 +1,199 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG } from "qrcode.react";
-import { ExternalLink, Loader2 } from "lucide-react";
+import { Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
-import { acknowledgeRefill, formatAmount, truncateAddress } from "@/lib/wallets";
-import { WalletAssetPlan } from "@/types";
+import {
+  acknowledgeRefill,
+  formatAmount,
+  RefillItem,
+  refillKey,
+  truncateAddress,
+} from "@/lib/wallets";
 
 /**
- * The queue of top-ups to make, one screen at a time.
+ * Refill by hand: every red token, one at a time, emptiest first.
  *
- * One at a time rather than a list because the task is physical — open a
- * wallet, scan or paste an address, pick the right chain, send a specific
- * amount — and a list of twelve of those invites doing two of them to the same
- * address. Each screen carries exactly what one transfer needs and nothing
- * from the next one.
+ * Each screen is one transfer — the address, the chain, the token and what
+ * brings it back to full. This is how Fuse tokens are refilled, and anything
+ * auto-refill cannot reach.
+ *
+ * `items` is the queue as it stood when the dialog opened, so a balance poll
+ * cannot move the operator onto another token between sending and confirming.
+ * The fallback flags are as they stood then too: the amounts shown were
+ * worked out under them, so their warnings stay for the whole session.
  */
 export default function RefillModal({
   items,
   open,
   onClose,
+  overridesUnavailable = false,
+  settingsUnavailable = false,
 }: {
-  items: WalletAssetPlan[];
+  items: RefillItem[];
   open: boolean;
   onClose: () => void;
+  overridesUnavailable?: boolean;
+  settingsUnavailable?: boolean;
 }) {
   const [index, setIndex] = useState(0);
+  /** Refills recorded in this opening of the dialog, by token. */
+  const [recorded, setRecorded] = useState<ReadonlySet<string>>(new Set());
+  /**
+   * Which opening of the dialog this is. A confirmation still in flight when
+   * the dialog closed must not move or close the next opening's dialog.
+   */
+  const session = useRef(0);
   const queryClient = useQueryClient();
 
-  const current = items[index];
-  const total = items.length;
+  const close = () => {
+    session.current += 1;
+    setIndex(0);
+    setRecorded(new Set());
+    onClose();
+  };
+  const position = Math.min(index, Math.max(items.length - 1, 0));
+  const current = items[position];
 
   const acknowledge = useMutation({
-    mutationFn: (item: WalletAssetPlan) =>
-      acknowledgeRefill(item.walletName, {
-        chainId: item.chainId,
-        asset: item.asset,
-        amount: item.plan?.refillAmount,
+    mutationFn: ({ item }: { item: RefillItem; session: number }) =>
+      acknowledgeRefill(item.wallet.name, {
+        chainId: item.chain.chainId,
+        asset: item.reading.asset,
+        amount: Number(item.amount),
       }),
-    onSuccess: () => {
-      if (index + 1 < total) {
-        setIndex((position) => position + 1);
+    onSuccess: (_, { item, session: startedIn }) => {
+      void queryClient.invalidateQueries({ queryKey: ["wallet-audit"] });
+      void queryClient.invalidateQueries({ queryKey: ["wallets"] });
+      if (startedIn !== session.current) return;
+      setRecorded((done) => new Set(done).add(refillKey(item)));
+      const next = items.findIndex(
+        (candidate, at) => at > position && !recorded.has(refillKey(candidate)),
+      );
+      if (next !== -1) {
+        setIndex(next);
         return;
       }
-      // Last one: the board is re-read so the next render reflects whatever
-      // has actually landed on chain, which is not necessarily all of it.
-      void queryClient.invalidateQueries({ queryKey: ["wallet-plans"] });
-      void queryClient.invalidateQueries({ queryKey: ["wallets"] });
-      void queryClient.invalidateQueries({ queryKey: ["wallet-audit"] });
-      toast.success("Refills recorded. Balances will update as they arrive.");
-      onClose();
+      toast.success("Refills recorded. Balances update as they arrive.");
+      close();
     },
-    onError: (error: Error) =>
-      toast.error(error.message || "Could not record that refill"),
+    // Failures are toasted by the API client with the backend's reason.
   });
 
-  const amount = useMemo(() => {
-    if (!current) return undefined;
-    const planned = current.plan?.refillAmount;
-    // Where no cost has been measured there is no target to compute from, so
-    // the configured threshold is the honest answer and the screen says so.
-    return planned && planned > 0 ? planned : Number(current.threshold);
-  }, [current]);
-
   if (!current) return null;
+  const { wallet, chain, reading } = current;
+  const alreadyRecorded = recorded.has(refillKey(current));
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) {
-          setIndex(0);
-          onClose();
-        }
-      }}
-    >
-      <DialogContent className="sm:max-w-md">
+    <Dialog open={open} onOpenChange={(next) => !next && close()}>
+      <DialogContent>
         <DialogHeader>
-          <DialogTitle>{current.walletName}</DialogTitle>
-          <DialogDescription className="flex items-center gap-1 font-mono text-xs">
-            {truncateAddress(current.address)}
-            <CopyButton value={current.address} label="Wallet address" />
+          <DialogTitle>
+            Refill {position + 1} of {items.length}
+          </DialogTitle>
+          <DialogDescription>
+            {wallet.name} · {reading.label} on {chain.chainName}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col items-center gap-4">
-          {/* The address, scannable. Rendered as SVG so it stays crisp on a
-              phone camera at any pixel ratio. */}
-          <div className="rounded-lg border border-gray-200 bg-white p-3">
-            <QRCodeSVG value={current.address} size={200} level="M" />
-          </div>
-
-          <dl className="w-full space-y-2 text-sm">
-            <div className="flex items-baseline justify-between gap-4">
-              <dt className="text-gray-500">Transfer</dt>
-              <dd className="font-medium text-gray-900">
-                {amount != null ? formatAmount(amount) : "—"} {current.symbol}
-              </dd>
-            </div>
-
-            <div className="flex items-baseline justify-between gap-4">
-              <dt className="text-gray-500">Chain</dt>
-              <dd className="text-gray-900">{current.chainName}</dd>
-            </div>
-
-            <div className="flex items-baseline justify-between gap-4">
-              <dt className="text-gray-500">
-                {current.tokenAddress ? "Contract" : "Token"}
-              </dt>
-              <dd className="flex items-center gap-1 font-mono text-xs text-gray-900">
-                {current.tokenAddress
-                  ? truncateAddress(current.tokenAddress)
-                  : `${current.symbol} (native)`}
-                {current.explorerUrl && (
-                  <a
-                    href={current.explorerUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-indigo-600 hover:text-indigo-800"
-                    aria-label={`Open ${current.symbol} on the block explorer`}
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
-                )}
-              </dd>
-            </div>
-          </dl>
-
-          <p className="w-full rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            Confirm Paid records that you sent this. It does not mark the wallet
-            funded — the balance below updates when the transfer lands on chain.
+        {overridesUnavailable && (
+          <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            When this opened, the saved full amounts couldn&apos;t be read, so
+            the full amount and what to send are from the configured defaults.
+            Check them before sending.
           </p>
+        )}
+        {settingsUnavailable && (
+          <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            When this opened, the Treasury settings couldn&apos;t be read, so
+            which tokens are red was judged against the default red line.
+          </p>
+        )}
+
+        <div className="flex flex-col items-center gap-3">
+          <QRCodeSVG value={wallet.address} size={180} />
+          <div className="flex items-center gap-1 font-mono text-sm">
+            {truncateAddress(wallet.address)}
+            <CopyButton value={wallet.address} label="Address" />
+          </div>
         </div>
 
-        <div className="mt-2 flex items-center justify-between gap-3">
-          <span className="text-xs text-gray-500">
-            {index + 1} / {total}
-          </span>
-          <div className="flex items-center gap-2">
-            {index > 0 && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setIndex((position) => position - 1)}
-                disabled={acknowledge.isPending}
-              >
-                Back
-              </Button>
-            )}
+        <dl className="grid grid-cols-2 gap-y-2 text-sm">
+          <dt className="text-muted-foreground">When opened</dt>
+          <dd className="text-right">
+            {formatAmount(reading.balance)} {reading.label}{" "}
+            <Badge variant="danger">{current.percent}%</Badge>
+          </dd>
+          <dt className="text-muted-foreground">Full amount</dt>
+          <dd className="text-right">
+            {formatAmount(reading.threshold)} {reading.label}
+          </dd>
+          <dt className="font-medium">Send</dt>
+          <dd className="flex items-center justify-end gap-1 font-medium">
+            {current.amount} {reading.label}
+            <CopyButton value={current.amount} label="Amount" />
+          </dd>
+          <dt className="text-muted-foreground">Chain</dt>
+          <dd className="text-right">{chain.chainName}</dd>
+          {reading.tokenAddress && (
+            <>
+              <dt className="text-muted-foreground">Token contract</dt>
+              <dd className="flex items-center justify-end gap-1 font-mono">
+                {truncateAddress(reading.tokenAddress)}
+                <CopyButton value={reading.tokenAddress} label="Contract" />
+              </dd>
+            </>
+          )}
+        </dl>
+
+        {wallet.topUpHint && (
+          <p className="text-muted-foreground text-xs">{wallet.topUpHint}</p>
+        )}
+
+        <DialogFooter>
+          <Button
+            variant="outline"
+            disabled={position === 0}
+            onClick={() => setIndex(position - 1)}
+          >
+            Back
+          </Button>
+          {alreadyRecorded ? (
             <Button
-              size="sm"
-              onClick={() => acknowledge.mutate(current)}
+              variant="outline"
+              onClick={() =>
+                position + 1 < items.length ? setIndex(position + 1) : close()
+              }
+            >
+              <Check />
+              Recorded · {position + 1 < items.length ? "Next" : "Done"}
+            </Button>
+          ) : (
+            <Button
+              onClick={() =>
+                acknowledge.mutate({ item: current, session: session.current })
+              }
               disabled={acknowledge.isPending}
             >
-              {acknowledge.isPending && (
-                <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
-              )}
-              Confirm Paid
+              {acknowledge.isPending && <Loader2 className="animate-spin" />}
+              Confirm paid
             </Button>
-          </div>
-        </div>
+          )}
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
