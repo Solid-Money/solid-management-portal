@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowRightLeft,
   Bell,
   CalendarDays,
   CircleDot,
@@ -30,6 +31,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Dialog,
   DialogContent,
@@ -55,6 +58,7 @@ import {
   deleteChecklistItem,
   deleteTask,
   followTask,
+  moveTaskChat,
   patchChecklistItem,
   postTaskUpdate,
 } from "@/lib/tasks-api";
@@ -185,6 +189,81 @@ function LinkChip({ link }: { link: TaskLink }) {
     <Link href={href} className={className}>
       {body}
     </Link>
+  );
+}
+
+/**
+ * Moves a support chat that landed on the wrong task to another open one:
+ * the chat's next escalation and its return to the inbox go with it.
+ */
+function MoveChatButton({
+  task,
+  link,
+  onMoved,
+}: {
+  task: TaskDetail;
+  link: TaskLink;
+  onMoved: (next: TaskDetail) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [to, setTo] = useState("");
+  const [saving, setSaving] = useState(false);
+  const target = to.trim();
+  const valid = /^(?:[Tt]-?)?\d{1,9}$/.test(target);
+  const move = async () => {
+    if (!valid || saving) return;
+    setSaving(true);
+    try {
+      const next = await moveTaskChat(task.id, { conversationId: link.ref, to: target });
+      onMoved(next);
+      setOpen(false);
+      setTo("");
+      const number = target.replace(/^[Tt]-?/, "");
+      toast.success(`Moved to T-${number}. Its next escalations go there.`);
+    } catch {
+      // The API layer already shows the backend's reason.
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          title="Move this chat to another task"
+          aria-label="Move this chat to another task"
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-gray-200 text-gray-400 hover:bg-gray-50 hover:text-gray-700"
+        >
+          <ArrowRightLeft className="size-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-72 space-y-2 p-3">
+        <p className="text-sm font-medium text-gray-900">Move this chat to another task</p>
+        <p className="text-xs text-gray-500">
+          Its link, its customer and its open case move. Its next escalations go there.
+        </p>
+        <form
+          className="flex gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void move();
+          }}
+        >
+          <Input
+            autoFocus
+            value={to}
+            onChange={(event) => setTo(event.target.value)}
+            placeholder="T-473"
+            aria-label="Task number"
+            className="h-8"
+          />
+          <Button type="submit" size="sm" disabled={!valid || saving}>
+            {saving ? <Loader2 className="size-3.5 animate-spin" /> : "Move"}
+          </Button>
+        </form>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -874,9 +953,16 @@ function TaskBody({
           )}
           {task.links.length > 0 && (
             <Field icon={Link2} label="Linked" wide>
-              {task.links.map((link, index) => (
-                <LinkChip key={`${link.kind}:${link.ref}:${index}`} link={link} />
-              ))}
+              {task.links.map((link, index) =>
+                link.kind === "conversation" ? (
+                  <span key={`${link.kind}:${link.ref}:${index}`} className="inline-flex max-w-full items-center gap-1">
+                    <LinkChip link={link} />
+                    <MoveChatButton task={task} link={link} onMoved={(next) => refresh(task.id, next)} />
+                  </span>
+                ) : (
+                  <LinkChip key={`${link.kind}:${link.ref}:${index}`} link={link} />
+                ),
+              )}
             </Field>
           )}
         </div>
