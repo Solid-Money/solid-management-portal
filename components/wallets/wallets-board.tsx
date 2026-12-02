@@ -25,6 +25,10 @@ import {
 } from "@/components/ui/table";
 import ThresholdEditor from "@/components/wallets/threshold-editor";
 import WaitingPayoutsDialog from "@/components/wallets/waiting-payouts-dialog";
+import {
+  usePayoutQueue,
+  WaitingUsersDialog,
+} from "@/components/wallets/payout-queue";
 import { useAnchorPing } from "@/components/wallets/use-anchor-ping";
 import {
   anchorNamesWallet,
@@ -44,6 +48,8 @@ import {
   setAutoRefillAsset,
   severityOf,
   truncateAddress,
+  waitingCount,
+  waitingOn,
   walletSeverity,
 } from "@/lib/wallets";
 import {
@@ -52,8 +58,16 @@ import {
   WALLET_ROLE_ORDER,
   WalletFilter,
   WalletInfo,
+  WalletPayoutQueueItem,
   WalletStatusResponse,
 } from "@/types";
+
+/** The token whose waiting users are open in the dialog. */
+interface WaitingTarget {
+  wallet: WalletInfo;
+  chain: ChainBalance;
+  reading: ChainAssetReading;
+}
 
 /** One token on one chain, as a card lists it. */
 interface TokenRow {
@@ -71,6 +85,10 @@ export default function WalletsBoard({
 }) {
   const { anchor, pinging } = useAnchorPing();
   const [payoutsFor, setPayoutsFor] = useState<WalletInfo | null>(null);
+  const [waitingFor, setWaitingFor] = useState<WaitingTarget | null>(null);
+  // Shared with the Queue tab: one read of who is waiting on which token.
+  const { data: queue, isError: queueFailed } = usePayoutQueue();
+  const queueItems = useMemo(() => queue?.items, [queue]);
 
   // Read here for the per-token switches; the Auto-refill dialog shares it.
   const { data: overview, isError: overviewFailed } =
@@ -153,6 +171,11 @@ export default function WalletsBoard({
                 switches={switches}
                 switchState={switchState}
                 onShowPayouts={() => setPayoutsFor(wallet)}
+                queueItems={queueItems}
+                queueFailed={queueFailed}
+                onShowWaiting={(chain, reading) =>
+                  setWaitingFor({ wallet, chain, reading })
+                }
               />
             ))}
           </div>
@@ -162,6 +185,26 @@ export default function WalletsBoard({
       <WaitingPayoutsDialog
         wallet={payoutsFor}
         onClose={() => setPayoutsFor(null)}
+      />
+      <WaitingUsersDialog
+        target={
+          waitingFor && {
+            walletName: waitingFor.wallet.name,
+            tokenLabel: `${waitingFor.reading.label} on ${waitingFor.chain.chainName}`,
+          }
+        }
+        items={
+          waitingFor
+            ? waitingOn(
+                queueItems ?? [],
+                waitingFor.wallet.name,
+                waitingFor.chain.chainId,
+                waitingFor.reading.asset
+              )
+            : []
+        }
+        wallets={data.wallets}
+        onClose={() => setWaitingFor(null)}
       />
     </div>
   );
@@ -174,6 +217,9 @@ function WalletCard({
   switches,
   switchState,
   onShowPayouts,
+  queueItems,
+  queueFailed,
+  onShowWaiting,
 }: {
   wallet: WalletInfo;
   /** The row a Slack link asked for, if the page was opened by one. */
@@ -182,6 +228,10 @@ function WalletCard({
   switches: Map<string, AutoRefillOverview["assets"][number]>;
   switchState: SwitchState;
   onShowPayouts: () => void;
+  /** Payouts waiting on a top-up, everywhere; undefined until read. */
+  queueItems?: WalletPayoutQueueItem[];
+  queueFailed: boolean;
+  onShowWaiting: (chain: ChainBalance, reading: ChainAssetReading) => void;
 }) {
   // Null until somebody clicks. A card a Slack link names starts open, so the
   // row exists on the first render and the scroll below can land on it.
@@ -225,6 +275,11 @@ function WalletCard({
         )
         .map(({ row }) => row),
     [wallet.chains]
+  );
+
+  const waitingHere = useMemo(
+    () => (queueItems ?? []).filter((item) => item.walletName === wallet.name),
+    [queueItems, wallet.name]
   );
 
   const severity = walletSeverity(wallet);
@@ -272,6 +327,14 @@ function WalletCard({
             )}
             {!inactive && severity === 1 && (
               <Badge variant="warning">Yellow</Badge>
+            )}
+            {waitingHere.length > 0 && (
+              <Badge
+                variant="danger"
+                title={`${waitingHere.length} payout${waitingHere.length === 1 ? "" : "s"} waiting for this wallet to be topped up`}
+              >
+                {waitingCount(waitingHere)} waiting
+              </Badge>
             )}
           </div>
           {(wallet.funds ?? wallet.description) && (
@@ -321,6 +384,7 @@ function WalletCard({
                 <TableHead>Balance</TableHead>
                 <TableHead>Full amount</TableHead>
                 <TableHead>Left</TableHead>
+                <TableHead>Waiting</TableHead>
                 <TableHead className="pr-4 text-right">Auto-refill</TableHead>
               </TableRow>
             </TableHeader>
@@ -365,6 +429,21 @@ function WalletCard({
                     <TableCell>
                       <PercentBadge status={reading.status} percent={percent} />
                     </TableCell>
+                    <TableCell>
+                      <WaitingCell
+                        items={
+                          queueItems &&
+                          waitingOn(
+                            waitingHere,
+                            wallet.name,
+                            chain.chainId,
+                            reading.asset
+                          )
+                        }
+                        failed={queueFailed}
+                        onShow={() => onShowWaiting(chain, reading)}
+                      />
+                    </TableCell>
                     <TableCell className="pr-4 text-right">
                       <AutoRefillSwitch
                         option={switches.get(
@@ -384,7 +463,7 @@ function WalletCard({
               <p className="text-xs text-gray-600">{wallet.topUpHint}</p>
               {wallet.hasFailureSources && (
                 <Button variant="outline" size="xs" onClick={onShowPayouts}>
-                  Waiting payouts
+                  Recent failures
                 </Button>
               )}
             </div>
@@ -392,6 +471,43 @@ function WalletCard({
         </div>
       )}
     </div>
+  );
+}
+
+/** How many payouts wait on a token, opening who they are. */
+function WaitingCell({
+  items,
+  failed,
+  onShow,
+}: {
+  /** Undefined until the queue is read. */
+  items?: WalletPayoutQueueItem[];
+  failed: boolean;
+  onShow: () => void;
+}) {
+  if (!items) {
+    return (
+      <span
+        className="text-xs text-gray-400"
+        title={failed ? "Couldn't load the payout queue" : "Loading"}
+      >
+        —
+      </span>
+    );
+  }
+  if (items.length === 0) {
+    return <span className="text-xs text-gray-400">None</span>;
+  }
+  return (
+    <Button
+      variant="link"
+      size="xs"
+      className="h-auto px-0 text-red-700"
+      onClick={onShow}
+      title={`${items.length} payout${items.length === 1 ? "" : "s"} waiting on this token`}
+    >
+      {waitingCount(items)}
+    </Button>
   );
 }
 

@@ -20,9 +20,9 @@ import { WalletInfo } from "@/types";
 const SINCE_DAYS = 30;
 
 /**
- * Users whose payout from this wallet failed in the last 30 days, and
- * whether the wallet running dry was the cause. The payouts retry by
- * themselves once the wallet is refilled.
+ * What failed on this wallet in the last 30 days, and whether the wallet
+ * running dry was the cause — paid since or not. Who is still waiting on a
+ * top-up is the board's Waiting column and the Queue tab.
  */
 export default function WaitingPayoutsDialog({
   wallet,
@@ -45,10 +45,10 @@ export default function WaitingPayoutsDialog({
     <Dialog open={wallet != null} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Waiting payouts · {wallet?.name}</DialogTitle>
+          <DialogTitle>Recent failures · {wallet?.name}</DialogTitle>
           <DialogDescription>
-            Failed payouts in the last {SINCE_DAYS} days. They retry by
-            themselves once the wallet is refilled.
+            What failed on this wallet in the last {SINCE_DAYS} days, paid since
+            or not. Users still waiting on a top-up are in the Queue tab.
           </DialogDescription>
         </DialogHeader>
 
@@ -70,7 +70,7 @@ export default function WaitingPayoutsDialog({
             {data.note && <p className="text-xs text-gray-500">{data.note}</p>}
             {data.events.length === 0 ? (
               <p className="text-muted-foreground rounded-md border p-6 text-center text-sm">
-                Nothing is waiting on this wallet.
+                Nothing has failed on this wallet.
               </p>
             ) : (
               <ul className="divide-y rounded-md border">

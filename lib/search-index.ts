@@ -225,6 +225,10 @@ const SUPPORT_ENTRIES: SearchEntry[] = [
 ];
 
 const TREASURY_ENTRIES: SearchEntry[] = [
+  section("/wallets?tab=queue", "Payout queue", "Treasury › Wallets", Clock, {
+    description: "Users waiting for a payout until a wallet is topped up",
+    keywords: ["pending", "waiting", "affected users", "insufficient balance", "stuck payouts", "owed"],
+  }),
   section("/wallets?tab=auto-refill", "Auto-refill runs", "Treasury › Wallets", Receipt, {
     description: "Every auto-refill sent from the master wallet, before and after",
     keywords: ["top up", "master wallet", "refills", "log"],
