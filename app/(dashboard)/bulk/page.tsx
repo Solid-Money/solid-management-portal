@@ -1,8 +1,15 @@
 "use client";
 
-import { CircleDollarSign, Layers, RotateCcw, Sparkles } from "lucide-react";
+import {
+  CircleDollarSign,
+  Layers,
+  RotateCcw,
+  Sparkles,
+  Wand2,
+} from "lucide-react";
 
 import BulkSection from "@/components/bulk/bulk-section";
+import CategoryCashbackRecheckBulk from "@/components/bulk/category-cashback-recheck-bulk";
 import PartialRefundCashbackBulk from "@/components/bulk/partial-refund-cashback-bulk";
 import StuckCashbackBulk from "@/components/bulk/stuck-cashback-bulk";
 import TierTrialsBulk from "@/components/bulk/tier-trials-bulk";
@@ -48,6 +55,15 @@ export default function BulkPage() {
           icon={RotateCcw}
         >
           {(open) => <PartialRefundCashbackBulk open={open} />}
+        </BulkSection>
+
+        <BulkSection
+          id="category-cashback-recheck"
+          title="Category cashback re-check"
+          description="Purchases paid the regular rate that today's category list would pay a category rate — after a merchant was added to a category, or moved — corrected to the category figure"
+          icon={Wand2}
+        >
+          {(open) => <CategoryCashbackRecheckBulk open={open} />}
         </BulkSection>
 
         <BulkSection

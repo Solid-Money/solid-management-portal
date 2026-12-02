@@ -35,6 +35,7 @@ import CashbackBandsConfigSection, {
   CashbackBandsCapsNote,
 } from "@/components/config/cashback-bands-config";
 import ReferralV4ConfigSection from "@/components/config/referral-v4-config";
+import SubscriptionMerchantSync from "@/components/config/subscription-merchant-sync";
 import TierBalanceConfigSection from "@/components/config/tier-balance-config";
 import TierEmailModal from "@/components/tier-email-modal";
 import TierUsersModal from "@/components/tier-users-modal";
@@ -44,9 +45,14 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Badge } from "@/components/ui/badge";
+import { Textarea } from "@/components/ui/textarea";
 import { useConfigEditor } from "@/hooks/use-config-editor";
 import api from "@/lib/api";
 import { isoToUtcInput, utcInputToIso } from "@/lib/referral-v4";
+import {
+  describeMerchantAliasIssue,
+  findMerchantAliasIssues,
+} from "@/lib/subscription-merchant-aliases";
 import {
   type TierPricing,
   type TierSaleStatus,
@@ -1706,14 +1712,38 @@ export default function RewardsConfigPage() {
                     tooltip={`Turn ${cat.label} on or off. Off hides it from the app and pauses the payout — a matching charge earns regular tier cashback instead and does not use up one of the cardholder's category slots. Cashback already accrued on it is not touched, and this month's claims keep their slots. Save the section to apply.`}
                   />
                 </div>
-                <textarea
+                <Textarea
                   value={cat.merchants.join(", ")}
                   onChange={(e) =>
                     updateCategoryMerchants(index, e.target.value)
                   }
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="bg-white"
                   rows={2}
+                  aria-label={`${cat.label} merchant aliases`}
                 />
+                {(() => {
+                  // Aliases the matcher will never use: too short, or beaten
+                  // by an earlier live category. Shown while typing, from the
+                  // backend's own minimum, so a bare "Max" is caught here
+                  // rather than by a customer a month later.
+                  const minLength =
+                    config.subscriptionDiscount.merchantAliasMinLength;
+                  const issues = findMerchantAliasIssues(
+                    config.subscriptionDiscount.categories,
+                    index,
+                    minLength,
+                  );
+                  if (issues.length === 0) return null;
+                  return (
+                    <ul className="mt-2 space-y-0.5 rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-800">
+                      {issues.map((issue) => (
+                        <li key={`${issue.kind}:${issue.alias}`}>
+                          {describeMerchantAliasIssue(issue, minLength)}
+                        </li>
+                      ))}
+                    </ul>
+                  );
+                })()}
                 <div className="mt-3 grid grid-cols-3 gap-3">
                   {(
                     [
@@ -1744,6 +1774,10 @@ export default function RewardsConfigPage() {
               </div>
             ))}
           </div>
+          <SubscriptionMerchantSync
+            hasUnsavedChanges={hasUnsavedConfig}
+            onApplied={refetch}
+          />
           <TierGrid>
             <TierCard tier="Tier 1">
               <InputField

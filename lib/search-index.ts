@@ -313,6 +313,10 @@ const CONFIG_ENTRIES: SearchEntry[] = [
     description: "Re-send cashback that gave up after five payout attempts",
     keywords: ["permanently failed", "failed cashback", "re-send", "retry", "payout", "bulk"],
   }),
+  section("/bulk#category-cashback-recheck", "Category cashback re-check", "Config › Bulk", BadgeDollarSign, {
+    description: "Correct purchases paid the regular rate that a category would pay more",
+    keywords: ["subscription", "streaming", "amazon prime", "youtube premium", "category rate", "re-check", "top-up", "bulk"],
+  }),
   section("/bulk#tier-trials", "Tier trials", "Config › Bulk", Sparkles, {
     keywords: ["prime", "ultra", "batch", "trial", "gift", "bulk"],
   }),
