@@ -319,18 +319,44 @@ export interface PreparedUpload {
 
 const JUNK = /(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db|desktop\.ini)(\/|$)|(^|\/)\._/i;
 
+/** macOS and Windows debris: left out without a mention. */
+export function isJunkPath(path: string): boolean {
+  return JUNK.test(path.replace(/\\/g, "/"));
+}
+
+function extensionOf(path: string): string {
+  const name = path.split("/").pop() ?? "";
+  return name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
+}
+
+/**
+ * Why a file is left out on its type or size alone, or null. Checked on a
+ * zip's directory before anything is decompressed, and again on every file.
+ */
+export function earlySkipReason(path: string, size: number, limits: InvestorRoomLimits): string | null {
+  const ext = extensionOf(path);
+  if (!limits.allowedExtensions.some((allowed) => allowed.toLowerCase() === ext))
+    return `.${ext || "?"} isn't served`;
+  if (size > limits.maxFileBytes) return `over ${formatBytes(limits.maxFileBytes)}`;
+  return null;
+}
+
 /**
  * Which files of a zip or folder go up, and under which path. A zip of a
  * folder (`investor-room/index.html`) loses the folder, so index.html is at
  * the top; macOS and Windows debris, hidden files and unserved types are left
- * out and listed.
+ * out and listed (with any the zip reader already left out, `skippedEarly`).
  */
-export function prepareUpload(picked: PickedFile[], limits: InvestorRoomLimits): PreparedUpload {
-  const skipped: PreparedUpload["skipped"] = [];
+export function prepareUpload(
+  picked: PickedFile[],
+  limits: InvestorRoomLimits,
+  skippedEarly: PreparedUpload["skipped"] = [],
+): PreparedUpload {
+  const skipped: PreparedUpload["skipped"] = [...skippedEarly];
   const candidates = picked.filter((file) => {
     const path = file.path.replace(/\\/g, "/").replace(/^\.?\/+/, "");
     if (!path || path.endsWith("/")) return false;
-    if (JUNK.test(path)) return false;
+    if (isJunkPath(path)) return false;
     return true;
   });
   const normalized = candidates.map((file) => ({
@@ -344,19 +370,15 @@ export function prepareUpload(picked: PickedFile[], limits: InvestorRoomLimits):
     normalized.every((f) => f.clean.includes("/")) &&
     normalized.some((f) => /^[^/]+\/index\.html?$/i.test(f.clean));
   const prefix = wrapped ? `${[...tops][0]}/` : "";
-  const allowed = new Set(limits.allowedExtensions.map((ext) => ext.toLowerCase()));
   const files: PreparedUpload["files"] = [];
   for (const file of normalized) {
     const uploadPath = file.clean.slice(prefix.length);
-    const name = uploadPath.split("/").pop() ?? "";
-    const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
+    const early = earlySkipReason(uploadPath, file.size, limits);
     if (uploadPath.split("/").some((segment) => segment.startsWith(".") || segment === ".."))
       skipped.push({ path: file.path, reason: "hidden file" });
     else if (uploadPath.split("/")[0] === "_room")
       skipped.push({ path: file.path, reason: "the room's own folder name" });
-    else if (!allowed.has(ext)) skipped.push({ path: file.path, reason: `.${ext || "?"} isn't served` });
-    else if (file.size > limits.maxFileBytes)
-      skipped.push({ path: file.path, reason: `over ${formatBytes(limits.maxFileBytes)}` });
+    else if (early) skipped.push({ path: file.path, reason: early });
     else if (uploadPath.length > 200) skipped.push({ path: file.path, reason: "path too long" });
     else files.push({ ...file, uploadPath });
   }

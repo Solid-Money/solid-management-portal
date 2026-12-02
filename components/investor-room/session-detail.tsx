@@ -5,7 +5,7 @@ import { Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { VisitBreakdown } from "@/components/investor-room/visit-breakdown";
-import { useInvestorSession } from "@/hooks/use-investor-room";
+import { useInvestorRoomVersions, useInvestorSession } from "@/hooks/use-investor-room";
 import { formatSeconds } from "@/lib/investor-room";
 import { formatDateTime } from "@/lib/utils";
 import type { InvestorRoomSession } from "@/types/investor-room";
@@ -49,8 +49,9 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
  * team was told, the time per slide and section, and the page's events as
  * they arrived — the way to check a new upload's events are understood.
  */
-export function SessionDetail({ sessionId, slideCount }: { sessionId: string; slideCount: number }) {
+export function SessionDetail({ sessionId }: { sessionId: string }) {
   const { data: session, isLoading, error } = useInvestorSession(sessionId);
+  const { data: versions } = useInvestorRoomVersions();
   if (isLoading)
     return (
       <div className="flex justify-center py-12">
@@ -59,6 +60,8 @@ export function SessionDetail({ sessionId, slideCount }: { sessionId: string; sl
     );
   if (error || !session) return <p className="text-sm text-red-600">Failed to load this visit.</p>;
   const state = visitState(session);
+  // The deck this visit saw, not the one live now; unknown: only what was recorded.
+  const slideCount = versions?.find((version) => version.number === session.versionNumber)?.slideCount ?? 0;
 
   return (
     <div className="space-y-6">

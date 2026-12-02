@@ -148,13 +148,56 @@ describe("investor room: reading a zip", () => {
       "room/index.html": strToU8("<html></html>"),
       "room/slides/01.png": new Uint8Array([1, 2, 3]),
     });
-    const files = await readZip(new File([new Uint8Array(bytes)], "room.zip"));
+    const { files, skipped } = await readZip(new File([new Uint8Array(bytes)], "room.zip"), LIMITS);
+    expect(skipped).toEqual([]);
     expect(files.map((f) => [f.path, f.size])).toEqual([
       ["room/index.html", 13],
       ["room/slides/01.png", 3],
     ]);
-    const prepared = prepareUpload(files, LIMITS);
+    const prepared = prepareUpload(files, LIMITS, skipped);
     expect(prepared.files.map((f) => f.uploadPath)).toEqual(["index.html", "slides/01.png"]);
     expect(await (await prepared.files[1].read()).arrayBuffer()).toEqual(new Uint8Array([1, 2, 3]).buffer);
+  });
+});
+
+describe("investor room: zip limits before unpacking", () => {
+  it("never unpacks a file the room would refuse, and lists it", async () => {
+    const { zipSync, strToU8 } = await import("fflate");
+    const { readZip } = await import("@/lib/investor-room-files");
+    const bytes = zipSync({
+      "index.html": strToU8("<html></html>"),
+      "big.png": new Uint8Array(64),
+      "movie.mov": new Uint8Array(8),
+      "__MACOSX/._index.html": new Uint8Array(4),
+    });
+    const small = { ...LIMITS, maxFileBytes: 32, maxTotalBytes: 1000 };
+    const { files, skipped } = await readZip(new File([new Uint8Array(bytes)], "room.zip"), small);
+    expect(files.map((f) => f.path)).toEqual(["index.html"]);
+    expect(skipped).toEqual([
+      { path: "big.png", reason: "over 32 B" },
+      { path: "movie.mov", reason: ".mov isn't served" },
+    ]);
+    const prepared = prepareUpload(files, small, skipped);
+    expect(prepared.skipped.map((s) => s.path)).toEqual(["big.png", "movie.mov"]);
+    expect(prepared.problem).toBeNull();
+  });
+
+  it("stops at the total size, and one past the file count", async () => {
+    const { zipSync, strToU8 } = await import("fflate");
+    const { readZip } = await import("@/lib/investor-room-files");
+    const bytes = zipSync({
+      "index.html": strToU8("<html></html>"),
+      "a.png": new Uint8Array(20),
+      "b.png": new Uint8Array(20),
+      "c.png": new Uint8Array(20),
+    });
+    const tight = { ...LIMITS, maxTotalBytes: 40 };
+    const byTotal = await readZip(new File([new Uint8Array(bytes)], "room.zip"), tight);
+    expect(byTotal.files.map((f) => f.path)).toEqual(["index.html", "a.png"]);
+    expect(byTotal.skipped.map((s) => s.reason)).toEqual(["past the 40 B total", "past the 40 B total"]);
+    const few = { ...LIMITS, maxFiles: 2 };
+    const byCount = await readZip(new File([new Uint8Array(bytes)], "room.zip"), few);
+    expect(byCount.files).toHaveLength(3);
+    expect(prepareUpload(byCount.files, few, byCount.skipped).problem).toMatch(/at most 2/);
   });
 });

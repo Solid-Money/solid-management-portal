@@ -70,10 +70,16 @@ function InvestorRoomScreen() {
         <div className="flex justify-center py-12">
           <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
         </div>
-      ) : error || !overview ? (
+      ) : !overview ? (
         <p className="text-sm text-red-600">Failed to load the investor room.</p>
       ) : (
         <>
+          {/* A refresh that failed keeps what was loaded (and any edit in progress) on screen. */}
+          {error && (
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              Couldn&apos;t refresh just now; showing what was loaded last. It retries on its own.
+            </p>
+          )}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Card>
               <CardContent className="space-y-1">
@@ -140,7 +146,7 @@ function InvestorRoomScreen() {
               <LinksTab onOpen={(link) => setLink(link.id)} />
             </TabsContent>
             <TabsContent value="visits" className="mt-4">
-              <VisitsTab slideCount={slideCount} />
+              <VisitsTab />
             </TabsContent>
             <TabsContent value="content" className="mt-4">
               <ContentTab overview={overview} />

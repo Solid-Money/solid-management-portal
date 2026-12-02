@@ -51,11 +51,14 @@ export function LinkDialog({ link, onClose }: LinkDialogProps) {
   const [created, setCreated] = useState<InvestorRoomLink | null>(null);
   const inFlight = useRef(false);
 
+  // Editing a note on an expired link mustn't touch its expiry: it is only
+  // checked, and only sent, when it was changed here.
+  const expiryChanged = expires !== (link?.expiresAt?.slice(0, 10) ?? "");
   const problem = !investorName.trim()
     ? "Give the investor's name."
     : email.trim() && !isEmail(email.trim())
       ? "That email doesn't look right."
-      : expires && expiryOf(expires)! <= new Date().toISOString()
+      : expiryChanged && expires && expiryOf(expires)! <= new Date().toISOString()
         ? "The expiry date has passed."
         : null;
 
@@ -68,7 +71,7 @@ export function LinkDialog({ link, onClose }: LinkDialogProps) {
       firm: firm.trim() || null,
       email: email.trim() || null,
       note: note.trim() || null,
-      expiresAt: expiryOf(expires),
+      ...(!link || expiryChanged ? { expiresAt: expiryOf(expires) } : {}),
     };
     inFlight.current = true;
     const onSettled = () => {

@@ -2,7 +2,10 @@
 
 import { formatDistanceToNow } from "date-fns";
 
+import { Eye } from "lucide-react";
+
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { NoticeBadge, visitState } from "@/components/investor-room/session-detail";
 import { formatSeconds, topSlide } from "@/lib/investor-room";
@@ -29,6 +32,7 @@ export function VisitsTable({
           <TableHead>Device</TableHead>
           <TableHead>State</TableHead>
           <TableHead>Told the team</TableHead>
+          <TableHead className="w-12" />
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -71,6 +75,21 @@ export function VisitsTable({
                   <NoticeBadge label="Open" outcome={session.openNotice?.outcome} />
                   <NoticeBadge label="Summary" outcome={session.summaryNotice?.outcome} />
                 </div>
+              </TableCell>
+              <TableCell>
+                {/* The row is clickable too; this is the way in from the keyboard. */}
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Open visit"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onOpen(session);
+                  }}
+                  className="cursor-pointer"
+                >
+                  <Eye className="h-4 w-4" />
+                </Button>
               </TableCell>
             </TableRow>
           );

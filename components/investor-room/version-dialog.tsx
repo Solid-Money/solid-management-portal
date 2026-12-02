@@ -18,6 +18,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useUpdateInvestorRoomVersion } from "@/hooks/use-investor-room";
+import { describeApiError } from "@/lib/api";
 import {
   ENDPOINT_STATUS_LABEL,
   VERSION_STATUS_LABEL,
@@ -50,6 +51,7 @@ export function VersionDialog({
   const [label, setLabel] = useState(version.label);
   const [slideCount, setSlideCount] = useState(String(version.slideCount));
   const [allowed, setAllowed] = useState<string[]>(version.allowedOrigins);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const slides = Number(slideCount);
   const slidesValid = Number.isInteger(slides) && slides >= 0 && slides <= 500;
@@ -62,9 +64,13 @@ export function VersionDialog({
 
   const save = () => {
     if (!slidesValid || !label.trim()) return;
+    setSaveError(null);
     update.mutate(
       { id: version.id, input: { label: label.trim(), slideCount: slides, allowedOrigins: allowed } },
-      { onSuccess: () => toast.success(`Version ${version.number} saved`) },
+      {
+        onSuccess: () => toast.success(`Version ${version.number} saved`),
+        onError: (error) => setSaveError(describeApiError(error)),
+      },
     );
   };
 
@@ -120,7 +126,10 @@ export function VersionDialog({
                 id="ir-v-label"
                 value={label}
                 maxLength={80}
-                onChange={(event) => setLabel(event.target.value)}
+                onChange={(event) => {
+                  setLabel(event.target.value);
+                  setSaveError(null);
+                }}
                 disabled={update.isPending}
               />
             </div>
@@ -132,7 +141,10 @@ export function VersionDialog({
                 min={0}
                 max={500}
                 value={slideCount}
-                onChange={(event) => setSlideCount(event.target.value)}
+                onChange={(event) => {
+                  setSlideCount(event.target.value);
+                  setSaveError(null);
+                }}
                 disabled={update.isPending}
               />
               {!slidesValid && <p className="text-xs text-red-600">A whole number from 0 to 500.</p>}
@@ -150,13 +162,14 @@ export function VersionDialog({
                     <Checkbox
                       id={`ir-origin-${origin}`}
                       checked={allowed.includes(origin)}
-                      onCheckedChange={(checked) =>
+                      onCheckedChange={(checked) => {
+                        setSaveError(null);
                         setAllowed((current) =>
                           checked === true
                             ? [...new Set([...current, origin])]
                             : current.filter((value) => value !== origin),
-                        )
-                      }
+                        );
+                      }}
                       disabled={update.isPending}
                     />
                     <Label htmlFor={`ir-origin-${origin}`} className="font-mono text-xs">
@@ -171,6 +184,12 @@ export function VersionDialog({
               the room.
             </p>
           </div>
+
+          {saveError && (
+            <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-700">
+              Not saved: {saveError}
+            </p>
+          )}
 
           <details>
             <summary className="cursor-pointer font-medium text-gray-900">Files ({version.fileCount})</summary>

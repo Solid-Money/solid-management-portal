@@ -48,7 +48,7 @@ import {
   prepareUpload,
   type PreparedUpload,
 } from "@/lib/investor-room";
-import { readFolder, readZip } from "@/lib/investor-room-files";
+import { readFolder, readZip, type ReadFiles } from "@/lib/investor-room-files";
 import { uploadInvestorRoomFile } from "@/lib/investor-room-api";
 import { formatDateTime } from "@/lib/utils";
 import type {
@@ -68,7 +68,7 @@ type Confirming = { kind: "publish" | "delete"; version: InvestorRoomVersion } |
  * draft: review what was found, preview it, then publish.
  */
 export function ContentTab({ overview }: { overview: InvestorRoomOverview }) {
-  const { data: versions, isLoading } = useInvestorRoomVersions();
+  const { data: versions, isLoading, isError, refetch } = useInvestorRoomVersions();
   const publish = usePublishInvestorRoomVersion();
   const remove = useDeleteInvestorRoomVersion();
   const create = useCreateInvestorRoomVersion();
@@ -87,11 +87,11 @@ export function ContentTab({ overview }: { overview: InvestorRoomOverview }) {
   const reviewed = versions?.find((version) => version.id === reviewing) ?? null;
   const uploading = !!progress || create.isPending;
 
-  const pick = async (source: string, read: () => Promise<Parameters<typeof prepareUpload>[0]>) => {
+  const pick = async (source: string, read: () => Promise<ReadFiles>) => {
     setReading(true);
     try {
-      const files = await read();
-      setPicked({ source, prepared: prepareUpload(files, overview.limits) });
+      const { files, skipped } = await read();
+      setPicked({ source, prepared: prepareUpload(files, overview.limits, skipped) });
       setLabel(source.replace(/\.zip$/i, ""));
     } catch {
       toast.error("That file couldn't be read as a zip.");
@@ -103,7 +103,8 @@ export function ContentTab({ overview }: { overview: InvestorRoomOverview }) {
   };
 
   const upload = async () => {
-    if (!picked || picked.prepared.problem || inFlight.current) return;
+    // A new selection is still being read: the one on screen is about to be replaced.
+    if (!picked || picked.prepared.problem || reading || inFlight.current) return;
     inFlight.current = true;
     const queue = [...picked.prepared.files];
     const uploaded: InvestorRoomUploadedFile[] = [];
@@ -252,7 +253,7 @@ export function ContentTab({ overview }: { overview: InvestorRoomOverview }) {
               className="hidden"
               onChange={(event) => {
                 const file = event.target.files?.[0];
-                if (file) void pick(file.name, () => readZip(file));
+                if (file) void pick(file.name, () => readZip(file, overview.limits));
               }}
             />
             <input
@@ -346,7 +347,7 @@ export function ContentTab({ overview }: { overview: InvestorRoomOverview }) {
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   onClick={() => void upload()}
-                  disabled={!!picked.prepared.problem || uploading}
+                  disabled={!!picked.prepared.problem || uploading || reading}
                   className="cursor-pointer"
                 >
                   {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
@@ -386,6 +387,13 @@ export function ContentTab({ overview }: { overview: InvestorRoomOverview }) {
           {isLoading ? (
             <div className="flex justify-center py-12">
               <Loader2 className="h-6 w-6 animate-spin text-indigo-600" />
+            </div>
+          ) : isError && !versions ? (
+            <div className="flex flex-col items-center gap-2 py-6 text-sm">
+              <p className="text-red-600">The versions couldn&apos;t be loaded.</p>
+              <Button variant="outline" size="sm" onClick={() => void refetch()} className="cursor-pointer">
+                Retry
+              </Button>
             </div>
           ) : !versions?.length ? (
             <p className="text-muted-foreground py-6 text-center text-sm">No uploads yet.</p>

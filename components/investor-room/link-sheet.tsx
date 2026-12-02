@@ -28,7 +28,11 @@ export function LinkSheet({
   onClose: () => void;
 }) {
   const { data: link, isLoading, error } = useInvestorLink(linkId);
-  const [sessionId, setSessionId] = useState<string | null>(null);
+  // A visit is opened within one investor: it only shows while that investor's sheet is.
+  const [selected, setSelected] = useState<{ linkId: string; sessionId: string } | null>(null);
+  const sessionId = selected && selected.linkId === linkId ? selected.sessionId : null;
+  const setSessionId = (id: string | null) =>
+    setSelected(id && linkId ? { linkId, sessionId: id } : null);
 
   return (
     <Sheet
@@ -68,7 +72,7 @@ export function LinkSheet({
                 <ArrowLeft className="h-4 w-4" />
                 All visits
               </Button>
-              <SessionDetail sessionId={sessionId} slideCount={slideCount} />
+              <SessionDetail sessionId={sessionId} />
             </>
           ) : (
             <>

@@ -84,7 +84,11 @@ export const deleteInvestorRoomVersion = async (id: string) =>
 
 /** A short-lived link to look at a version as investors would; never counted or notified. */
 export const createInvestorRoomPreview = async (versionId?: string) =>
-  (await api.post<InvestorRoomPreviewLink>(`${base}/previews`, versionId ? { versionId } : {})).data;
+  (
+    await api.post<InvestorRoomPreviewLink>(`${base}/previews`, versionId ? { versionId } : {}, {
+      quietErrors: true,
+    })
+  ).data;
 
 // ---- Settings ---------------------------------------------------------------
 

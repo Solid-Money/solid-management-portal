@@ -19,7 +19,7 @@ const VISITS_SHOWN = 200;
  * browsers (link scanners) are left out unless asked for: a preview is the
  * way to check a new upload's events arrive.
  */
-export function VisitsTab({ slideCount }: { slideCount: number }) {
+export function VisitsTab() {
   const [includePreviews, setIncludePreviews] = useState(false);
   const [includeAutomated, setIncludeAutomated] = useState(false);
   const [open, setOpen] = useState<InvestorRoomSession | null>(null);
@@ -94,7 +94,7 @@ export function VisitsTab({ slideCount }: { slideCount: number }) {
             <SheetDescription>One visit, as it was recorded.</SheetDescription>
           </SheetHeader>
           <div className="px-4 pb-6">
-            {open && <SessionDetail sessionId={open.id} slideCount={slideCount} />}
+            {open && <SessionDetail sessionId={open.id} />}
           </div>
         </SheetContent>
       </Sheet>
