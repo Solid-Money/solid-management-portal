@@ -196,9 +196,20 @@ describe("investor room: zip limits before unpacking", () => {
     const byTotal = await readZip(new File([new Uint8Array(bytes)], "room.zip"), tight);
     expect(byTotal.files.map((f) => f.path)).toEqual(["index.html", "a.png"]);
     expect(byTotal.skipped.map((s) => s.reason)).toEqual(["past the 40 B total", "past the 40 B total"]);
+    // What fits isn't uploaded on its own: the page is over the total, as the same folder would be.
+    expect(prepareUpload(byTotal.files, tight, byTotal.skipped).problem).toBe(
+      "That is 73 B; the room takes at most 40 B.",
+    );
+    const asFolder = prepareUpload(
+      [file("index.html", 13), file("a.png", 20), file("b.png", 20), file("c.png", 20)],
+      tight,
+    );
+    expect(asFolder.problem).toBe("That is 73 B; the room takes at most 40 B.");
     const few = { ...LIMITS, maxFiles: 2 };
     const byCount = await readZip(new File([new Uint8Array(bytes)], "room.zip"), few);
-    expect(byCount.files).toHaveLength(3);
-    expect(prepareUpload(byCount.files, few, byCount.skipped).problem).toMatch(/at most 2/);
+    expect(byCount.files).toHaveLength(2);
+    expect(prepareUpload(byCount.files, few, byCount.skipped).problem).toBe(
+      "That is 4 files; the room takes at most 2.",
+    );
   });
 });

@@ -318,9 +318,19 @@ export interface PickedFile {
   read: () => Promise<Blob>;
 }
 
+export interface SkippedFile {
+  path: string;
+  reason: string;
+  /**
+   * Left out only because the page is over the room's total size or file
+   * count (the zip reader stops unpacking there): the upload can't go ahead.
+   */
+  over?: { limit: "total" | "count"; size: number };
+}
+
 export interface PreparedUpload {
   files: Array<PickedFile & { uploadPath: string }>;
-  skipped: Array<{ path: string; reason: string }>;
+  skipped: SkippedFile[];
   totalBytes: number;
   /** Why it can't be uploaded at all, or null. */
   problem: string | null;
@@ -393,12 +403,17 @@ export function prepareUpload(
   }
   files.sort((a, b) => a.uploadPath.localeCompare(b.uploadPath, undefined, { numeric: true }));
   const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
+  // What the page really is, counting what the zip reader left out for being
+  // over the limits: a zip over them is refused, as the same folder would be.
+  const over = skippedEarly.filter((file) => file.over);
+  const fileCount = files.length + over.length;
+  const pageBytes = totalBytes + over.reduce((sum, file) => sum + (file.over?.size ?? 0), 0);
   let problem: string | null = null;
-  if (!files.some((f) => /^index\.html?$/i.test(f.uploadPath)))
+  if (fileCount > limits.maxFiles)
+    problem = `That is ${fileCount} files; the room takes at most ${limits.maxFiles}.`;
+  else if (pageBytes > limits.maxTotalBytes)
+    problem = `That is ${formatBytes(pageBytes)}; the room takes at most ${formatBytes(limits.maxTotalBytes)}.`;
+  else if (!files.some((f) => /^index\.html?$/i.test(f.uploadPath)))
     problem = "There is no index.html at the top of the zip or folder.";
-  else if (files.length > limits.maxFiles)
-    problem = `That is ${files.length} files; the room takes at most ${limits.maxFiles}.`;
-  else if (totalBytes > limits.maxTotalBytes)
-    problem = `That is ${formatBytes(totalBytes)}; the room takes at most ${formatBytes(limits.maxTotalBytes)}.`;
   return { files, skipped, totalBytes, problem };
 }

@@ -16,7 +16,7 @@ import type { InvestorRoomLimits } from "@/types/investor-room";
 
 export interface ReadFiles {
   files: PickedFile[];
-  /** Left out before being unpacked: their type or size rules them out. */
+  /** Left out before being unpacked: their type or size, or the room's limits, rule them out. */
   skipped: PreparedUpload["skipped"];
 }
 
@@ -38,13 +38,21 @@ export async function readZip(file: File, limits: InvestorRoomLimits): Promise<R
         skipped.push({ path: entry.name, reason });
         return false;
       }
+      // Past the room's limits: not unpacked, and the upload is refused (`over`).
       if (budget + entry.originalSize > limits.maxTotalBytes) {
-        skipped.push({ path: entry.name, reason: `past the ${formatBytes(limits.maxTotalBytes)} total` });
+        skipped.push({
+          path: entry.name,
+          reason: `past the ${formatBytes(limits.maxTotalBytes)} total`,
+          over: { limit: "total", size: entry.originalSize },
+        });
         return false;
       }
-      // One over the limit is kept, so the upload says how many there are and stops.
-      if (accepted > limits.maxFiles) {
-        skipped.push({ path: entry.name, reason: `past ${limits.maxFiles} files` });
+      if (accepted >= limits.maxFiles) {
+        skipped.push({
+          path: entry.name,
+          reason: `past ${limits.maxFiles} files`,
+          over: { limit: "count", size: entry.originalSize },
+        });
         return false;
       }
       budget += entry.originalSize;

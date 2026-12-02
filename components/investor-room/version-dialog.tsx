@@ -54,7 +54,8 @@ export function VersionDialog({
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const slides = Number(slideCount);
-  const slidesValid = Number.isInteger(slides) && slides >= 0 && slides <= 500;
+  // An emptied field is not 0 slides.
+  const slidesValid = slideCount.trim() !== "" && Number.isInteger(slides) && slides >= 0 && slides <= 500;
   const dirty =
     label.trim() !== version.label ||
     slides !== version.slideCount ||
