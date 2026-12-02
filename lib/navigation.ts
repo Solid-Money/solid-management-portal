@@ -25,6 +25,7 @@ import {
   ListTodo,
   Megaphone,
   Percent,
+  Presentation,
   Receipt,
   Share2,
   ShieldAlert,
@@ -370,6 +371,13 @@ export const NAV_GROUPS: NavGroup[] = [
         description:
           "Limited-time multipliers on referral v4 card credit bonuses",
         icon: Zap,
+      },
+      {
+        href: "/investor-room",
+        label: "Investor room",
+        description:
+          "The deck on investors.solid.xyz: a link per investor, who opened it and time per slide",
+        icon: Presentation,
       },
       {
         href: "/kols",

@@ -1,0 +1,373 @@
+import type {
+  InvestorRoomEndpointStatus,
+  InvestorRoomLimits,
+  InvestorRoomLinkStatus,
+  InvestorRoomNumericSetting,
+  InvestorRoomSettings,
+  InvestorRoomSettingsValues,
+  InvestorRoomVersionStatus,
+} from "@/types/investor-room";
+
+/**
+ * The investor room page's pure logic: labels, the settings form's fields and
+ * bounds (the backend checks the same ones), what changed in a save, and
+ * which files of an upload go up.
+ */
+
+/** "6m 12s", "1h 4m", "45s". The same wording as the Slack and email notices. */
+export function formatSeconds(total: number): string {
+  const seconds = Math.max(0, Math.round(total));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) {
+    const rest = seconds % 60;
+    return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
+  }
+  const hours = Math.floor(minutes / 60);
+  const restMinutes = minutes % 60;
+  return restMinutes ? `${hours}h ${restMinutes}m` : `${hours}h`;
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+export const LINK_STATUS_LABEL: Record<InvestorRoomLinkStatus, string> = {
+  active: "Active",
+  revoked: "Revoked",
+  expired: "Expired",
+};
+
+export const LINK_STATUS_VARIANT: Record<
+  InvestorRoomLinkStatus,
+  "success" | "danger" | "muted"
+> = {
+  active: "success",
+  revoked: "danger",
+  expired: "muted",
+};
+
+export const VERSION_STATUS_LABEL: Record<InvestorRoomVersionStatus, string> = {
+  active: "Live",
+  previous: "Earlier",
+  draft: "Draft",
+};
+
+export const VERSION_STATUS_VARIANT: Record<
+  InvestorRoomVersionStatus,
+  "success" | "muted" | "warning"
+> = {
+  active: "success",
+  previous: "muted",
+  draft: "warning",
+};
+
+export const ENDPOINT_STATUS_LABEL: Record<InvestorRoomEndpointStatus, string> = {
+  set: "Already posts to the room",
+  patched: "Pointed at the room on upload",
+  missing: "Not found in index.html",
+};
+
+/** Slides in deck order, every slide of the deck shown (0s for one never viewed). */
+export function slideRows(
+  slideSeconds: Record<string, number>,
+  slideCount: number,
+): Array<{ slide: string; seconds: number }> {
+  const keys = new Set(
+    Object.entries(slideSeconds)
+      .filter(([, seconds]) => seconds > 0)
+      .map(([slide]) => slide),
+  );
+  for (let n = 1; n <= slideCount; n++) keys.add(String(n));
+  return [...keys]
+    .sort((a, b) => Number(a) - Number(b))
+    .map((slide) => ({ slide, seconds: slideSeconds[slide] ?? 0 }));
+}
+
+/** The slide looked at longest, e.g. "Slide 7 · 1m 2s", or null. */
+export function topSlide(slideSeconds: Record<string, number>): string | null {
+  const [best] = Object.entries(slideSeconds).sort((a, b) => b[1] - a[1]);
+  return best && best[1] > 0 ? `Slide ${best[0]} · ${formatSeconds(best[1])}` : null;
+}
+
+export function sectionRows(
+  sectionSeconds: Record<string, number>,
+): Array<{ section: string; seconds: number }> {
+  return Object.entries(sectionSeconds)
+    .filter(([, seconds]) => seconds > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([section, seconds]) => ({ section, seconds }));
+}
+
+// ---- Settings ---------------------------------------------------------------
+
+export interface NumericField {
+  key: InvestorRoomNumericSetting;
+  label: string;
+  unit: string;
+  help: string;
+  min: number;
+  max: number;
+}
+
+/** The same bounds as `INVESTOR_ROOM_SETTING_BOUNDS` in solid-backend. */
+export const NUMERIC_FIELDS: NumericField[] = [
+  {
+    key: "idleMinutes",
+    label: "End a visit after",
+    unit: "minutes quiet",
+    help: "Closing a laptop sends nothing, so a visit ends once nothing has been heard from it for this long. Its summary goes out then.",
+    min: 1,
+    max: 240,
+  },
+  {
+    key: "heartbeatSeconds",
+    label: "Heartbeat every",
+    unit: "seconds",
+    help: "How often an open page tells the room it is still in front. It is what measures the time on the page. 0 = only on open, on return and on close.",
+    min: 0,
+    max: 300,
+  },
+  {
+    key: "reopenCooldownMinutes",
+    label: "Don't repeat an open notice within",
+    unit: "minutes",
+    help: "An investor reloading or coming back soon after doesn't notify again. The visit is still recorded, and still gets its summary. 0 = notify every open.",
+    min: 0,
+    max: 1440,
+  },
+  {
+    key: "minSummarySeconds",
+    label: "Skip summaries shorter than",
+    unit: "seconds",
+    help: "A visit shorter than this (opened and closed at once) gets no summary.",
+    min: 0,
+    max: 3600,
+  },
+  {
+    key: "previewMinutes",
+    label: "Preview links last",
+    unit: "minutes",
+    help: "How long a preview link from this page keeps working.",
+    min: 5,
+    max: 1440,
+  },
+  {
+    key: "eventRetentionDays",
+    label: "Keep the raw event log for",
+    unit: "days",
+    help: "The page's events as they arrived, shown in a visit's log. Visits and their totals are kept for good.",
+    min: 1,
+    max: 3650,
+  },
+  {
+    key: "maxSecondsPerEvent",
+    label: "Cap one slide or section event at",
+    unit: "seconds",
+    help: "A tab left open overnight can't add hours to one slide.",
+    min: 60,
+    max: 86400,
+  },
+];
+
+export const SETTING_LABELS: Record<keyof InvestorRoomSettingsValues | "slackWebhookUrl", string> = {
+  enabled: "Room open to investors",
+  emailOnOpen: "Email when opened",
+  emailOnSummary: "Email the summary",
+  emailRecipients: "Email recipients",
+  slackOnOpen: "Slack when opened",
+  slackOnSummary: "Slack the summary",
+  skipAutomated: "Stay quiet about automated browsers",
+  timeZone: "Time zone in emails",
+  slackWebhookUrl: "Slack webhook",
+  ...Object.fromEntries(NUMERIC_FIELDS.map((field) => [field.key, field.label])),
+} as Record<keyof InvestorRoomSettingsValues | "slackWebhookUrl", string>;
+
+/** The form's working copy: the settings, plus a webhook being typed (blank = keep). */
+export interface SettingsDraft extends InvestorRoomSettingsValues {
+  slackWebhookUrl: string;
+  removeWebhook: boolean;
+}
+
+export function draftOf(settings: InvestorRoomSettings): SettingsDraft {
+  return {
+    enabled: settings.enabled,
+    emailOnOpen: settings.emailOnOpen,
+    emailOnSummary: settings.emailOnSummary,
+    emailRecipients: [...settings.emailRecipients],
+    slackOnOpen: settings.slackOnOpen,
+    slackOnSummary: settings.slackOnSummary,
+    skipAutomated: settings.skipAutomated,
+    timeZone: settings.timeZone,
+    idleMinutes: settings.idleMinutes,
+    heartbeatSeconds: settings.heartbeatSeconds,
+    reopenCooldownMinutes: settings.reopenCooldownMinutes,
+    minSummarySeconds: settings.minSummarySeconds,
+    previewMinutes: settings.previewMinutes,
+    eventRetentionDays: settings.eventRetentionDays,
+    maxSecondsPerEvent: settings.maxSecondsPerEvent,
+    slackWebhookUrl: "",
+    removeWebhook: false,
+  };
+}
+
+export interface SettingChange {
+  key: keyof InvestorRoomSettingsValues | "slackWebhookUrl";
+  label: string;
+  from: string;
+  to: string;
+}
+
+function show(value: unknown): string {
+  if (typeof value === "boolean") return value ? "On" : "Off";
+  if (Array.isArray(value)) return value.length ? value.join(", ") : "nobody";
+  return String(value);
+}
+
+/** What a save would change, from → to, for the confirmation; and the patch to send. */
+export function settingsChanges(
+  settings: InvestorRoomSettings,
+  draft: SettingsDraft,
+): { changes: SettingChange[]; patch: Partial<InvestorRoomSettingsValues> & { slackWebhookUrl?: string | null } } {
+  const changes: SettingChange[] = [];
+  const patch: Partial<InvestorRoomSettingsValues> & { slackWebhookUrl?: string | null } = {};
+  const keys = Object.keys(draftOf(settings)).filter(
+    (key) => key !== "slackWebhookUrl" && key !== "removeWebhook",
+  ) as Array<keyof InvestorRoomSettingsValues>;
+  for (const key of keys) {
+    const before = settings[key];
+    const after = draft[key];
+    const same =
+      Array.isArray(before) && Array.isArray(after)
+        ? before.length === after.length && before.every((v, i) => v === after[i])
+        : before === after;
+    if (same) continue;
+    (patch as Record<string, unknown>)[key] = after;
+    changes.push({ key, label: SETTING_LABELS[key], from: show(before), to: show(after) });
+  }
+  const typed = draft.slackWebhookUrl.trim();
+  if (draft.removeWebhook && settings.slackWebhook.configured) {
+    patch.slackWebhookUrl = null;
+    changes.push({
+      key: "slackWebhookUrl",
+      label: SETTING_LABELS.slackWebhookUrl,
+      from: `set (${settings.slackWebhook.hint ?? "…"})`,
+      to: "removed",
+    });
+  } else if (typed) {
+    patch.slackWebhookUrl = typed;
+    changes.push({
+      key: "slackWebhookUrl",
+      label: SETTING_LABELS.slackWebhookUrl,
+      from: settings.slackWebhook.configured ? `set (${settings.slackWebhook.hint ?? "…"})` : "not set",
+      to: `new (…${typed.slice(-4)})`,
+    });
+  }
+  return { changes, patch };
+}
+
+/** Problems that stop a save, worded for the admin. Empty when it can be saved. */
+export function settingsProblems(draft: SettingsDraft, allowedDomain: string): string[] {
+  const problems: string[] = [];
+  for (const field of NUMERIC_FIELDS) {
+    const value = draft[field.key];
+    if (!Number.isInteger(value) || value < field.min || value > field.max)
+      problems.push(`${field.label}: a whole number from ${field.min} to ${field.max}.`);
+  }
+  const outside = draft.emailRecipients.filter((e) => !e.endsWith(`@${allowedDomain}`));
+  if (outside.length)
+    problems.push(`Only @${allowedDomain} addresses can get these emails: ${outside.join(", ")}.`);
+  const typed = draft.slackWebhookUrl.trim();
+  if (typed && !isSlackWebhook(typed))
+    problems.push("The Slack webhook must start with https://hooks.slack.com/.");
+  return problems;
+}
+
+export function isSlackWebhook(url: string): boolean {
+  return /^https:\/\/hooks\.slack\.com\/(services|workflows|triggers)\/[A-Za-z0-9_/-]{10,250}$/.test(url);
+}
+
+export function isEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+/** Every IANA time zone the browser knows, UTC first. */
+export function timeZones(current: string): string[] {
+  const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
+  const zones = intl.supportedValuesOf?.("timeZone") ?? [];
+  return [...new Set(["UTC", current, ...zones])];
+}
+
+// ---- Uploads ----------------------------------------------------------------
+
+export interface PickedFile {
+  /** As it was in the zip or folder. */
+  path: string;
+  size: number;
+  read: () => Promise<Blob>;
+}
+
+export interface PreparedUpload {
+  files: Array<PickedFile & { uploadPath: string }>;
+  skipped: Array<{ path: string; reason: string }>;
+  totalBytes: number;
+  /** Why it can't be uploaded at all, or null. */
+  problem: string | null;
+}
+
+const JUNK = /(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db|desktop\.ini)(\/|$)|(^|\/)\._/i;
+
+/**
+ * Which files of a zip or folder go up, and under which path. A zip of a
+ * folder (`investor-room/index.html`) loses the folder, so index.html is at
+ * the top; macOS and Windows debris, hidden files and unserved types are left
+ * out and listed.
+ */
+export function prepareUpload(picked: PickedFile[], limits: InvestorRoomLimits): PreparedUpload {
+  const skipped: PreparedUpload["skipped"] = [];
+  const candidates = picked.filter((file) => {
+    const path = file.path.replace(/\\/g, "/").replace(/^\.?\/+/, "");
+    if (!path || path.endsWith("/")) return false;
+    if (JUNK.test(path)) return false;
+    return true;
+  });
+  const normalized = candidates.map((file) => ({
+    ...file,
+    clean: file.path.replace(/\\/g, "/").replace(/^\.?\/+/, ""),
+  }));
+  // One folder around everything, and index.html inside it: drop the folder.
+  const tops = new Set(normalized.map((f) => f.clean.split("/")[0]));
+  const wrapped =
+    tops.size === 1 &&
+    normalized.every((f) => f.clean.includes("/")) &&
+    normalized.some((f) => /^[^/]+\/index\.html?$/i.test(f.clean));
+  const prefix = wrapped ? `${[...tops][0]}/` : "";
+  const allowed = new Set(limits.allowedExtensions.map((ext) => ext.toLowerCase()));
+  const files: PreparedUpload["files"] = [];
+  for (const file of normalized) {
+    const uploadPath = file.clean.slice(prefix.length);
+    const name = uploadPath.split("/").pop() ?? "";
+    const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
+    if (uploadPath.split("/").some((segment) => segment.startsWith(".") || segment === ".."))
+      skipped.push({ path: file.path, reason: "hidden file" });
+    else if (uploadPath.split("/")[0] === "_room")
+      skipped.push({ path: file.path, reason: "the room's own folder name" });
+    else if (!allowed.has(ext)) skipped.push({ path: file.path, reason: `.${ext || "?"} isn't served` });
+    else if (file.size > limits.maxFileBytes)
+      skipped.push({ path: file.path, reason: `over ${formatBytes(limits.maxFileBytes)}` });
+    else if (uploadPath.length > 200) skipped.push({ path: file.path, reason: "path too long" });
+    else files.push({ ...file, uploadPath });
+  }
+  files.sort((a, b) => a.uploadPath.localeCompare(b.uploadPath, undefined, { numeric: true }));
+  const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
+  let problem: string | null = null;
+  if (!files.some((f) => /^index\.html?$/i.test(f.uploadPath)))
+    problem = "There is no index.html at the top of the zip or folder.";
+  else if (files.length > limits.maxFiles)
+    problem = `That is ${files.length} files; the room takes at most ${limits.maxFiles}.`;
+  else if (totalBytes > limits.maxTotalBytes)
+    problem = `That is ${formatBytes(totalBytes)}; the room takes at most ${formatBytes(limits.maxTotalBytes)}.`;
+  return { files, skipped, totalBytes, problem };
+}
