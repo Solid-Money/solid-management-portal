@@ -48,6 +48,8 @@ export default function UnblockCardSpendDialog({
       void queryClient.invalidateQueries({
         queryKey: ["user-balances", userId],
       });
+      // The Support → Card Blocks list shows this block too.
+      void queryClient.invalidateQueries({ queryKey: ["card-spend-blocks"] });
     },
     onError: () => {
       // The API layer already surfaces the server's message as a toast; this
