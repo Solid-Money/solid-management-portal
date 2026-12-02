@@ -199,6 +199,7 @@ export interface InvestorRoomLimits {
 
 export interface InvestorRoomOverview {
   roomUrl: string;
+  /** What index.html's ROOM.endpoint is set to: relative (`_room/events`), so each visit posts to its own address. */
   endpointUrl: string;
   allowedEmailDomain: string;
   settings: InvestorRoomSettings;

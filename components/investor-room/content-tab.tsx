@@ -226,7 +226,9 @@ export function ContentTab({ overview }: { overview: InvestorRoomOverview }) {
               <CopyableValue value={overview.roomUrl} label="Room address" />
             </div>
             <div>
-              <p className="text-muted-foreground text-xs">Where the page posts its events (ROOM.endpoint)</p>
+              <p className="text-muted-foreground text-xs">
+                Where the page posts its events (ROOM.endpoint; relative, so each visit posts to its own address)
+              </p>
               <CopyableValue value={overview.endpointUrl} label="Events address" />
             </div>
           </div>
