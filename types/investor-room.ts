@@ -14,6 +14,7 @@ export interface InvestorRoomSettingsValues {
   skipAutomated: boolean;
   timeZone: string;
   idleMinutes: number;
+  hiddenMinutes: number;
   heartbeatSeconds: number;
   reopenCooldownMinutes: number;
   minSummarySeconds: number;
@@ -24,6 +25,7 @@ export interface InvestorRoomSettingsValues {
 
 export type InvestorRoomNumericSetting =
   | "idleMinutes"
+  | "hiddenMinutes"
   | "heartbeatSeconds"
   | "reopenCooldownMinutes"
   | "minSummarySeconds"
@@ -108,7 +110,7 @@ export interface InvestorRoomSession {
   openedAt: string | null;
   lastActivityAt: string | null;
   endedAt: string | null;
-  endReason: "closed" | "idle" | null;
+  endReason: "closed" | "hidden" | "idle" | null;
   live: boolean;
   durationSeconds: number;
   visibleSeconds: number;

@@ -10,10 +10,11 @@ import { formatSeconds } from "@/lib/investor-room";
 import { formatDateTime } from "@/lib/utils";
 import type { InvestorRoomSession } from "@/types/investor-room";
 
-/** "Live", "Closed the page", "Went quiet". */
+/** "Live now", "Closed the page", "Left the page" (out of view too long), "Went quiet". */
 export function visitState(session: Pick<InvestorRoomSession, "live" | "endReason" | "endedAt">) {
   if (session.live) return { label: "Live now", variant: "info" as const };
   if (session.endReason === "closed") return { label: "Closed the page", variant: "muted" as const };
+  if (session.endReason === "hidden") return { label: "Left the page", variant: "muted" as const };
   if (session.endReason === "idle") return { label: "Went quiet", variant: "muted" as const };
   return { label: "Open", variant: "muted" as const };
 }

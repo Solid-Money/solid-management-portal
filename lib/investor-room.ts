@@ -123,6 +123,14 @@ export const NUMERIC_FIELDS: NumericField[] = [
     max: 240,
   },
   {
+    key: "hiddenMinutes",
+    label: "End a visit once the page is out of view for",
+    unit: "minutes",
+    help: "Switching to another tab or locking the phone puts the page out of view. Back within this time, it's the same visit; away longer, the visit has ended and its summary goes out.",
+    min: 1,
+    max: 240,
+  },
+  {
     key: "heartbeatSeconds",
     label: "Heartbeat every",
     unit: "seconds",
@@ -202,6 +210,7 @@ export function draftOf(settings: InvestorRoomSettings): SettingsDraft {
     skipAutomated: settings.skipAutomated,
     timeZone: settings.timeZone,
     idleMinutes: settings.idleMinutes,
+    hiddenMinutes: settings.hiddenMinutes,
     heartbeatSeconds: settings.heartbeatSeconds,
     reopenCooldownMinutes: settings.reopenCooldownMinutes,
     minSummarySeconds: settings.minSummarySeconds,

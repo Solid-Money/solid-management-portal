@@ -35,6 +35,7 @@ const SETTINGS: InvestorRoomSettings = {
   skipAutomated: true,
   timeZone: "UTC",
   idleMinutes: 15,
+  hiddenMinutes: 3,
   heartbeatSeconds: 30,
   reopenCooldownMinutes: 30,
   minSummarySeconds: 10,
