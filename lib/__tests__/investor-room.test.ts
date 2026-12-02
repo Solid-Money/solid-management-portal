@@ -183,6 +183,35 @@ describe("investor room: what the zip reader counts", () => {
     }
   });
 
+  it("reads a zip's wrapping folder from every path in it, not just what was unpacked", async () => {
+    const { zipSync, strToU8 } = await import("fflate");
+    const { readZip } = await import("@/lib/investor-room-files");
+    const bytes = zipSync({
+      "deck/index.html": strToU8("<html></html>"),
+      "deck/_room/x.png": new Uint8Array(4),
+      "_room/x.png": new Uint8Array(4),
+    });
+    const one = { ...LIMITS, maxFiles: 1 };
+    const read = await readZip(new File([new Uint8Array(bytes)], "room.zip"), one);
+    expect(read.files.map((f) => f.path)).toEqual(["deck/index.html"]);
+    // Two top-level folders: no wrapper, so `deck/_room/x.png` is part of the
+    // page (only a top-level `_room` is the room's own): refused, not cut short.
+    expect(prepareUpload(read.files, one, read.skipped).problem).toBe(
+      "That is 2 files; the room takes at most 1.",
+    );
+  });
+
+  it("takes a leading ./ as the top of the zip, not as a hidden file", async () => {
+    const { zipSync, strToU8 } = await import("fflate");
+    const { readZip } = await import("@/lib/investor-room-files");
+    const bytes = zipSync({ "./index.html": strToU8("<html></html>") });
+    const read = await readZip(new File([new Uint8Array(bytes)], "room.zip"), LIMITS);
+    expect(read.skipped).toEqual([]);
+    const prepared = prepareUpload(read.files, LIMITS, read.skipped);
+    expect(prepared.problem).toBeNull();
+    expect(prepared.files.map((f) => f.uploadPath)).toEqual(["index.html"]);
+  });
+
   it("refuses rather than uploads part of a page, whatever crowded it out", () => {
     const tight = { ...LIMITS, maxTotalBytes: 40 };
     const prepared = prepareUpload([file("index.html", 13), file("_room/x.png", 20)], tight, [

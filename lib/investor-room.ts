@@ -360,10 +360,14 @@ export function earlySkipReason(path: string, size: number, limits: InvestorRoom
   return null;
 }
 
+/** A path as uploaded: forward slashes, no leading `./` or `/`. */
+function cleanPath(path: string): string {
+  return path.replace(/\\/g, "/").replace(/^\.?\/+/, "");
+}
+
 /** A hidden file or folder anywhere in the path (and `..`): never part of a page. */
 export function isHiddenPath(path: string): boolean {
-  return path
-    .replace(/\\/g, "/")
+  return cleanPath(path)
     .split("/")
     .some((segment) => segment.startsWith(".") || segment === "..");
 }
@@ -389,20 +393,23 @@ export function prepareUpload(
 ): PreparedUpload {
   const skipped: PreparedUpload["skipped"] = [...skippedEarly];
   const candidates = picked.filter((file) => {
-    const path = file.path.replace(/\\/g, "/").replace(/^\.?\/+/, "");
+    const path = cleanPath(file.path);
     if (!path || path.endsWith("/")) return false;
     if (isJunkPath(path)) return false;
     return true;
   });
-  const normalized = candidates.map((file) => ({
-    ...file,
-    clean: file.path.replace(/\\/g, "/").replace(/^\.?\/+/, ""),
-  }));
+  const normalized = candidates.map((file) => ({ ...file, clean: cleanPath(file.path) }));
   // One folder around everything, and index.html inside it: drop the folder.
-  const tops = new Set(normalized.map((f) => f.clean.split("/")[0]));
+  // "Everything" includes what the zip reader left out for the limits, so a
+  // zip is read the same however much of it was unpacked.
+  const everyPath = [
+    ...normalized.map((f) => f.clean),
+    ...skippedEarly.filter((file) => file.over).map((file) => cleanPath(file.path)),
+  ];
+  const tops = new Set(everyPath.map((path) => path.split("/")[0]));
   const wrapped =
     tops.size === 1 &&
-    normalized.every((f) => f.clean.includes("/")) &&
+    everyPath.every((path) => path.includes("/")) &&
     normalized.some((f) => /^[^/]+\/index\.html?$/i.test(f.clean));
   const prefix = wrapped ? `${[...tops][0]}/` : "";
   const files: PreparedUpload["files"] = [];
@@ -420,11 +427,7 @@ export function prepareUpload(
   // being over the limits (those that would have gone up): a zip over them
   // is refused, as the same folder would be, never uploaded in part.
   const over = skippedEarly.filter(
-    (file) => {
-      if (!file.over) return false;
-      const path = file.path.replace(/\\/g, "/");
-      return !excludedReason(path.startsWith(prefix) ? path.slice(prefix.length) : path);
-    },
+    (file) => file.over && !excludedReason(cleanPath(file.path).slice(prefix.length)),
   );
   const fileCount = files.length + over.length;
   const pageBytes = totalBytes + over.reduce((sum, file) => sum + (file.over?.size ?? 0), 0);
