@@ -17,6 +17,7 @@ import {
   IssueCardResult,
   RelinkCardRequest,
   RelinkCardResult,
+  ClearActivationFailureResult,
   RainRtfStatus,
   SafeRecoveryAdminUser,
   IssueTierTrialRequest,
@@ -329,6 +330,21 @@ export const relinkUserCard = (userId: string, request: RelinkCardRequest) =>
   api.post<{ data: RelinkCardResult }>(
     `/admin/v1/users/${userId}/card/relink`,
     request,
+  );
+
+/**
+ * Clear the card error a failed issuance left on this user's account, so
+ * their app offers Activate again — for when the issuer has fixed the cause.
+ * Nothing is issued. The admin identity comes from the Firebase token
+ * server-side, never from here.
+ */
+export const clearUserCardActivationFailure = (
+  userId: string,
+  reason: string,
+) =>
+  api.post<{ data: ClearActivationFailureResult }>(
+    `/admin/v1/users/${userId}/card/activation-failure/clear`,
+    { reason },
   );
 
 /**

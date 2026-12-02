@@ -2608,8 +2608,43 @@ export interface UserCardOverview {
    * be read, so absence means "unknown", not "not blocked".
    */
   spendBlock?: CardSpendBlock;
+  /**
+   * The card error the cardholder's app is showing from their last failed
+   * card issuance. Absent when none is recorded, or when it could not be read.
+   */
+  activationFailure?: CardActivationFailure;
   createdAt?: string;
   updatedAt?: string;
+}
+
+/**
+ * The card error a failed issuance left on the account — the sentence the
+ * cardholder's app shows instead of their card.
+ *
+ * Mirrors `AdminActivationFailure` in accounts-service.
+ */
+export interface CardActivationFailure {
+  /** e.g. `MISSING_VERIFIED_NAME`; `UNKNOWN` for old errors with no code. */
+  code: string;
+  /** The headline the app shows. */
+  reason: string;
+  /** The app's "what to do next" line, when one was recorded. */
+  detail?: string;
+  /** True when the app hides the Activate button because of it. */
+  terminal: boolean;
+  occurredAt?: string;
+  /** The issuer the failed attempt was made against. */
+  provider?: string;
+}
+
+/** What clearing a card error answers with. */
+export interface ClearActivationFailureResult {
+  userId: string;
+  clearedCode: string;
+  clearedReason: string;
+  failedAt?: string;
+  adminUsername: string;
+  reason: string;
 }
 
 /**
@@ -2710,7 +2745,8 @@ export type CardAuditAction =
   | "card_unfrozen"
   | "card_issued"
   | "card_canceled"
-  | "card_relinked";
+  | "card_relinked"
+  | "card_activation_failure_cleared";
 
 /** One entry in the admin audit trail for a card action. */
 export interface CardAuditEntry {
