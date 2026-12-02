@@ -76,6 +76,7 @@ export default function TaskSummaryCard({
               maxLength={600}
               value={standing}
               onChange={(event) => setStanding(event.target.value)}
+              disabled={saving}
               autoFocus
             />
           </label>
@@ -87,6 +88,7 @@ export default function TaskSummaryCard({
               maxLength={300}
               value={nextStep}
               onChange={(event) => setNextStep(event.target.value)}
+              disabled={saving}
             />
           </label>
           <div className="flex justify-end gap-2">
