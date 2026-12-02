@@ -400,11 +400,12 @@ export function prepareUpload(
   });
   const normalized = candidates.map((file) => ({ ...file, clean: cleanPath(file.path) }));
   // One folder around everything, and index.html inside it: drop the folder.
-  // "Everything" includes what the zip reader left out for the limits, so a
-  // zip is read the same however much of it was unpacked.
+  // "Everything" includes whatever the zip reader left out before unpacking
+  // (its type, size, a hidden name, the limits), so a zip is read exactly as
+  // the same files picked as a folder would be.
   const everyPath = [
     ...normalized.map((f) => f.clean),
-    ...skippedEarly.filter((file) => file.over).map((file) => cleanPath(file.path)),
+    ...skippedEarly.map((file) => cleanPath(file.path)).filter((path) => path && !isJunkPath(path)),
   ];
   const tops = new Set(everyPath.map((path) => path.split("/")[0]));
   const wrapped =

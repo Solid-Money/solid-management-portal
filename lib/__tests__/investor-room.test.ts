@@ -201,6 +201,25 @@ describe("investor room: what the zip reader counts", () => {
     );
   });
 
+  it("reads a zip as the same files picked as a folder, whatever it skipped before unpacking", async () => {
+    const { zipSync, strToU8 } = await import("fflate");
+    const { readZip } = await import("@/lib/investor-room-files");
+    const entries = {
+      "deck/index.html": strToU8("<html></html>"),
+      "deck/_room/x.png": new Uint8Array(4),
+      "other/ignore.mov": new Uint8Array(4),
+    };
+    const one = { ...LIMITS, maxFiles: 1 };
+    const read = await readZip(new File([new Uint8Array(zipSync(entries))], "room.zip"), one);
+    const asZip = prepareUpload(read.files, one, read.skipped);
+    const asFolder = prepareUpload(
+      Object.entries(entries).map(([path, bytes]) => file(path, bytes.length)),
+      one,
+    );
+    expect(asZip.problem).toBe("That is 2 files; the room takes at most 1.");
+    expect(asZip.problem).toBe(asFolder.problem);
+  });
+
   it("takes a leading ./ as the top of the zip, not as a hidden file", async () => {
     const { zipSync, strToU8 } = await import("fflate");
     const { readZip } = await import("@/lib/investor-room-files");
