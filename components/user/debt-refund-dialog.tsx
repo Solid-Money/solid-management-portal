@@ -195,7 +195,7 @@ function RefundDialogBody({
               </p>
             ) : (
               <p className="rounded-md bg-gray-50 p-3 text-sm text-gray-600">
-                Nothing here is owed back — see each line for why.
+                No refunds can be sent now — see each line for why.
               </p>
             )}
             {(preview.data?.unknownIds.length ?? 0) > 0 && (
