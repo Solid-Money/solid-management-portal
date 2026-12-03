@@ -1,10 +1,12 @@
 "use client";
 
-import { CloudRain, CreditCard, Loader2 } from "lucide-react";
+import { BadgeDollarSign, CloudRain, CreditCard, Loader2, ShieldX } from "lucide-react";
 
+import { CardIssuerClosureConfigSection } from "@/components/config/card-issuer-closure-config";
 import { ConfigSection } from "@/components/config/config-fields";
 import { RainRtfConfigSection } from "@/components/config/rain-rtf-config";
 import { RainSunsetConfigSection } from "@/components/config/rain-sunset-config";
+import { TierRefundPolicyConfigSection } from "@/components/config/tier-refund-policy-config";
 import { useGeneralConfig } from "@/hooks/use-general-config";
 
 /**
@@ -70,6 +72,26 @@ export default function GeneralConfigPage() {
           <RainRtfConfigSection config={data.rainRtf} />
         </ConfigSection>
       ) : null}
+
+      {/* These two load their own settings, so they do not wait on the
+          general config above; each reads only once opened. */}
+      <ConfigSection
+        id="card-issuer-closure"
+        title="Card partner closures"
+        description="What the app says when Wirex closes or blocks a cardholder's account, and whether its webhook records that by itself"
+        icon={<ShieldX className="h-5 w-5 text-indigo-600" />}
+      >
+        <CardIssuerClosureConfigSection />
+      </ConfigSection>
+
+      <ConfigSection
+        id="tier-refunds"
+        title="Tier membership refunds"
+        description="How support ends a paid membership early, what the member is told, and every refund still owed"
+        icon={<BadgeDollarSign className="h-5 w-5 text-indigo-600" />}
+      >
+        <TierRefundPolicyConfigSection />
+      </ConfigSection>
     </div>
   );
 }
