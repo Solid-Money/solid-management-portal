@@ -30,7 +30,8 @@ const STATE: Record<
   { label: string; variant: "success" | "warning" | "danger" | "info" | "muted" }
 > = {
   ready: { label: "Will be paid back", variant: "info" },
-  retry: { label: "Failed — will retry", variant: "warning" },
+  // Failed, or never reported back — the line's note says which.
+  retry: { label: "Will be sent again", variant: "warning" },
   paid: { label: "Paid back", variant: "success" },
   pending: { label: "Send in progress", variant: "warning" },
   waiting: { label: "Waiting on a payout", variant: "warning" },

@@ -463,6 +463,12 @@ export interface AdminReferralV4Debt {
     requestedBy: string;
     reason: string;
     attempts: number;
+    /**
+     * Pending, but its send never reported back and is old enough to send
+     * again: the backend checks the chain first and pays it at most once.
+     * Absent from a backend that predates it.
+     */
+    stalled?: boolean;
     lastError?: string;
     txHash?: string;
     paidAt?: string;

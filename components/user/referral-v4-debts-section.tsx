@@ -73,11 +73,11 @@ function Recoveries({ debt }: { debt: AdminReferralV4Debt }) {
  */
 function RefundStatus({ debt }: { debt: AdminReferralV4Debt }) {
   if (debt.refund) {
-    const { status, amountUsd, txHash, lastError } = debt.refund;
+    const { status, amountUsd, txHash, lastError, stalled } = debt.refund;
     const tone =
       status === "paid"
         ? "text-emerald-700"
-        : status === "failed"
+        : status === "failed" || stalled
           ? "text-red-700"
           : "text-amber-700";
     const label =
@@ -85,7 +85,9 @@ function RefundStatus({ debt }: { debt: AdminReferralV4Debt }) {
         ? `${formatUsd(amountUsd)} paid back`
         : status === "failed"
           ? `Pay back of ${formatUsd(amountUsd)} failed`
-          : `Paying back ${formatUsd(amountUsd)}`;
+          : stalled
+            ? `Pay back of ${formatUsd(amountUsd)} never reported back — can be sent again`
+            : `Paying back ${formatUsd(amountUsd)}`;
     return (
       <p
         className={`mt-1 text-[11px] ${tone}`}
@@ -274,10 +276,12 @@ export default function ReferralV4DebtsSection({
                               debtIds={[debt.id]}
                               showTrigger={
                                 debt.refundableUsd !== undefined ||
-                                debt.refund?.status === "failed"
+                                debt.refund?.status === "failed" ||
+                                debt.refund?.stalled === true
                               }
                               label={
-                                debt.refund?.status === "failed"
+                                debt.refund?.status === "failed" ||
+                                debt.refund?.stalled
                                   ? "Retry pay back"
                                   : `Pay back ${formatUsd(debt.refundableUsd ?? 0)}`
                               }
