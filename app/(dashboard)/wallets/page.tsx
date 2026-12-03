@@ -6,6 +6,7 @@ import { Loader2, Zap } from "lucide-react";
 
 import AutoRefillDialog from "@/components/wallets/auto-refill-dialog";
 import AutoRefillHistory from "@/components/wallets/auto-refill-history";
+import PayoutQueue, { usePayoutQueue } from "@/components/wallets/payout-queue";
 import RefillModal from "@/components/wallets/refill-modal";
 import TreasuryAudit from "@/components/wallets/treasury-audit";
 import TreasurySettings from "@/components/wallets/treasury-settings";
@@ -24,7 +25,7 @@ import api from "@/lib/api";
 import { formatDateTime, redTokens, RefillItem } from "@/lib/wallets";
 import { WALLET_FILTERS, WalletFilter, WalletStatusResponse } from "@/types";
 
-const TAB_VALUES = ["wallets", "auto-refill", "history"] as const;
+const TAB_VALUES = ["wallets", "queue", "auto-refill", "history"] as const;
 type Tab = (typeof TAB_VALUES)[number];
 
 export default function WalletsPage() {
@@ -60,6 +61,9 @@ function WalletsScreen() {
   // The manual queue is every red token, emptiest first: the same tokens the
   // board colours red and Slack alerts on.
   const red = useMemo(() => redTokens(data?.wallets ?? []), [data]);
+  // Users waiting on a top-up, for the Queue tab's count.
+  const { data: payoutQueue } = usePayoutQueue();
+  const waitingUsers = payoutQueue?.summary.users ?? 0;
 
   return (
     <div className="mx-auto max-w-7xl">
@@ -153,6 +157,9 @@ function WalletsScreen() {
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="mb-4">
           <TabsTrigger value="wallets">Wallets</TabsTrigger>
+          <TabsTrigger value="queue">
+            Queue{waitingUsers > 0 && ` (${waitingUsers})`}
+          </TabsTrigger>
           <TabsTrigger value="auto-refill">Auto-refill runs</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
         </TabsList>
@@ -178,6 +185,9 @@ function WalletsScreen() {
               <WalletsBoard data={data} filter={filter} />
             </>
           )}
+        </TabsContent>
+        <TabsContent value="queue">
+          <PayoutQueue wallets={data?.wallets} />
         </TabsContent>
         <TabsContent value="auto-refill">
           <AutoRefillHistory />

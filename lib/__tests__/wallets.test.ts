@@ -10,8 +10,15 @@ import {
   subtractDecimal,
   topUpAmount,
   topUpExact,
+  waitingCount,
+  waitingOn,
+  waitingOnLabel,
 } from "@/lib/wallets";
-import type { ChainBalance, WalletInfo } from "@/types";
+import type {
+  ChainBalance,
+  WalletInfo,
+  WalletPayoutQueueItem,
+} from "@/types";
 
 // `@/lib/wallets` imports the API client, which starts Firebase on load; the
 // helpers under test never call it. (Hoisted above the imports by vitest.)
@@ -189,5 +196,88 @@ describe("an amount in the History trail", () => {
   it("leaves anything that is not a plain decimal as it is", () => {
     expect(exactAmount(undefined)).toBe("—");
     expect(exactAmount("n/a")).toBe("n/a");
+  });
+});
+
+describe("the payout queue", () => {
+  const fuseRow: ChainBalance = {
+    ...baseRow,
+    chainId: 122,
+    chainName: "Fuse",
+    gasTokenSymbol: "FUSE",
+  };
+  const wallets = [
+    {
+      name: "Cashback Payout Wallet",
+      description: "",
+      address: "0xpay",
+      chains: [baseRow, fuseRow],
+    },
+  ] as WalletInfo[];
+  const item = (
+    over: Partial<WalletPayoutQueueItem> = {}
+  ): WalletPayoutQueueItem => ({
+    walletName: "Cashback Payout Wallet",
+    source: "cashback_payout",
+    tokens: [
+      { chainId: 8453, asset: "soUSD" },
+      { chainId: 122, asset: "soUSD" },
+    ],
+    userId: "user-1",
+    action: "Card cashback (soUSD)",
+    waitingSince: "2026-11-20T00:00:00.000Z",
+    cause: "holds 1 soUSD but needs 4",
+    ...over,
+  });
+
+  it("lists a payout under every token that can pay it", () => {
+    const items = [item()];
+    expect(waitingOn(items, "Cashback Payout Wallet", 8453, "soUSD")).toEqual(
+      items
+    );
+    expect(waitingOn(items, "Cashback Payout Wallet", 122, "soUSD")).toEqual(
+      items
+    );
+    expect(waitingOn(items, "Cashback Payout Wallet", 8453, "soEUR")).toEqual(
+      []
+    );
+    expect(waitingOn(items, "Card Refund Payout Wallet", 8453, "soUSD")).toEqual(
+      []
+    );
+  });
+
+  it("counts people, not payouts, unless nobody is named", () => {
+    expect(waitingCount([item(), item(), item({ userId: "user-2" })])).toBe(
+      "2 users"
+    );
+    expect(waitingCount([item()])).toBe("1 user");
+    expect(
+      waitingCount([item({ userId: undefined }), item({ userId: undefined })])
+    ).toBe("2 payouts");
+  });
+
+  it("says what it waits on in the board's own names", () => {
+    expect(waitingOnLabel(wallets, item())).toBe("soUSD on Base or Fuse");
+    expect(
+      waitingOnLabel(
+        wallets,
+        item({ tokens: [{ chainId: 122, asset: "gas" }] })
+      )
+    ).toBe("FUSE on Fuse");
+    expect(
+      waitingOnLabel(
+        wallets,
+        item({
+          tokens: [
+            { chainId: 8453, asset: "USDC" },
+            { chainId: 8453, asset: "EURC" },
+          ],
+        })
+      )
+    ).toBe("USDC on Base or EURC on Base");
+    // Before the balances load, still readable.
+    expect(waitingOnLabel(undefined, item())).toBe(
+      "soUSD on chain 8453 or chain 122"
+    );
   });
 });
