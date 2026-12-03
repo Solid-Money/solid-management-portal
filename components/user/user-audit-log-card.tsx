@@ -112,6 +112,10 @@ const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
       label: "KYC verification reset",
       variant: "warning",
     },
+    sumsub_check_linked: {
+      label: "Existing Sumsub check linked",
+      variant: "info",
+    },
     virtual_account_onboarding_retried: {
       label: "Virtual account resubmitted",
       variant: "info",
