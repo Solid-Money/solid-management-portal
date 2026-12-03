@@ -1,8 +1,15 @@
 "use client";
 
-import { CircleDollarSign, Layers, RotateCcw, Sparkles } from "lucide-react";
+import {
+  CircleDollarSign,
+  CreditCard,
+  Layers,
+  RotateCcw,
+  Sparkles,
+} from "lucide-react";
 
 import BulkSection from "@/components/bulk/bulk-section";
+import CardIssuerRepairBulk from "@/components/bulk/card-issuer-repair-bulk";
 import PartialRefundCashbackBulk from "@/components/bulk/partial-refund-cashback-bulk";
 import StuckCashbackBulk from "@/components/bulk/stuck-cashback-bulk";
 import TierTrialsBulk from "@/components/bulk/tier-trials-bulk";
@@ -48,6 +55,15 @@ export default function BulkPage() {
           icon={RotateCcw}
         >
           {(open) => <PartialRefundCashbackBulk open={open} />}
+        </BulkSection>
+
+        <BulkSection
+          id="card-issuer-repair"
+          title="Mislabelled card failures"
+          description="Card activations recorded as “not available in your country” re-checked against Wirex — accounts Wirex closed are recorded as closed, and anyone Wirex would now serve can try again"
+          icon={CreditCard}
+        >
+          {() => <CardIssuerRepairBulk />}
         </BulkSection>
 
         <BulkSection
