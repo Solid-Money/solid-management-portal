@@ -2633,6 +2633,12 @@ export interface CardSpendBlock {
    * directly would let a closed account spend.
    */
   accountClosure: boolean;
+  /**
+   * Closure's block on an account that is open again — reopened without
+   * lifting it. Recovery refuses an open account, so it is lifted from the card
+   * panel instead. Absent from an older backend, which reads as false.
+   */
+  closureLeftover?: boolean;
 }
 
 /**

@@ -26,6 +26,7 @@ import FreezeCardDialog from "@/components/user/freeze-card-dialog";
 import IssueCardDialog from "@/components/user/issue-card-dialog";
 import RelinkCardDialog from "@/components/user/relink-card-dialog";
 import UnblockCardSpendDialog from "@/components/user/unblock-card-spend-dialog";
+import LiftClosureBlockDialog from "@/components/user/lift-closure-block-dialog";
 import CardHoldsSection from "@/components/user/card-holds-section";
 import CardUncollectedSection from "@/components/user/card-uncollected-section";
 
@@ -216,9 +217,11 @@ function WirexSpendBreakdown({ card }: { card: UserCardOverview }) {
  *
  * Shown on its own, not only inside the spending-power breakdown. The block
  * is not chain state, so it has to be visible even when the chain read failed
- * and that panel is empty. A closure block gets no button: recovering the
- * account is what lifts it, and lifting it here would let a closed account
- * spend.
+ * and that panel is empty. A closure block on a closed account gets no button:
+ * recovering the account is what lifts it, and lifting it here would let a
+ * closed account spend. A closure block on an account that is open again is a
+ * leftover — recovery refuses an open account — so it gets its own lift, which
+ * previews the server's checks before it writes.
  */
 function SpendBlockNotice({
   userId,
@@ -232,6 +235,7 @@ function SpendBlockNotice({
   if (!block?.blocked) return null;
 
   const { safeAddress } = block;
+  const leftover = block.accountClosure && block.closureLeftover === true;
 
   return (
     <div className="space-y-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800">
@@ -239,16 +243,23 @@ function SpendBlockNotice({
         <div className="space-y-1">
           <p className="flex items-center gap-1.5 font-medium">
             <Ban className="h-3.5 w-3.5" />
-            {block.accountClosure
-              ? "Card spending blocked: account closed"
-              : "Card spending blocked: arrears"}
+            {leftover
+              ? "Card spending blocked: leftover from an account closure"
+              : block.accountClosure
+                ? "Card spending blocked: account closed"
+                : "Card spending blocked: arrears"}
           </p>
           <p>
-            {block.accountClosure
-              ? "Closing the account set this block. Recovering the account lifts it. It cannot be unblocked here."
-              : "A sweep failed after Wirex settled, so we never collected the spend. Every new tap is declined until this is lifted."}
+            {leftover
+              ? "The account was closed and later reopened without lifting this block, so every payment is declined although the account is open. Recover account cannot lift it, because the account is not closed. Preview the lift to check it is safe, then confirm."
+              : block.accountClosure
+                ? "Closing the account set this block. Recovering the account lifts it. It cannot be unblocked here."
+                : "A sweep failed after Wirex settled, so we never collected the spend. Every new tap is declined until this is lifted."}
           </p>
         </div>
+        {leftover && (
+          <LiftClosureBlockDialog userId={userId} username={username} />
+        )}
         {!block.accountClosure && safeAddress && (
           <UnblockCardSpendDialog
             userId={userId}

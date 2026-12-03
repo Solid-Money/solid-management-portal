@@ -112,6 +112,13 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: CircleAlert,
       },
       {
+        href: "/support/card-spend-blocks",
+        label: "Card Blocks",
+        description:
+          "Cards declined on every payment by a backend block — preview, then lift",
+        icon: CreditCard,
+      },
+      {
         href: "/security/revoke-sessions",
         label: "Session Revoke",
         description:
