@@ -181,6 +181,7 @@ const INTERNAL_TEAM_FEATURE_LABELS: Record<string, string> = {
   wallet_topup: "Apple Pay & Google Pay top-up",
   tier_balance_route: "Hold in Earn tier route",
   cashback_bands: "Cashback bands",
+  card_reveal_sdk: "Card details through the Wirex SDK",
 };
 
 /** How the audit trail names an admin's change to a user's AI API. */

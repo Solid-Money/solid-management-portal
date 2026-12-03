@@ -4668,7 +4668,8 @@ export type InternalTeamFeatureKey =
   | "referral_v4"
   | "wallet_topup"
   | "tier_balance_route"
-  | "cashback_bands";
+  | "cashback_bands"
+  | "card_reveal_sdk";
 
 export interface InternalTeamFeature {
   key: InternalTeamFeatureKey;
