@@ -50,26 +50,36 @@ export default function DebtRefundDialog({
   label,
   size = "sm",
   variant = "outline",
+  showTrigger = true,
 }: {
   debtIds: string[];
   label: string;
   size?: "sm" | "default";
   variant?: "outline" | "default";
+  /**
+   * Whether the button that opens it shows. An open dialog stays open
+   * either way: paying a debt back refreshes the debt list, and the debt is
+   * then no longer one to pay back — the result must stay up until the admin
+   * closes it.
+   */
+  showTrigger?: boolean;
 }) {
   const [open, setOpen] = useState(false);
 
   return (
     <>
-      <Button
-        size={size}
-        variant={variant}
-        onClick={() => setOpen(true)}
-        disabled={debtIds.length === 0}
-        className="cursor-pointer"
-      >
-        <Banknote className="h-4 w-4" />
-        {label}
-      </Button>
+      {showTrigger && (
+        <Button
+          size={size}
+          variant={variant}
+          onClick={() => setOpen(true)}
+          disabled={debtIds.length === 0}
+          className="cursor-pointer"
+        >
+          <Banknote className="h-4 w-4" />
+          {label}
+        </Button>
+      )}
       {/* Mounted only while open: each opening reads a fresh preview and
           starts with an empty reason. */}
       {open && (
@@ -93,8 +103,17 @@ function RefundDialogBody({
 
   const lines = result?.lines ?? preview.data?.lines ?? [];
   const toSend = preview.data?.toSend;
+  // Only against a preview that is current: a refetch that failed, or is
+  // still running, leaves the last data in place, and that is not what the
+  // admin should confirm against.
+  const previewCurrent = preview.isSuccess && !preview.isFetching;
   const canSend =
-    !result && !!toSend && toSend.count > 0 && !!reason.trim() && !refund.isPending;
+    !result &&
+    previewCurrent &&
+    !!toSend &&
+    toSend.count > 0 &&
+    !!reason.trim() &&
+    !refund.isPending;
 
   const confirm = () =>
     refund.mutate(
@@ -131,11 +150,14 @@ function RefundDialogBody({
           </DialogDescription>
         </DialogHeader>
 
-        {preview.isLoading ? (
+        {/* A stored result is shown whatever the preview's refetch after the
+            send does: it is what the admin needs to read, tx hashes and any
+            failures included. */}
+        {!result && preview.isLoading ? (
           <div className="flex h-24 items-center justify-center">
             <Loader2 className="h-5 w-5 animate-spin text-gray-400" />
           </div>
-        ) : preview.isError ? (
+        ) : !result && preview.isError ? (
           <div className="flex items-center justify-between rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
             <span>{preview.error.message || "Could not load the preview."}</span>
             <Button

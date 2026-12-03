@@ -264,18 +264,25 @@ export default function ReferralV4DebtsSection({
                           {canWriteOff && isOpen && (
                             <WriteOffReferralV4DebtDialog debt={debt} />
                           )}
-                          {canWriteOff &&
-                            (debt.refundableUsd !== undefined ||
-                              debt.refund?.status === "failed") && (
-                              <DebtRefundDialog
-                                debtIds={[debt.id]}
-                                label={
-                                  debt.refund?.status === "failed"
-                                    ? "Retry pay back"
-                                    : `Pay back ${formatUsd(debt.refundableUsd ?? 0)}`
-                                }
-                              />
-                            )}
+                          {/* Mounted with the row, whatever its state: the
+                              refresh after a pay-back makes the debt no
+                              longer payable, and must not close the dialog
+                              showing its result. Only the button follows
+                              whether it can be paid back. */}
+                          {canWriteOff && (
+                            <DebtRefundDialog
+                              debtIds={[debt.id]}
+                              showTrigger={
+                                debt.refundableUsd !== undefined ||
+                                debt.refund?.status === "failed"
+                              }
+                              label={
+                                debt.refund?.status === "failed"
+                                  ? "Retry pay back"
+                                  : `Pay back ${formatUsd(debt.refundableUsd ?? 0)}`
+                              }
+                            />
+                          )}
                         </td>
                       </tr>
                       {isExpanded && (

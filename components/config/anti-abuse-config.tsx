@@ -263,7 +263,18 @@ export function AntiAbuseConfigEditor({ config }: { config: AntiAbuseConfig }) {
       >
         <ReferralRulesEditor
           rules={draft.referralRules}
-          defaults={config.defaults.referralRules}
+          defaults={
+            // A backend that reports the hold switch but not its default must
+            // not lose the switch on Restore defaults: it ships on.
+            config.referralRules.holdUnexplainedSpendDrops !== undefined
+              ? {
+                  ...config.defaults.referralRules,
+                  holdUnexplainedSpendDrops:
+                    config.defaults.referralRules.holdUnexplainedSpendDrops ??
+                    true,
+                }
+              : config.defaults.referralRules
+          }
           onChange={(referralRules) => edit((d) => ({ ...d, referralRules }))}
         />
       </ConfigSection>
