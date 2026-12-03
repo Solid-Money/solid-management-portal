@@ -180,6 +180,8 @@ export type DebtRefundState =
   | "retry"
   | "paid"
   | "pending"
+  /** Owed back once a payout it was netted from settles — see `note`. */
+  | "waiting"
   | "not_refundable";
 
 export interface DebtRefundLine {

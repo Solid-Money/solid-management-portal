@@ -33,6 +33,7 @@ const STATE: Record<
   retry: { label: "Failed — will retry", variant: "warning" },
   paid: { label: "Paid back", variant: "success" },
   pending: { label: "Send in progress", variant: "warning" },
+  waiting: { label: "Waiting on a payout", variant: "warning" },
   not_refundable: { label: "Not owed back", variant: "muted" },
 };
 
@@ -258,7 +259,11 @@ function RefundLines({ lines }: { lines: DebtRefundLine[] }) {
         </thead>
         <tbody className="divide-y divide-gray-100">
           {lines.map((line) => {
-            const state = STATE[line.state];
+            // A state this build does not know yet reads as itself, muted.
+            const state = STATE[line.state] ?? {
+              label: line.state,
+              variant: "muted" as const,
+            };
             return (
               <tr key={line.debtId} className="align-top">
                 <td className="px-3 py-2">
