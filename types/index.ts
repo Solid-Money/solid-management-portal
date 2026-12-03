@@ -1473,6 +1473,12 @@ export interface SubscriptionDiscountConfig {
   tier3: TierSubscriptionDiscountConfig;
   /** Grandfathered rates for subscriptions held before the migration ran. */
   legacy?: SubscriptionDiscountLegacy;
+  /**
+   * Merchant aliases shorter than this (once case and punctuation are
+   * stripped) are never matched. Sent by the backend from the matcher's own
+   * rule, so the warning shown while an alias is typed cannot drift from it.
+   */
+  merchantAliasMinLength?: number;
 }
 
 /** One thing the category-rates migration would change. */
@@ -1481,6 +1487,8 @@ export interface SubscriptionCategoryRatesChange {
     | "category-added"
     | "category-rates-changed"
     | "category-aliases-added"
+    | "category-aliases-moved"
+    | "category-codes-added"
     | "tier-default-changed"
     | "legacy-rates-pinned";
   /** Category key, or config key for a tier default. */
@@ -1501,6 +1509,42 @@ export interface SubscriptionCategoryRatesMigrationResult {
   applied: boolean;
   changes: SubscriptionCategoryRatesChange[];
   categories: SubscriptionDiscountCategory[];
+  config: FullRewardsConfig;
+}
+
+/**
+ * One change that brings the stored merchant aliases in line with the shipped
+ * list: an alias to add, an alias filed under another category to move, or a
+ * merchant category code to add.
+ */
+export interface SubscriptionMerchantSyncChange {
+  /** Stable for the same stored config: what Apply posts back. */
+  id: string;
+  kind: "alias-added" | "alias-moved" | "code-added";
+  /** Where the alias or code ends up. */
+  categoryKey: string;
+  categoryLabel: string;
+  /** The alias as shipped, or the merchant category code. */
+  value: string;
+  /** For a move: where it is stored today. */
+  fromCategoryKey?: string;
+  fromCategoryLabel?: string;
+  detail: string;
+}
+
+/** Preview, or what is left after an apply, of the merchant sync. */
+export interface SubscriptionMerchantSyncResult {
+  /** True when this call wrote. */
+  applied: boolean;
+  /** Every stored alias and code already matches the shipped list. */
+  inSync: boolean;
+  changes: SubscriptionMerchantSyncChange[];
+  /** Shipped categories this environment lacks; added by the rates migration, not here. */
+  missingCategories: { key: string; label: string }[];
+  /** After an apply: what was written. */
+  appliedChanges?: SubscriptionMerchantSyncChange[];
+  /** After an apply: ids the live plan no longer had (done, or changed since). */
+  stale?: string[];
   config: FullRewardsConfig;
 }
 
@@ -4857,4 +4901,116 @@ export interface SafeRecoveryAdminUser {
   recoveries: SafeRecoveryView[];
   /** Path in the app where the user moves the funds. */
   appPath: string;
+}
+
+// ── Category cashback re-check (Config → Bulk) ──────────────────────────
+
+/** What to re-check: purchases accrued in a window, optionally narrowed. */
+export interface CategoryRecheckFilters {
+  /** ISO 8601. */
+  from: string;
+  /** ISO 8601. Omitted: now. */
+  to?: string;
+  /** Omitted or empty: every live category. */
+  categoryKeys?: string[];
+  /** Also top up purchases already paid at the regular rate. */
+  includePaid?: boolean;
+  userId?: string;
+  merchantContains?: string;
+}
+
+/**
+ * - `convert` — still held: becomes the subscription discount it should have
+ *   been and pays the category figure on its usual date.
+ * - `top_up` — already paid: a new row pays the difference on the next hourly run.
+ */
+export type CategoryRecheckAction = "convert" | "top_up";
+
+export interface CategoryRecheckRow {
+  cashbackId: string;
+  transactionId: string;
+  userId: string;
+  username?: string;
+  merchantName?: string;
+  merchantCategoryCode?: string;
+  purchasedAt: string;
+  payoutAt?: string;
+  status: string;
+  currency: CashbackCurrency;
+  fiatAmount: string;
+  tier: "core" | "prime" | "ultra";
+  /** `snapshot`: the daily tier snapshot for the purchase day. `current`: today's tier. */
+  tierSource: "snapshot" | "current";
+  category: string;
+  categoryLabel: string;
+  matchedAlias: string;
+  action: CategoryRecheckAction;
+  fromPercentage?: number;
+  rate: number;
+  currentAmount: number;
+  newAmount: number;
+  additional: number;
+}
+
+export type CategoryRecheckSkipReason =
+  | "rate_pinned"
+  | "cashback_band"
+  | "terms_pending"
+  | "payout_due"
+  | "retrying"
+  | "tier_locked"
+  | "category_used"
+  | "category_limit"
+  | "cap_reached"
+  | "no_gain"
+  | "euro_paid"
+  | "already_corrected"
+  | "no_payout_address";
+
+export interface CategoryRecheckSkippedRow {
+  cashbackId: string;
+  transactionId: string;
+  userId: string;
+  merchantName?: string;
+  category: string;
+  categoryLabel: string;
+  status: string;
+  reason: CategoryRecheckSkipReason;
+}
+
+export interface CategoryRecheckTotal {
+  currency: CashbackCurrency;
+  rows: number;
+  additional: number;
+}
+
+export interface CategoryRecheckPlan {
+  filters: CategoryRecheckFilters & {
+    to: string;
+    includePaid: boolean;
+    categoryKeys: string[];
+  };
+  categories: { key: string; label: string }[];
+  disabledReason?: string;
+  scanned: number;
+  matched: number;
+  rows: CategoryRecheckRow[];
+  truncated: boolean;
+  skipped: CategoryRecheckSkippedRow[];
+  skippedByReason: Partial<Record<CategoryRecheckSkipReason, number>>;
+  totals: CategoryRecheckTotal[];
+  generatedAt: string;
+}
+
+export type CategoryRecheckApplySkipReason =
+  | "changed"
+  | "category_used"
+  | "already_topped_up";
+
+export interface CategoryRecheckApplyResult {
+  batchId: string;
+  applied: (CategoryRecheckRow & { topUpTransactionId?: string })[];
+  skipped: { cashbackId: string; reason: CategoryRecheckApplySkipReason }[];
+  totals: CategoryRecheckTotal[];
+  expectedBy?: string;
 }
