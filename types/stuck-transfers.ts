@@ -75,6 +75,8 @@ export interface StuckFundsLocation {
     status?: string;
     txHash?: string;
     amountSent?: string;
+    /** Where a settled bridge's amount came from. */
+    amountBasis?: "delivered" | "guaranteed_minimum";
   };
   feeUsd?: string;
 }
