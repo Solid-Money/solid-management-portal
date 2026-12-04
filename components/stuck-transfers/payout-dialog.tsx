@@ -313,7 +313,9 @@ export default function PayoutDialog({
               ) : (
                 <RefreshCw className="size-4" />
               )}
-              Check on chain
+              {/* Reading the chain can re-send the recorded transfer, so only
+                  an operator does it; anyone else reloads the saved status. */}
+              {canOperate ? "Check on chain" : "Reload status"}
             </Button>
           )}
           <Button variant="outline" onClick={onClose}>

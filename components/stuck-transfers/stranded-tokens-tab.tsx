@@ -280,7 +280,11 @@ function ScanUser({
           value={userId}
           onChange={(event) => setUserId(event.target.value)}
         />
-        <Button disabled={!validId || scan.isPending} onClick={() => scan.mutate()}>
+        <Button
+          disabled={!canOperate || !validId || scan.isPending}
+          title={canOperate ? undefined : "A scan records what it finds: only Stuck transfers operators can run it."}
+          onClick={() => scan.mutate()}
+        >
           {scan.isPending ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
           Scan
         </Button>
