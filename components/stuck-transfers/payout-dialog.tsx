@@ -74,7 +74,12 @@ export default function PayoutDialog({
     onSuccess: (result) => {
       setShown(result);
       invalidate();
-      if (result.status === "succeeded") toast.success("Sent and confirmed on chain");
+      if (result.status === "succeeded")
+        toast.success(
+          result.kind === "bank_deposit_record"
+            ? "Recorded; the deposit is closed"
+            : "Sent and confirmed on chain"
+        );
       else if (result.status === "submitted")
         toast.message("Sent; waiting for the network to confirm it");
       else if (result.status === "failed") toast.error(result.error ?? "Nothing was sent");

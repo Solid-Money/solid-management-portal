@@ -38,6 +38,8 @@ export default function SettingsPanel({ canOperate }: { canOperate: boolean }) {
   );
   const dirty = Object.keys(changes).length > 0;
   const invalid = Object.keys(errors).length > 0;
+  // Discard also clears edits that are invalid and so not yet a change.
+  const edited = Object.keys(draft).length > 0;
 
   const save = useMutation({
     mutationFn: () => updateStuckTransfersSettings(changes),
@@ -73,11 +75,21 @@ export default function SettingsPanel({ canOperate }: { canOperate: boolean }) {
             draft[field.key] ??
             (typeof field.value === "boolean" ? field.value : String(field.value));
           const fieldError = errors[field.key];
+          const labelId = `stuck-setting-${field.key}-label`;
+          const descriptionId = `stuck-setting-${field.key}-description`;
+          const errorId = `stuck-setting-${field.key}-error`;
+          // Editors are locked while a save is in flight, so nothing typed
+          // then is cleared when it completes.
+          const locked = !canOperate || save.isPending;
           return (
             <div key={field.key} className="flex flex-wrap items-start justify-between gap-4 p-4">
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-gray-900">{field.label}</p>
-                <p className="mt-0.5 text-xs text-gray-500">{field.description}</p>
+                <p id={labelId} className="text-sm font-medium text-gray-900">
+                  {field.label}
+                </p>
+                <p id={descriptionId} className="mt-0.5 text-xs text-gray-500">
+                  {field.description}
+                </p>
                 <p className="mt-0.5 text-xs text-gray-400">
                   Default {String(field.defaultValue)}
                   {field.unit ? ` ${field.unit}` : ""}
@@ -88,9 +100,10 @@ export default function SettingsPanel({ canOperate }: { canOperate: boolean }) {
               </div>
               {typeof field.value === "boolean" ? (
                 <Switch
-                  aria-label={field.label}
+                  aria-labelledby={labelId}
+                  aria-describedby={descriptionId}
                   checked={value === true}
-                  disabled={!canOperate}
+                  disabled={locked}
                   onCheckedChange={(checked) =>
                     setDraft((current) => ({ ...current, [field.key]: checked }))
                   }
@@ -100,15 +113,22 @@ export default function SettingsPanel({ canOperate }: { canOperate: boolean }) {
                   <div className="flex items-center gap-2">
                     <Input
                       inputMode="decimal"
+                      aria-labelledby={labelId}
+                      aria-describedby={fieldError ? `${errorId} ${descriptionId}` : descriptionId}
+                      aria-invalid={fieldError ? true : undefined}
                       value={typeof value === "string" ? value : ""}
-                      disabled={!canOperate}
+                      disabled={locked}
                       onChange={(event) =>
                         setDraft((current) => ({ ...current, [field.key]: event.target.value }))
                       }
                     />
                     {field.unit && <span className="text-xs text-gray-500">{field.unit}</span>}
                   </div>
-                  {fieldError && <p className="mt-1 text-xs text-red-600">{fieldError}</p>}
+                  {fieldError && (
+                    <p id={errorId} className="mt-1 text-xs text-red-600">
+                      {fieldError}
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -123,7 +143,7 @@ export default function SettingsPanel({ canOperate }: { canOperate: boolean }) {
           </Button>
           <Button
             variant="outline"
-            disabled={!dirty || save.isPending}
+            disabled={!edited || save.isPending}
             onClick={() => setDraft({})}
           >
             <RotateCcw className="size-4" /> Discard

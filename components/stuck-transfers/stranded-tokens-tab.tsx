@@ -83,9 +83,11 @@ export default function StrandedTokensTab({
     <div className="space-y-6">
       <div className="flex flex-wrap items-end gap-4">
         <div>
-          <Label className="mb-1 block text-xs text-gray-500">Status</Label>
+          <Label htmlFor="stranded-status" className="mb-1 block text-xs text-gray-500">
+            Status
+          </Label>
           <Select value={status} onValueChange={(value) => setStatus(value as StrandedTokenStatus)}>
-            <SelectTrigger className="w-40">
+            <SelectTrigger id="stranded-status" className="w-40">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -236,7 +238,15 @@ export default function StrandedTokensTab({
         />
       </div>
 
-      <DismissDialog token={dismissing} onClose={() => setDismissing(null)} />
+      {/* Keyed by the token, so each dismissal starts with an empty reason. */}
+      <DismissDialog
+        key={dismissing?.id ?? "closed"}
+        token={dismissing}
+        onClose={() => setDismissing(null)}
+        onDismissed={(id) =>
+          setDismissing((current) => (current?.id === id ? null : current))
+        }
+      />
     </div>
   );
 }
@@ -257,7 +267,9 @@ function ScanUser({
   const [userId, setUserId] = useState("");
   const [result, setResult] = useState<StrandedScanResult | null>(null);
   const scan = useMutation({
-    mutationFn: () => scanUserDepositAddresses(userId),
+    // The id scanned travels with the request; the result names that user
+    // even if the field has changed since.
+    mutationFn: (id: string) => scanUserDepositAddresses(id),
     onSuccess: (next) => {
       setResult(next);
       void queryClient.invalidateQueries({ queryKey: ["stuck-transfers", "stranded"] });
@@ -275,6 +287,7 @@ function ScanUser({
       </p>
       <div className="mt-3 flex gap-2">
         <Input
+          aria-label="User id"
           className="font-mono"
           placeholder="User id (24 hex characters)"
           value={userId}
@@ -283,7 +296,7 @@ function ScanUser({
         <Button
           disabled={!canOperate || !validId || scan.isPending}
           title={canOperate ? undefined : "A scan records what it finds: only Stuck transfers operators can run it."}
-          onClick={() => scan.mutate()}
+          onClick={() => scan.mutate(userId.trim())}
         >
           {scan.isPending ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
           Scan
@@ -291,6 +304,11 @@ function ScanUser({
       </div>
       {result && (
         <div className="mt-4 space-y-3 text-sm">
+          <p className="text-xs text-gray-500">
+            Results for{" "}
+            {result.username ? `@${result.username} ` : ""}
+            <span className="font-mono">{result.userId}</span>
+          </p>
           {result.addresses.length === 0 && (
             <p className="text-gray-500">This user has no deposit addresses.</p>
           )}
@@ -374,7 +392,7 @@ function ManualRecovery({
       </p>
       <div className="mt-3 grid gap-2">
         <Select value={String(chainId)} onValueChange={(value) => setChainId(Number(value))}>
-          <SelectTrigger>
+          <SelectTrigger aria-label="Recovery chain">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -386,12 +404,14 @@ function ManualRecovery({
           </SelectContent>
         </Select>
         <Input
+          aria-label="Token contract"
           className="font-mono"
           placeholder="Token contract 0x…"
           value={tokenAddress}
           onChange={(event) => setTokenAddress(event.target.value)}
         />
         <Input
+          aria-label="Deposit address"
           className="font-mono"
           placeholder="Deposit address 0x…"
           value={address}
@@ -412,19 +432,24 @@ function ManualRecovery({
 function DismissDialog({
   token,
   onClose,
+  onDismissed,
 }: {
   token: StrandedTokenRow | null;
   onClose: () => void;
+  /** Closes the dialog only if it still shows the token that was dismissed. */
+  onDismissed: (id: string) => void;
 }) {
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("");
   const dismiss = useMutation({
-    mutationFn: () => dismissStrandedToken(token!.id, reason),
-    onSuccess: () => {
+    // The confirmed token and reason travel with the request, so one that runs
+    // late (paused offline, say) still dismisses exactly what was confirmed.
+    mutationFn: (input: { id: string; reason: string }) =>
+      dismissStrandedToken(input.id, input.reason),
+    onSuccess: (_row, input) => {
       toast.success("Dismissed");
-      setReason("");
       void queryClient.invalidateQueries({ queryKey: ["stuck-transfers", "stranded"] });
-      onClose();
+      onDismissed(input.id);
     },
   });
   if (!token) return null;
@@ -439,6 +464,7 @@ function DismissDialog({
           </DialogDescription>
         </DialogHeader>
         <Textarea
+          aria-label="Reason for dismissing"
           rows={3}
           maxLength={500}
           placeholder="Why (required)"
@@ -452,7 +478,7 @@ function DismissDialog({
           <Button
             variant="destructive"
             disabled={!reason.trim() || dismiss.isPending}
-            onClick={() => dismiss.mutate()}
+            onClick={() => dismiss.mutate({ id: token.id, reason })}
           >
             {dismiss.isPending && <Loader2 className="size-4 animate-spin" />}
             Dismiss
