@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, Eye, Loader2, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -67,7 +67,13 @@ export default function StrandedTokensTab({
 }) {
   const [status, setStatus] = useState<StrandedTokenStatus>("open");
   const [includeSpam, setIncludeSpam] = useState(false);
-  const [dismissing, setDismissing] = useState<StrandedTokenRow | null>(null);
+  // Each opening of the dismiss dialog is its own session, even for the same
+  // token, so a request from an earlier session never closes a later one.
+  const [dismissing, setDismissing] = useState<{
+    token: StrandedTokenRow;
+    session: number;
+  } | null>(null);
+  const dismissSessions = useRef(0);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["stuck-transfers", "stranded", status, includeSpam],
@@ -211,7 +217,9 @@ export default function StrandedTokensTab({
                           size="sm"
                           variant="outline"
                           disabled={!canOperate}
-                          onClick={() => setDismissing(token)}
+                          onClick={() =>
+                            setDismissing({ token, session: ++dismissSessions.current })
+                          }
                         >
                           <Ban className="size-4" /> Dismiss
                         </Button>
@@ -238,13 +246,14 @@ export default function StrandedTokensTab({
         />
       </div>
 
-      {/* Keyed by the token, so each dismissal starts with an empty reason. */}
+      {/* Keyed by the session, so each dismissal starts with an empty reason. */}
       <DismissDialog
-        key={dismissing?.id ?? "closed"}
-        token={dismissing}
+        key={dismissing?.session ?? 0}
+        token={dismissing?.token ?? null}
+        session={dismissing?.session ?? 0}
         onClose={() => setDismissing(null)}
-        onDismissed={(id) =>
-          setDismissing((current) => (current?.id === id ? null : current))
+        onDismissed={(session) =>
+          setDismissing((current) => (current?.session === session ? null : current))
         }
       />
     </div>
@@ -431,25 +440,28 @@ function ManualRecovery({
 
 function DismissDialog({
   token,
+  session,
   onClose,
   onDismissed,
 }: {
   token: StrandedTokenRow | null;
+  session: number;
   onClose: () => void;
-  /** Closes the dialog only if it still shows the token that was dismissed. */
-  onDismissed: (id: string) => void;
+  /** Closes the dialog only if it is still the session the dismissal was confirmed in. */
+  onDismissed: (session: number) => void;
 }) {
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("");
   const dismiss = useMutation({
-    // The confirmed token and reason travel with the request, so one that runs
-    // late (paused offline, say) still dismisses exactly what was confirmed.
-    mutationFn: (input: { id: string; reason: string }) =>
+    // The confirmed token, reason and dialog session travel with the request,
+    // so one that runs late (paused offline, say) still dismisses exactly what
+    // was confirmed and closes only the dialog it came from.
+    mutationFn: (input: { id: string; reason: string; session: number }) =>
       dismissStrandedToken(input.id, input.reason),
     onSuccess: (_row, input) => {
       toast.success("Dismissed");
       void queryClient.invalidateQueries({ queryKey: ["stuck-transfers", "stranded"] });
-      onDismissed(input.id);
+      onDismissed(input.session);
     },
   });
   if (!token) return null;
@@ -478,7 +490,7 @@ function DismissDialog({
           <Button
             variant="destructive"
             disabled={!reason.trim() || dismiss.isPending}
-            onClick={() => dismiss.mutate({ id: token.id, reason })}
+            onClick={() => dismiss.mutate({ id: token.id, reason, session })}
           >
             {dismiss.isPending && <Loader2 className="size-4 animate-spin" />}
             Dismiss
