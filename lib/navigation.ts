@@ -22,6 +22,7 @@ import {
   Image,
   Layers,
   LayoutTemplate,
+  LifeBuoy,
   ListTodo,
   Megaphone,
   Percent,
@@ -221,6 +222,13 @@ export const NAV_GROUPS: NavGroup[] = [
         description:
           "Every production wallet's balance, refills and auto-refill",
         icon: Wallet,
+      },
+      {
+        href: "/stuck-transfers",
+        label: "Stuck transfers",
+        description:
+          "Pay out failed bank deposits and recover tokens stuck at deposit addresses — preview, then confirm",
+        icon: LifeBuoy,
       },
       {
         href: "/landing-apy",
