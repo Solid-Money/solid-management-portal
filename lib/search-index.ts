@@ -39,6 +39,7 @@ import {
   Wallet,
   Workflow,
   Zap,
+  Undo2,
   type LucideIcon,
 } from "lucide-react";
 
@@ -240,6 +241,14 @@ const TREASURY_ENTRIES: SearchEntry[] = [
   action("/wallets#refill-wallets", "Refill wallets", "Treasury › Wallets", Wallet, {
     description: "Red tokens to refill by hand, one at a time",
     keywords: ["top up", "fund", "gas", "empty", "admin wallet", "fuse"],
+  }),
+  section("/tier-refunds#open-refunds", "Refunds waiting for approval", "Treasury › Tier refunds", Undo2, {
+    description: "Approve, send or reject refunds of paid memberships",
+    keywords: ["refund", "prime", "ultra", "membership", "subscription", "approve"],
+  }),
+  section("/tier-refunds#tier-refund-settings", "Tier refund settings", "Treasury › Tier refunds", Undo2, {
+    description: "Refund ceiling, second approval, daily limit, kill switch",
+    keywords: ["refund", "limit", "approval", "kill switch"],
   }),
   action("/wallets#auto-refill", "Auto-refill wallets", "Treasury › Wallets", RefreshCw, {
     description: "Split USDC from the master wallet across the emptiest tokens",

@@ -14,6 +14,15 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import ReevaluateTierLockDialog from "@/components/user/reevaluate-tier-lock-dialog";
+import RefundTierMembershipDialog from "@/components/user/refund-tier-membership-dialog";
+import UserTierRefunds from "@/components/tier-refunds/user-tier-refunds";
+
+/** Memberships a refund can end: open ones, whose tier may still be running. */
+const REFUNDABLE_STATUSES: TierSubscriptionStatus[] = [
+  "active",
+  "past_due",
+  "cancelled",
+];
 
 const TIER_VARIANT: Record<string, "info" | "success"> = {
   prime: "info",
@@ -34,6 +43,7 @@ const STATUS_LABEL: Record<TierSubscriptionStatus, string> = {
   cancelled: "Ends at period end",
   expired: "Ended",
   replaced: "Replaced by upgrade",
+  refunded: "Refunded — ended",
 };
 
 const STATUS_VARIANT: Record<
@@ -45,6 +55,7 @@ const STATUS_VARIANT: Record<
   cancelled: "muted",
   expired: "destructive",
   replaced: "muted",
+  refunded: "muted",
 };
 
 /**
@@ -145,6 +156,12 @@ function SubscriptionRow({
         {formatDateTime(subscription.currentPeriodEnd)}
       </span>
       {replaced && <span className="text-gray-500">{replaced}</span>}
+      {subscription.refund && (
+        <span className="text-gray-500">
+          ${subscription.refund.amountUsd} refunded{" "}
+          {formatDateTime(subscription.refund.refundedAt)}
+        </span>
+      )}
       {subscription.failedAttempts > 0 && (
         <span className="text-amber-700">
           {subscription.failedAttempts} failed charge
@@ -291,11 +308,18 @@ export default function UserTierMembershipCard({
 
             {subscription ? (
               <div className="rounded-md border border-gray-200 p-3">
-                <div className="mb-2 flex items-center gap-2 text-sm font-medium text-gray-900">
-                  Paid membership
-                  <Badge variant={STATUS_VARIANT[subscription.status] ?? "muted"}>
-                    {STATUS_LABEL[subscription.status] ?? subscription.status}
-                  </Badge>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-medium text-gray-900">
+                    Paid membership
+                    <Badge
+                      variant={STATUS_VARIANT[subscription.status] ?? "muted"}
+                    >
+                      {STATUS_LABEL[subscription.status] ?? subscription.status}
+                    </Badge>
+                  </div>
+                  {REFUNDABLE_STATUSES.includes(subscription.status) && (
+                    <RefundTierMembershipDialog userId={userId} />
+                  )}
                 </div>
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-3 @lg:grid-cols-4">
                   <Stat label="Tier" value={subscription.tier} />
@@ -344,6 +368,8 @@ export default function UserTierMembershipCard({
             ) : (
               <p className="text-sm text-gray-500">No paid membership.</p>
             )}
+
+            <UserTierRefunds userId={userId} />
 
             {membership && membership.history.length > 0 && (
               <div>

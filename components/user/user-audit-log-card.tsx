@@ -80,6 +80,12 @@ const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
       variant: "success",
     },
     tier_lock_reevaluated: { label: "Tier lock re-evaluated", variant: "info" },
+    tier_refund_requested: { label: "Tier refund asked for", variant: "warning" },
+    tier_refund_approved: { label: "Tier refund approved", variant: "info" },
+    tier_refund_rejected: { label: "Tier refund rejected", variant: "muted" },
+    tier_refund_sent: { label: "Tier refund sent", variant: "info" },
+    tier_refund_confirmed: { label: "Tier refunded", variant: "success" },
+    tier_refund_failed: { label: "Tier refund transfer failed", variant: "danger" },
     tier_balance_reevaluated: {
       label: "Hold in Earn route re-evaluated",
       variant: "info",
@@ -436,6 +442,18 @@ function detailFor(entry: AdminAuditEntry): string | null {
     return typeof count === "number"
       ? `${formatNumber(count, 0, 0)} unpaid row${count === 1 ? "" : "s"} withheld`
       : null;
+  }
+
+  if (entry.action.startsWith("tier_refund_")) {
+    const amount = stringField(entry, "amountUsd");
+    const txHash = stringField(entry, "txHash");
+    return [
+      amount ? `$${amount}` : null,
+      entry.metadata?.expired === true ? "lapsed without approval" : null,
+      txHash ? `tx ${txHash.slice(0, 10)}…` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ") || null;
   }
 
   if (entry.action === "tier_lock_reevaluated") {

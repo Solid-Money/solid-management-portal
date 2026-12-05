@@ -1,0 +1,259 @@
+/**
+ * Tier refunds (T-453): refunding a user's paid Prime or Ultra membership in
+ * USDC from the Tier Refund Payout Wallet. Mirrors accounts-service
+ * `tier-refunds/dtos/tier-refund.dto.ts`.
+ */
+
+export type TierRefundStatus =
+  | "pending_approval"
+  | "approved"
+  | "sending"
+  | "submitted"
+  | "confirmed"
+  | "failed"
+  | "rejected"
+  | "expired";
+
+export type TierRefundApprovalReason = "above_threshold" | "benefits_paid";
+
+export interface TierRefundEffectResult {
+  ok: boolean;
+  summary: string;
+  detail?: Record<string, unknown>;
+}
+
+export interface TierRefundEffects {
+  cashback?: TierRefundEffectResult;
+  referralBonus?: TierRefundEffectResult;
+  notification?: TierRefundEffectResult;
+}
+
+export interface TierRefundView {
+  id: string;
+  userId: string;
+  username: string | null;
+  subscriptionId: string;
+  tier: string;
+  safeAddress: string;
+  amountUsd: string;
+  paidUsd: string;
+  reason: string;
+  status: TierRefundStatus;
+  approvalRequired: boolean;
+  approvalReasons: TierRefundApprovalReason[];
+  requestedBy: string;
+  requestedAt: string;
+  expiresAt: string | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  rejectedBy: string | null;
+  rejectedAt: string | null;
+  rejectReason: string | null;
+  chainId: number;
+  tokenSymbol: string;
+  tokenAddress: string;
+  payoutWallet: string | null;
+  txHash: string | null;
+  explorerUrl: string | null;
+  previousTxHashes: string[];
+  submittedAt: string | null;
+  membershipEndedAt: string | null;
+  confirmedAt: string | null;
+  failedAt: string | null;
+  failureReason: string | null;
+  lastSendError: string | null;
+  attempts: number;
+  effectsAppliedAt: string | null;
+  effects: TierRefundEffects | null;
+}
+
+export interface TierRefundConfig {
+  enabled: boolean;
+  maxRefundUsd: number;
+  approvalAboveUsd: number;
+  approvalWhenBenefitsPaid: boolean;
+  dailyLimitUsd: number;
+  requestExpiryHours: number;
+  minGasFuse: number;
+  rerateHeldCashback: boolean;
+  cancelReferralBonus: boolean;
+  notifyUser: boolean;
+}
+
+export interface TierRefundWalletStatus {
+  configured: boolean;
+  address: string | null;
+  chainId: number;
+  tokenAddress: string | null;
+  tokenSymbol: string;
+  tokenBalanceUsd: string | null;
+  gasBalanceFuse: string | null;
+  error?: string;
+}
+
+export interface TierRefundOverview {
+  config: TierRefundConfig;
+  revision: string;
+  ranges: Partial<Record<keyof TierRefundConfig, [number, number]>>;
+  updatedAt: string | null;
+  lastChange: string | null;
+  wallet: TierRefundWalletStatus;
+  sentTodayUsd: string;
+  remainingTodayUsd: string;
+  counts: Partial<Record<TierRefundStatus, number>>;
+  open: TierRefundView[];
+  recent: TierRefundView[];
+  /** A change that loosens the rules, waiting for a second team member. */
+  pendingConfigChange: TierRefundConfigRequestView | null;
+}
+
+/** A settings change waiting for a second team member. */
+export interface TierRefundConfigRequestView {
+  id: string;
+  changes: TierRefundConfigChange[];
+  reason: string | null;
+  requestedBy: string;
+  requestedAt: string;
+  expiresAt: string;
+  /** The settings moved since it was asked for: approving it would be refused. */
+  stale: boolean;
+}
+
+export interface TierRefundConfigChange {
+  field: keyof TierRefundConfig;
+  from: unknown;
+  to: unknown;
+}
+
+export interface TierRefundConfigPreview {
+  current: TierRefundConfig;
+  proposed: TierRefundConfig;
+  changes: TierRefundConfigChange[];
+  warnings: string[];
+  revision: string;
+  /** The fields the change loosens. */
+  loosens: (keyof TierRefundConfig)[];
+  /** Saving it waits for a second team member (it loosens the rules). */
+  needsApproval: boolean;
+}
+
+export interface TierRefundConfigUpdate extends Partial<TierRefundConfig> {
+  expectedRevision: string;
+  reason?: string;
+}
+
+export interface TierRefundPayment {
+  kind: "charge" | "transfer";
+  amountUsd: string;
+  at: string;
+  transactionHash: string | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+}
+
+export interface TierRefundCashbackSummary {
+  paidCount: number;
+  paidUsd: number;
+  paidEur: number;
+  heldCount: number;
+  heldUsd: number;
+  heldEur: number;
+  extraPaidUsdEstimate: number;
+  extraPaidEurEstimate: number;
+}
+
+export interface TierRefundFriendBonus {
+  id: string;
+  beneficiaryId: string;
+  tier: string;
+  status: string;
+  amountUsd: number;
+  credited: boolean;
+  open: boolean;
+}
+
+export interface TierRefundHeldCashbackRow {
+  cashbackId: string;
+  transactionId: string;
+  merchantName?: string;
+  status: string;
+  currency: "USD" | "EUR";
+  fiatAmount: string;
+  purchasedAt: string | null;
+  from: { percentage: number; monthlyCap: number | null };
+  to: { percentage: number; monthlyCap: number };
+  fromAmount: number;
+  toAmount: number;
+}
+
+export interface TierRefundHeldCashbackPlan {
+  rows: TierRefundHeldCashbackRow[];
+  skipped: { cashbackId: string; merchantName?: string; reason: string }[];
+  keptTierNotLower?: boolean;
+  reductionUsd: number;
+  reductionEur: number;
+}
+
+export interface TierRefundPreview {
+  userId: string;
+  username: string | null;
+  generatedAt: string;
+  revision: string;
+  subscription: {
+    id: string;
+    tier: string;
+    status: string;
+    safeAddress: string;
+    priceUsd: string;
+    introPriceUsd: string | null;
+    subscribedAt: string;
+    currentPeriodStart: string;
+    currentPeriodEnd: string;
+    nextChargeAt: string | null;
+  } | null;
+  payments: TierRefundPayment[];
+  paidUsd: string;
+  refundableUsd: string;
+  suggestions: {
+    fullUsd: string;
+    unusedUsd: string;
+    netOfExtraCashbackUsd: string | null;
+  };
+  tiers: { current: string; refunded: string; kept: string };
+  benefits: {
+    /** True as well when a source could not be read (`unreadable`). */
+    paidAny: boolean;
+    /** Benefit sources that could not be read, and so count as paid out. */
+    unreadable: string[];
+    cashback: TierRefundCashbackSummary;
+    yieldBoost: { claimCount: number; claimedUsd: number };
+    referralBonuses: TierRefundFriendBonus[] | null;
+  };
+  heldCashbackPlan: TierRefundHeldCashbackPlan | null;
+  policy: {
+    enabled: boolean;
+    maxRefundUsd: number;
+    approvalAboveUsd: number;
+    approvalWhenBenefitsPaid: boolean;
+    approvalReasonsForFull: TierRefundApprovalReason[];
+    dailyLimitUsd: number;
+    sentTodayUsd: string;
+    remainingTodayUsd: string;
+  };
+  wallet: TierRefundWalletStatus;
+  existingRefund: TierRefundView | null;
+  blockers: string[];
+  warnings: string[];
+}
+
+export interface TierRefundRequest {
+  subscriptionId: string;
+  amountUsd: string;
+  reason: string;
+  expectedRevision: string;
+}
+
+export interface TierRefundActionResult {
+  refund: TierRefundView;
+  message: string;
+}
