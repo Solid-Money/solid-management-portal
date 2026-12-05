@@ -98,6 +98,13 @@ function StatusCell({ row }: { row: AdminReferralRewardRow }) {
           {shortDate(row.reinstatedAt)}
         </p>
       )}
+      {row.clawbackHeldAt && row.status === "paid" && (
+        <p className="text-[11px] text-amber-700">
+          Clawback held since {shortDate(row.clawbackHeldAt)} — the
+          friend&apos;s spend fell under the bar with no refund to explain it;
+          nothing is booked against either side
+        </p>
+      )}
       <DebtOffsetLines row={row} />
       <ClawbackLines row={row} />
       {row.payoutTxUrl && (
