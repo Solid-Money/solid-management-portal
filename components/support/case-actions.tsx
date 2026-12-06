@@ -92,8 +92,9 @@ export default function CaseActions({
   // Set when resolving waits for a yes: an open task still tracks the case.
   // It belongs to the case that returned the 428, never to the one on screen later.
   const [openTaskWarning, setOpenTaskWarning] = useState<{ caseId: string; message: string } | null>(null);
-  // The case resolved from this bar: its Reopen takes focus when the resolved view
-  // replaces the bar. Per case, since one CaseActions serves every case in a thread.
+  // The case resolved from this bar: its Reopen takes focus once, when the resolved
+  // view replaces the bar, and the mark is spent. Per case, since one CaseActions
+  // serves every case in a thread; a later remote resolve never moves focus.
   const [justResolved, setJustResolved] = useState<string | null>(null);
 
   const act = useMutation({
@@ -148,7 +149,12 @@ export default function CaseActions({
         <Button
           size="sm"
           variant="outline"
-          autoFocus={justResolved === supportCase.id}
+          ref={(button) => {
+            if (button && justResolved === supportCase.id) {
+              button.focus();
+              setJustResolved(null);
+            }
+          }}
           onClick={() => run({ action: "reopen" })}
           disabled={act.isPending}
         >
