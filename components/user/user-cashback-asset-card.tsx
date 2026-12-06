@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Coins, Loader2, RefreshCw } from "lucide-react";
+import { Coins, ExternalLink, Loader2, RefreshCw } from "lucide-react";
 
 import { NotAvailableYet } from "@/components/referral-v4/not-available";
 import { Badge } from "@/components/ui/badge";
@@ -25,17 +25,22 @@ import {
 import { getUserCashbackAsset } from "@/lib/api";
 import {
   CASHBACK_ASSET_ACCESS_LABELS,
+  CASHBACK_ASSET_REWARD_SOURCE_LABELS,
+  CASHBACK_ASSET_REWARD_STATUS_LABELS,
+  formatCashbackAssetUsd,
   formatResetDate,
 } from "@/lib/cashback-asset";
 import { isNotAvailable } from "@/lib/referral-v4";
-import { formatDateTime } from "@/lib/utils";
+import { formatDateTime, getExplorerTxUrl } from "@/lib/utils";
 import type { CashbackAssetUserView } from "@/types";
 
 /**
- * One user's cashback asset (T-505): whether they have the picker and why,
- * what their rewards are paid in now (their pick, or the default when they
- * never picked or their pick is no longer offered to them), their changes
- * and the month's allowance. "Why am I not getting BTC?" is answered here.
+ * One user's cashback asset (T-505, T-506): whether they have the picker and
+ * why, what their rewards are paid in now (their pick, or the default when
+ * they never picked or their pick is no longer offered to them), their
+ * changes and the month's allowance, and their rewards: what is pending,
+ * ready, processing and claimed, with the latest rows. "Why am I not getting
+ * BTC?" and "Where is my claim?" are answered here.
  */
 export default function UserCashbackAssetCard({ userId }: { userId: string }) {
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
@@ -192,6 +197,129 @@ function CashbackAssetDetails({ view }: { view: CashbackAssetUserView }) {
         </div>
       ) : (
         <p className="text-xs text-gray-500">Never picked.</p>
+      )}
+
+      <CashbackAssetRewards rewards={view.rewards} />
+    </div>
+  );
+}
+
+function CashbackAssetRewards({
+  rewards,
+}: {
+  rewards: CashbackAssetUserView["rewards"] | undefined;
+}) {
+  if (rewards === undefined) return null;
+  if (rewards === null) {
+    return (
+      <p className="text-xs text-gray-500">
+        Could not read this user&apos;s rewards just now.
+      </p>
+    );
+  }
+  const stats: Array<[string, number]> = [
+    ["Pending", rewards.pendingUsd],
+    ["Ready to claim", rewards.readyUsd],
+    ["Processing", rewards.processingUsd],
+    ["Claimed", rewards.claimedUsd],
+  ];
+  return (
+    <div className="space-y-3 border-t border-gray-100 pt-4">
+      <h4 className="text-xs font-medium text-gray-500 uppercase">Rewards</h4>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 @md:grid-cols-4">
+        {stats.map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-xs font-medium text-gray-500 uppercase">
+              {label}
+            </dt>
+            <dd
+              className={
+                label === "Processing" && value > 0
+                  ? "mt-1 text-sm font-semibold text-amber-700"
+                  : "mt-1 text-sm font-semibold text-gray-900"
+              }
+            >
+              {formatCashbackAssetUsd(value)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {rewards.processingUsd > 0 && (
+        <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+          A claim of theirs may have been sent without being confirmed. It
+          stays processing, and is never sent again, until the Cashback Payout
+          Wallet is checked.
+        </p>
+      )}
+      {rewards.recent.length > 0 ? (
+        <div className="overflow-x-auto rounded-md border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Earned</TableHead>
+                <TableHead>Source</TableHead>
+                <TableHead>Asset</TableHead>
+                <TableHead className="text-right">USD</TableHead>
+                <TableHead>Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rewards.recent.map((row) => (
+                <TableRow key={row.id}>
+                  <TableCell className="text-xs">
+                    {formatDateTime(row.earnedAt)}
+                  </TableCell>
+                  <TableCell className="text-xs text-gray-500">
+                    {CASHBACK_ASSET_REWARD_SOURCE_LABELS[row.source] ??
+                      row.source}
+                  </TableCell>
+                  <TableCell className="text-xs">
+                    <span className="font-medium">{row.label}</span>
+                    {row.tokenAmount && (
+                      <span className="ml-1 text-gray-500">
+                        {row.tokenAmount} {row.payoutToken}
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right text-xs">
+                    {formatCashbackAssetUsd(row.usd)}
+                  </TableCell>
+                  <TableCell className="text-xs">
+                    <Badge
+                      variant={
+                        row.status === "ready"
+                          ? "success"
+                          : row.status === "processing"
+                            ? "warning"
+                            : "muted"
+                      }
+                    >
+                      {CASHBACK_ASSET_REWARD_STATUS_LABELS[row.status] ??
+                        row.status}
+                    </Badge>
+                    {row.status === "pending" &&
+                      row.pendingReason === "market_closed" && (
+                        <span className="ml-1 text-gray-500">market closed</span>
+                      )}
+                    {row.txHash && (
+                      <a
+                        href={getExplorerTxUrl(row.txHash, row.chainId)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="ml-1 inline-flex items-center gap-0.5 font-medium text-indigo-600 hover:underline"
+                      >
+                        Transaction
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : (
+        <p className="text-xs text-gray-500">No rewards yet.</p>
       )}
     </div>
   );

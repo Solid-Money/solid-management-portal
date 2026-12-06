@@ -2538,22 +2538,93 @@ export interface CashbackAssetEntry {
   payoutToken: string;
   /** The card's tint, `#RRGGBB`. */
   color: string;
+  /** The yield shown on the card and the rewards screen, in percent; null shows none. */
+  apyPercent: number | null;
   /** ISO alpha-2 codes where it is not offered. */
   blockedCountries: string[];
 }
 
-/** Every line of text the app's picker shows. `{asset}` and `{date}` are filled in. */
+/**
+ * Every line of text the app's picker, rewards, history and claim screens
+ * show (T-505, T-506). Placeholders such as `{asset}` and `{amount}` are
+ * filled in by the app; see `CASHBACK_ASSET_COPY_FIELDS` for each line's.
+ */
 export interface CashbackAssetCopy {
-  entryTitle: string;
-  entrySubtitle: string;
   pickerTitle: string;
-  pickerSubtitle: string;
+  onboardingTitle: string;
+  exampleLead: string;
+  exampleResult: string;
+  feeFreeNote: string;
+  poolNote: string;
+  feeFreeBadge: string;
   confirmLabel: string;
+  onboardingConfirmLabel: string;
   selectedLabel: string;
   limitReachedLabel: string;
+  pickerFootnote: string;
+  onboardingFootnote: string;
+  unavailableBadge: string;
+  unavailableReason: string;
+  unavailableTitle: string;
+  unavailableNote: string;
+  changedToast: string;
+  entryTitle: string;
+  entrySubtitle: string;
+  entryButton: string;
+  rewardsTitle: string;
+  readyLabel: string;
+  pendingPill: string;
+  claimAllLabel: string;
+  minClaimNote: string;
+  assetRowTitle: string;
+  assetRowFeeFree: string;
+  assetRowPartial: string;
+  changeLabel: string;
+  pendingSection: string;
+  claimLabel: string;
+  pendingStatus: string;
+  apyTag: string;
+  marketClosedTag: string;
+  convertingTag: string;
+  marketClosedNote: string;
+  convertingNote: string;
+  historyLink: string;
+  rewardsFootnote: string;
+  emptyTitle: string;
+  emptyBody: string;
+  emptyPickButton: string;
+  emptyInviteButton: string;
+  historyTitle: string;
+  filterAll: string;
+  filterCard: string;
+  filterReferral: string;
+  sourceCard: string;
+  sourceReferral: string;
+  statusReady: string;
+  statusClaimed: string;
+  statusProcessing: string;
+  historyEmpty: string;
+  claimTitle: string;
+  claimAllSubtitle: string;
+  claimOneSubtitle: string;
+  totalLabel: string;
+  claimNote: string;
+  claimPendingNote: string;
+  claimConfirmLabel: string;
+  cancelLabel: string;
   successTitle: string;
   successSubtitle: string;
+  viewTransactionLabel: string;
   successButton: string;
+  processingNote: string;
+  failureTitle: string;
+  failureBody: string;
+  retryLabel: string;
+  closeLabel: string;
+  pendingSheetTitle: string;
+  marketClosedBody: string;
+  convertingBody: string;
+  gotItLabel: string;
 }
 
 export type CashbackAssetCopyField = keyof CashbackAssetCopy;
@@ -2567,10 +2638,18 @@ export interface CashbackAssetConfig {
   defaultAsset: CashbackAssetKey;
   /** The share of a non-FUSE reward that buys FUSE for the referral pool, as a fraction (0–0.5). */
   fuseShare: number;
-  /** Changes a user may make each calendar month (UTC), after their first pick. */
+  /** Changes a user may make each calendar month (UTC), after their first pick; 0 is no limit. */
   maxChangesPerMonth: number;
   /** Tagged team members change without the monthly limit, for testing. */
   teamUnlimitedChanges: boolean;
+  /** The purchase the picker's example and the preview's splits use, USD. */
+  exampleUsd: number;
+  /** Off: users see their rewards but cannot claim them. */
+  claimEnabled: boolean;
+  /** The least a claim may be, USD. */
+  minClaimUsd: number;
+  /** The most one claim may be, USD; 0 is no maximum. */
+  maxClaimUsd: number;
   assets: CashbackAssetEntry[];
   copy: CashbackAssetCopy;
 }
@@ -2603,7 +2682,54 @@ export interface CashbackAssetOverview {
     changesThisMonth: number | null;
     /** Internal team members tagged `cashback_asset`. */
     taggedMembers: number | null;
+    /** The rewards ledger by state (T-506). */
+    rewards: CashbackAssetRewardTotals | null;
   };
+}
+
+/** A rewards ledger row's state. */
+export type CashbackAssetRewardStatus =
+  | "pending"
+  | "claimable"
+  | "claiming"
+  | "claimed"
+  | "refunded";
+
+export type CashbackAssetRewardSource = "card_cashback" | "referral";
+
+/** The rewards ledger added up, everyone's or one user's (T-506). */
+export interface CashbackAssetRewardTotals {
+  /** Waiting to be converted, or for the market to open. */
+  pendingUsd: number;
+  /** Converted, waiting for the user to claim. */
+  readyUsd: number;
+  /** Claimed, transfer not confirmed: an operator checks these. */
+  processingUsd: number;
+  claimedUsd: number;
+  byAsset: Array<{
+    status: CashbackAssetRewardStatus;
+    asset: CashbackAssetKey;
+    count: number;
+    rewardUsd: number;
+  }>;
+}
+
+/** One reward as the app's history shows it. */
+export interface CashbackAssetRewardItem {
+  id: string;
+  source: CashbackAssetRewardSource;
+  asset: CashbackAssetKey;
+  label: string;
+  payoutToken: string;
+  usd: number;
+  /** The token amount, a decimal string; null until converted. */
+  tokenAmount: string | null;
+  status: "pending" | "ready" | "processing" | "claimed";
+  pendingReason: "converting" | "market_closed" | null;
+  earnedAt: string;
+  claimedAt: string | null;
+  txHash: string | null;
+  chainId: number | null;
 }
 
 /** How a reward is split, for an example amount, under the proposed share. */
@@ -2666,6 +2792,10 @@ export interface CashbackAssetUserView {
     limit: number;
     resetsAt: string | null;
   };
+  /** Their rewards (T-506); null when they could not be read. */
+  rewards:
+    | (CashbackAssetRewardTotals & { recent: CashbackAssetRewardItem[] })
+    | null;
 }
 
 /**

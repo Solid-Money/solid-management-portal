@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { CashbackAssetPhonePreview } from "@/components/config/cashback-asset-phone-preview";
 import { ConfigSection, InfoTooltip } from "@/components/config/config-fields";
 import {
   Group,
@@ -55,16 +56,19 @@ import {
   CASHBACK_ASSET_AUDIENCE_LABELS,
   CASHBACK_ASSET_BOUNDS,
   CASHBACK_ASSET_COPY_FIELDS,
+  CASHBACK_ASSET_COPY_GROUPS,
   CASHBACK_ASSET_KEY_NAMES,
   cashbackAssetFieldErrors,
   cashbackAssetPatch,
+  cashbackAssetRewardsByAsset,
   describeCashbackAssetField,
-  fillCashbackAssetCopy,
+  formatCashbackAssetUsd,
   formatCashbackAssetValue,
   fromCashbackAssetDraft,
   missingPlaceholders,
   moveCashbackAsset,
   toCashbackAssetDraft,
+  type CashbackAssetCopyGroup,
   type CashbackAssetDraft,
   type CashbackAssetEntryDraft,
 } from "@/lib/cashback-asset";
@@ -96,13 +100,15 @@ function figure(value: number | null | undefined): React.ReactNode {
 }
 
 /**
- * Config → Rewards → Cashback asset (T-505): the asset users take their
- * cashback and referral rewards in, picked from the app's Rewards tab.
+ * Config → Rewards → Cashback asset (T-505, T-506): the asset users take
+ * their cashback and referral rewards in, and how they claim them.
  *
- * Every value the picker runs on is here: the switches, who sees it, the
- * default, the referral pool's FUSE share, the monthly change limit, each
- * asset (name, line, payout token, colour, countries, order) and every line
- * of copy. Every save goes Preview → confirm against the preview's revision.
+ * Every value the picker and the rewards screens run on is here: the
+ * switches, who sees it, the default, the referral pool's FUSE share, the
+ * monthly change limit, the example amount, the claim rules, each asset
+ * (name, line, APY tag, payout token, colour, countries, order) and every
+ * line of copy, by screen. Every save goes Preview → confirm against the
+ * preview's revision.
  */
 export default function CashbackAssetConfigSection() {
   const queryClient = useQueryClient();
@@ -249,6 +255,19 @@ function CashbackAssetBody({
 
   const releasing = draft.enabled && draft.audience === "everyone";
   const fuseSharePct = errors.fuseShare ? null : Number(draft.fuseShare);
+  const exampleUsd = errors.exampleUsd ? 10 : Number(draft.exampleUsd);
+  const [copyGroup, setCopyGroup] = useState<CashbackAssetCopyGroup>("picker");
+  const copyErrorsIn = (group: CashbackAssetCopyGroup) =>
+    CASHBACK_ASSET_COPY_FIELDS.filter(
+      (spec) => spec.group === group && errors[`copy.${spec.field}`],
+    ).length;
+  const rewards = overview.status.rewards;
+  const rewardRows = rewards
+    ? cashbackAssetRewardsByAsset(
+        rewards,
+        saved.assets.map((entry) => entry.key),
+      )
+    : [];
 
   return (
     <div className="space-y-4">
@@ -325,6 +344,90 @@ function CashbackAssetBody({
           })()}
         />
       </dl>
+
+      <div className="rounded-md border border-gray-100 bg-gray-50 p-3">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 md:grid-cols-4">
+          <Stat
+            label="Ready to claim"
+            value={rewards ? formatCashbackAssetUsd(rewards.readyUsd) : figure(null)}
+          />
+          <Stat
+            label="Pending conversion"
+            value={rewards ? formatCashbackAssetUsd(rewards.pendingUsd) : figure(null)}
+          />
+          <Stat
+            label="Processing"
+            value={
+              rewards ? (
+                <span className={cn(rewards.processingUsd > 0 && "text-amber-700")}>
+                  {formatCashbackAssetUsd(rewards.processingUsd)}
+                </span>
+              ) : (
+                figure(null)
+              )
+            }
+          />
+          <Stat
+            label="Claimed"
+            value={rewards ? formatCashbackAssetUsd(rewards.claimedUsd) : figure(null)}
+          />
+        </dl>
+        {rewards && rewards.processingUsd > 0 && (
+          <p className="mt-2 flex gap-2 text-xs text-amber-800">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            A claim transfer failed in a way that may have gone out. Those
+            rewards stay “processing” and are never sent again until someone
+            checks the Cashback Payout Wallet.
+          </p>
+        )}
+        {rewardRows.length > 0 ? (
+          <div className="mt-3 overflow-x-auto rounded-md border bg-white">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Asset</TableHead>
+                  <TableHead className="text-right">Pending</TableHead>
+                  <TableHead className="text-right">Ready</TableHead>
+                  <TableHead className="text-right">Processing</TableHead>
+                  <TableHead className="text-right">Claimed</TableHead>
+                  <TableHead className="text-right">Rewards</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rewardRows.map((row) => (
+                  <TableRow key={row.asset}>
+                    <TableCell className="font-medium">
+                      {saved.assets.find((entry) => entry.key === row.asset)
+                        ?.label ?? row.asset}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {formatCashbackAssetUsd(row.pendingUsd)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {formatCashbackAssetUsd(row.readyUsd)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {formatCashbackAssetUsd(row.processingUsd)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {formatCashbackAssetUsd(row.claimedUsd)}
+                    </TableCell>
+                    <TableCell className="text-right">{count(row.count)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        ) : (
+          rewards && (
+            <p className="mt-2 text-xs text-gray-500">
+              No rewards on the ledger yet. Rewards are recorded once the
+              conversion pipeline ships; until then tagged members see the
+              empty rewards screen.
+            </p>
+          )
+        )}
+      </div>
 
       {touched && overview.revision !== draftFor && (
         <p className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
@@ -419,7 +522,7 @@ function CashbackAssetBody({
           title="Rules"
           description="What a user gets before they pick, how a reward is split, and how often they may change."
         >
-          <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2 xl:grid-cols-4">
             <div className="space-y-1.5">
               <Label htmlFor="cashback-asset-default">Default asset</Label>
               <select
@@ -452,7 +555,7 @@ function CashbackAssetBody({
               help={
                 fuseSharePct === null
                   ? "Of each reward in an asset other than FUSE."
-                  : `Of a $10 BTC reward, $${formatNumber(fuseSharePct / 10, 2, 0)} buys FUSE for the referral pool and $${formatNumber(10 - fuseSharePct / 10, 2, 0)} buys BTC. FUSE picks have no share.`
+                  : `Of a $${formatNumber(exampleUsd, 2, 0)} BTC reward, $${formatNumber((exampleUsd * fuseSharePct) / 100, 2, 0)} buys FUSE for the referral pool and $${formatNumber(exampleUsd - (exampleUsd * fuseSharePct) / 100, 2, 0)} buys BTC. FUSE picks have no share.`
               }
             />
             <NumberBox
@@ -462,9 +565,56 @@ function CashbackAssetBody({
               onChange={(value) => set("maxChangesPerMonth", value)}
               suffix="a month"
               error={errors.maxChangesPerMonth}
-              help="After the first pick, which is free. Counted per calendar month (UTC). 0: the first pick is final."
+              help="After the first pick, which is free. Counted per calendar month (UTC). 0: no limit."
+            />
+            <NumberBox
+              id="cashback-asset-example-usd"
+              label="Example amount"
+              value={draft.exampleUsd}
+              onChange={(value) => set("exampleUsd", value)}
+              suffix="USD"
+              error={errors.exampleUsd}
+              help="The cashback in the picker's example (“On every $10 of cashback”) and the preview's splits."
             />
           </div>
+        </Group>
+
+        <Group
+          title="Claims"
+          description="Rewards arrive in the yield version of the user's asset and wait until they claim them, from the app's Your rewards screen."
+        >
+          <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-3">
+            <SwitchRow
+              id="cashback-asset-claim-enabled"
+              label="Claims on"
+              checked={draft.claimEnabled}
+              onChange={(value) => set("claimEnabled", value)}
+              help="Off: users still see their rewards, but Claim is refused. Use it to pause claims while the payout wallet is checked."
+            />
+            <NumberBox
+              id="cashback-asset-min-claim"
+              label="Minimum claim"
+              value={draft.minClaimUsd}
+              onChange={(value) => set("minClaimUsd", value)}
+              suffix="USD"
+              error={errors.minClaimUsd}
+              help="Below this, Claim is disabled and the app shows the minimum. Applies to the total of one claim."
+            />
+            <NumberBox
+              id="cashback-asset-max-claim"
+              label="Maximum claim"
+              value={draft.maxClaimUsd}
+              onChange={(value) => set("maxClaimUsd", value)}
+              suffix="USD"
+              error={errors.maxClaimUsd}
+              help="The most one claim may send; a larger one is refused. 0: no maximum."
+            />
+          </div>
+          <p className="mt-3 text-xs text-gray-500">
+            Claims pay USD rewards as soUSD and EUR rewards as soEUR from the
+            Cashback Payout Wallet. Other assets show as ready but cannot be
+            claimed until the conversion pipeline adds their transfers.
+          </p>
         </Group>
 
         <Group
@@ -482,6 +632,7 @@ function CashbackAssetBody({
                   <TableHead>Asset</TableHead>
                   <TableHead>Offered</TableHead>
                   <TableHead>Name and line</TableHead>
+                  <TableHead>APY tag</TableHead>
                   <TableHead>Payout token</TableHead>
                   <TableHead>Colour</TableHead>
                   <TableHead>Blocked countries</TableHead>
@@ -581,6 +732,32 @@ function CashbackAssetBody({
                           }
                         />
                       </TableCell>
+                      <TableCell className="min-w-24">
+                        <div className="flex items-center gap-1">
+                          <Input
+                            type="number"
+                            inputMode="decimal"
+                            min={0}
+                            step="any"
+                            value={entry.apyPercent}
+                            onChange={(event) =>
+                              setAsset(entry.key, {
+                                apyPercent: event.target.value,
+                              })
+                            }
+                            placeholder="None"
+                            aria-label={`${entry.key} APY`}
+                            aria-invalid={
+                              errors[`${at}.apyPercent`] ? true : undefined
+                            }
+                          />
+                          <span className="text-sm text-gray-500">%</span>
+                        </div>
+                        <FieldHelp
+                          error={errors[`${at}.apyPercent`]}
+                          help="Empty: no tag."
+                        />
+                      </TableCell>
                       <TableCell className="min-w-28">
                         <Input
                           value={entry.payoutToken}
@@ -663,57 +840,98 @@ function CashbackAssetBody({
 
         <Group
           title="App copy"
-          description="Every line the picker shows. {asset} is filled with the asset's name and {date} with when the month's changes reset (UTC)."
+          description="Every line the app shows on the picker, the rewards screens and the claim sheets, by screen. Words in braces, like {asset} or {amount}, are filled in by the app; each line's note says which it can use."
         >
+          <div
+            className="mb-4 flex flex-wrap gap-1"
+            role="tablist"
+            aria-label="Screens"
+          >
+            {CASHBACK_ASSET_COPY_GROUPS.map((group) => {
+              const problems = copyErrorsIn(group.key);
+              return (
+                <Button
+                  key={group.key}
+                  type="button"
+                  size="xs"
+                  role="tab"
+                  aria-selected={copyGroup === group.key}
+                  variant={copyGroup === group.key ? "secondary" : "ghost"}
+                  onClick={() => setCopyGroup(group.key)}
+                  className={cn(
+                    "cursor-pointer",
+                    problems > 0 && "text-red-600",
+                  )}
+                >
+                  {group.label}
+                  {problems > 0 && ` (${problems})`}
+                </Button>
+              );
+            })}
+          </div>
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_300px]">
-            <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">
-              {CASHBACK_ASSET_COPY_FIELDS.map((spec) => {
-                const id = `cashback-asset-copy-${spec.field}`;
-                const value = draft.copy[spec.field];
-                const missing = missingPlaceholders(spec.field, value);
-                const error = errors[`copy.${spec.field}`];
-                return (
-                  <div
-                    key={spec.field}
-                    className={cn("space-y-1.5", spec.multiline && "md:col-span-2")}
-                  >
-                    <Label htmlFor={id}>{spec.label}</Label>
-                    {spec.multiline ? (
-                      <Textarea
-                        id={id}
-                        value={value}
-                        maxLength={CASHBACK_ASSET_BOUNDS.copyMax}
-                        onChange={(event) =>
-                          setCopy(spec.field, event.target.value)
+            <div className="space-y-4">
+              <p className="text-xs text-gray-500">
+                {
+                  CASHBACK_ASSET_COPY_GROUPS.find(
+                    (group) => group.key === copyGroup,
+                  )?.help
+                }
+              </p>
+              <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">
+                {CASHBACK_ASSET_COPY_FIELDS.filter(
+                  (spec) => spec.group === copyGroup,
+                ).map((spec) => {
+                  const id = `cashback-asset-copy-${spec.field}`;
+                  const value = draft.copy[spec.field];
+                  const missing = missingPlaceholders(spec.field, value);
+                  const error = errors[`copy.${spec.field}`];
+                  return (
+                    <div
+                      key={spec.field}
+                      className={cn(
+                        "space-y-1.5",
+                        spec.multiline && "md:col-span-2",
+                      )}
+                    >
+                      <Label htmlFor={id}>{spec.label}</Label>
+                      {spec.multiline ? (
+                        <Textarea
+                          id={id}
+                          value={value}
+                          maxLength={CASHBACK_ASSET_BOUNDS.copyMax}
+                          onChange={(event) =>
+                            setCopy(spec.field, event.target.value)
+                          }
+                          rows={2}
+                          aria-invalid={error ? true : undefined}
+                        />
+                      ) : (
+                        <Input
+                          id={id}
+                          value={value}
+                          maxLength={CASHBACK_ASSET_BOUNDS.copyMax}
+                          onChange={(event) =>
+                            setCopy(spec.field, event.target.value)
+                          }
+                          aria-invalid={error ? true : undefined}
+                        />
+                      )}
+                      <FieldHelp
+                        error={error}
+                        warning={
+                          missing.length > 0
+                            ? `Missing ${missing.join(" and ")}: the app will not fill that in.`
+                            : undefined
                         }
-                        rows={2}
-                        aria-invalid={error ? true : undefined}
+                        help={spec.help || undefined}
                       />
-                    ) : (
-                      <Input
-                        id={id}
-                        value={value}
-                        maxLength={CASHBACK_ASSET_BOUNDS.copyMax}
-                        onChange={(event) =>
-                          setCopy(spec.field, event.target.value)
-                        }
-                        aria-invalid={error ? true : undefined}
-                      />
-                    )}
-                    <FieldHelp
-                      error={error}
-                      warning={
-                        missing.length > 0
-                          ? `Missing ${missing.join(" and ")}: the line will not name it.`
-                          : undefined
-                      }
-                      help={spec.help}
-                    />
-                  </div>
-                );
-              })}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-            <PhonePreview draft={draft} />
+            <CashbackAssetPhonePreview draft={draft} group={copyGroup} />
           </div>
         </Group>
       </fieldset>
@@ -863,136 +1081,6 @@ function NumberBox({
   );
 }
 
-/**
- * A rough phone mock of the picker with the form's copy and colours, so an
- * admin sees a line in place before saving. The app is the real rendering.
- */
-function PhonePreview({ draft }: { draft: CashbackAssetDraft }) {
-  const offered = draft.assets.filter((entry) => entry.enabled);
-  const [selected, setSelected] = useState<CashbackAssetKey | null>(null);
-  const [screen, setScreen] = useState<"picker" | "done">("picker");
-  const current =
-    offered.find((entry) => entry.key === selected) ?? offered[0] ?? null;
-  const tint = /^#[0-9A-Fa-f]{6}$/.test(current?.color ?? "")
-    ? current!.color
-    : "#94F27F";
-  const name = current?.label || current?.key || "";
-  // The title names the user's current asset, not the card in view; a user
-  // who never picked has the default.
-  const defaultName =
-    draft.assets.find((entry) => entry.key === draft.defaultAsset)?.label ||
-    draft.defaultAsset;
-
-  return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-medium text-gray-500 uppercase">
-          App preview
-        </span>
-        <div className="flex gap-1">
-          {(["picker", "done"] as const).map((value) => (
-            <Button
-              key={value}
-              type="button"
-              size="xs"
-              variant={screen === value ? "secondary" : "ghost"}
-              onClick={() => setScreen(value)}
-              className="cursor-pointer"
-            >
-              {value === "picker" ? "Picker" : "Done"}
-            </Button>
-          ))}
-        </div>
-      </div>
-      <div className="overflow-hidden rounded-[28px] border-4 border-gray-900 bg-[#0F0F10] p-4 text-white">
-        {screen === "picker" ? (
-          <div className="flex flex-col items-center gap-3">
-            <div
-              className="relative mt-8 h-28 w-44 rounded-2xl"
-              style={{
-                background: `linear-gradient(160deg, ${tint}, #ffffff)`,
-              }}
-            >
-              <div
-                className="absolute -top-6 left-1/2 flex h-12 w-12 -translate-x-1/2 items-center justify-center rounded-full border-2 border-white text-[10px] font-bold text-black shadow"
-                style={{ background: tint }}
-              >
-                {current?.key}
-              </div>
-              <div className="absolute inset-x-0 bottom-3 text-center text-xs font-semibold text-black">
-                {current?.payoutToken}
-              </div>
-            </div>
-            <div className="flex gap-1">
-              {offered.map((entry) => (
-                <button
-                  key={entry.key}
-                  type="button"
-                  onClick={() => setSelected(entry.key)}
-                  className={cn(
-                    "h-1 w-4 cursor-pointer rounded-full",
-                    entry.key === current?.key ? "bg-white" : "bg-white/25",
-                  )}
-                  aria-label={`Show ${entry.label}`}
-                />
-              ))}
-            </div>
-            <div className="text-center text-base font-semibold">
-              {fillCashbackAssetCopy(draft.copy.pickerTitle, {
-                asset: defaultName,
-              })}
-            </div>
-            <p className="text-center text-[11px] leading-snug text-white/60">
-              {draft.copy.pickerSubtitle}
-            </p>
-            <div className="w-full rounded-full bg-[#94F27F] py-2 text-center text-sm font-semibold text-black">
-              {draft.copy.confirmLabel}
-            </div>
-            <div className="text-[10px] text-white/40">
-              Dimmed: “{draft.copy.selectedLabel}” · “
-              {fillCashbackAssetCopy(draft.copy.limitReachedLabel, {
-                date: "Mar 1, 2027",
-              })}
-              ”
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-col items-center gap-3 py-4">
-            <div
-              className="flex h-14 w-14 items-center justify-center rounded-full text-xs font-bold text-black"
-              style={{ background: tint }}
-            >
-              {current?.key}
-            </div>
-            <div className="text-center text-base font-semibold">
-              {fillCashbackAssetCopy(draft.copy.successTitle, { asset: name })}
-            </div>
-            <p className="text-center text-xs text-white/60">
-              {fillCashbackAssetCopy(draft.copy.successSubtitle, {
-                asset: name,
-              })}
-            </p>
-            <div className="mt-2 w-full rounded-full bg-[#94F27F] py-2 text-center text-sm font-semibold text-black">
-              {draft.copy.successButton}
-            </div>
-          </div>
-        )}
-      </div>
-      <div className="rounded-md border border-gray-200 p-2 text-xs">
-        <div className="font-medium text-gray-900">{draft.copy.entryTitle}</div>
-        <div className="text-gray-500">
-          {fillCashbackAssetCopy(draft.copy.entrySubtitle, {
-            asset:
-              draft.assets.find((entry) => entry.key === draft.defaultAsset)
-                ?.label ?? draft.defaultAsset,
-          })}
-        </div>
-        <div className="mt-1 text-[10px] text-gray-400">Rewards tab row</div>
-      </div>
-    </div>
-  );
-}
-
 function PreviewDialog({
   patch,
   preview,
@@ -1121,7 +1209,8 @@ function PreviewDialog({
 
         <div>
           <h5 className="mb-1 text-xs font-medium text-gray-500 uppercase">
-            A ${preview.exampleSplits[0]?.amountUsd ?? 10} reward, under a{" "}
+            A ${preview.exampleSplits[0]?.amountUsd ?? preview.proposed.exampleUsd}{" "}
+            reward, under a{" "}
             {formatCashbackRate(preview.proposed.fuseShare)} FUSE share
           </h5>
           <div className="overflow-x-auto rounded-md border">

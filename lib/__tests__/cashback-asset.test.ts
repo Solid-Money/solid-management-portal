@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  CASHBACK_ASSET_COPY_FIELDS,
+  CASHBACK_ASSET_COPY_GROUPS,
   cashbackAssetFieldErrors,
   cashbackAssetPatch,
+  cashbackAssetRewardsByAsset,
   describeCashbackAssetField,
   fillCashbackAssetCopy,
   formatCashbackAssetValue,
@@ -12,7 +15,15 @@ import {
   parseCountryList,
   toCashbackAssetDraft,
 } from "@/lib/cashback-asset";
-import type { CashbackAssetConfig } from "@/types";
+import type { CashbackAssetConfig, CashbackAssetCopy } from "@/types";
+
+// Every line, carrying the placeholders it is expected to.
+const copy = Object.fromEntries(
+  CASHBACK_ASSET_COPY_FIELDS.map((spec) => [
+    spec.field,
+    [spec.label, ...spec.expects].join(" "),
+  ]),
+) as unknown as CashbackAssetCopy;
 
 const config: CashbackAssetConfig = {
   enabled: true,
@@ -21,6 +32,10 @@ const config: CashbackAssetConfig = {
   fuseShare: 0.1,
   maxChangesPerMonth: 1,
   teamUnlimitedChanges: true,
+  exampleUsd: 10,
+  claimEnabled: true,
+  minClaimUsd: 1,
+  maxClaimUsd: 1000,
   assets: [
     {
       key: "FUSE",
@@ -29,6 +44,7 @@ const config: CashbackAssetConfig = {
       description: "soFUSE",
       payoutToken: "soFUSE",
       color: "#94F27F",
+      apyPercent: 7.5,
       blockedCountries: [],
     },
     {
@@ -38,6 +54,7 @@ const config: CashbackAssetConfig = {
       description: "soBTC",
       payoutToken: "soBTC",
       color: "#F7931A",
+      apyPercent: null,
       blockedCountries: [],
     },
     {
@@ -47,21 +64,11 @@ const config: CashbackAssetConfig = {
       description: "soNVDA",
       payoutToken: "soNVDA",
       color: "#76B900",
+      apyPercent: null,
       blockedCountries: ["US"],
     },
   ],
-  copy: {
-    entryTitle: "Cashback asset",
-    entrySubtitle: "Get your cashback in {asset}",
-    pickerTitle: "Cashback asset: {asset}",
-    pickerSubtitle: "Once a month.",
-    confirmLabel: "Confirm",
-    selectedLabel: "Selected",
-    limitReachedLabel: "You can change again on {date}",
-    successTitle: "{asset} cashback — All set",
-    successSubtitle: "Future purchases earn {asset} cashback",
-    successButton: "Back",
-  },
+  copy,
 };
 
 describe("cashback asset draft", () => {
@@ -83,6 +90,35 @@ describe("cashback asset draft", () => {
       fuseShare: 0.15,
       copy: { pickerTitle: "Pick: {asset}" },
     });
+  });
+
+  it("sends the claim settings and example amount that moved", () => {
+    const draft = toCashbackAssetDraft(config);
+    expect(draft.minClaimUsd).toBe("1");
+    draft.claimEnabled = false;
+    draft.minClaimUsd = "2.5";
+    draft.maxClaimUsd = "0";
+    draft.exampleUsd = "20";
+    expect(cashbackAssetPatch(config, fromCashbackAssetDraft(draft))).toEqual({
+      exampleUsd: 20,
+      claimEnabled: false,
+      minClaimUsd: 2.5,
+      maxClaimUsd: 0,
+    });
+  });
+
+  it("edits an asset's APY tag, empty for none", () => {
+    const draft = toCashbackAssetDraft(config);
+    expect(draft.assets[0].apyPercent).toBe("7.5");
+    expect(draft.assets[1].apyPercent).toBe("");
+    draft.assets[0].apyPercent = "";
+    draft.assets[1].apyPercent = "2";
+    const patch = cashbackAssetPatch(config, fromCashbackAssetDraft(draft));
+    expect(patch.assets?.map((entry) => entry.apyPercent)).toEqual([
+      null,
+      2,
+      null,
+    ]);
   });
 
   it("sends the whole asset list when one asset or the order moves", () => {
@@ -113,14 +149,31 @@ describe("cashback asset draft", () => {
     draft.assets[1].label = "";
     draft.assets[2].blockedCountries = "USA";
     draft.copy.successButton = " ";
+    draft.copy.gotItLabel = "x".repeat(281);
+    draft.assets[2].apyPercent = "140";
+    draft.exampleUsd = "0";
+    draft.minClaimUsd = "";
     expect(Object.keys(cashbackAssetFieldErrors(draft)).sort()).toEqual([
       "assets.BTC.color",
       "assets.BTC.label",
+      "assets.NVDA.apyPercent",
       "assets.NVDA.blockedCountries",
+      "copy.gotItLabel",
       "copy.successButton",
+      "exampleUsd",
       "fuseShare",
       "maxChangesPerMonth",
+      "minClaimUsd",
     ]);
+  });
+
+  it("requires a maximum claim of at least the minimum, or none", () => {
+    const draft = toCashbackAssetDraft(config);
+    draft.minClaimUsd = "50";
+    draft.maxClaimUsd = "20";
+    expect(cashbackAssetFieldErrors(draft).maxClaimUsd).toMatch(/minimum/);
+    draft.maxClaimUsd = "0";
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
   });
 
   it("requires a default that is offered and blocked nowhere", () => {
@@ -153,14 +206,34 @@ describe("cashback asset helpers", () => {
     expect(moveCashbackAsset([1, 2, 3], 2, 5)).toEqual([1, 2, 3]);
   });
 
+  it("groups every copy line under a screen the editor shows", () => {
+    const groups = new Set(CASHBACK_ASSET_COPY_GROUPS.map((group) => group.key));
+    expect(CASHBACK_ASSET_COPY_FIELDS).toHaveLength(75);
+    expect(
+      CASHBACK_ASSET_COPY_FIELDS.every((spec) => groups.has(spec.group)),
+    ).toBe(true);
+    expect(
+      new Set(CASHBACK_ASSET_COPY_FIELDS.map((spec) => spec.field)).size,
+    ).toBe(75);
+  });
+
   it("fills and checks placeholders", () => {
     expect(
       fillCashbackAssetCopy("{asset} cashback — {asset}", { asset: "BTC" }),
     ).toBe("BTC cashback — BTC");
+    expect(
+      fillCashbackAssetCopy("Claim {amount} of {asset}", { amount: "$4.50" }),
+    ).toBe("Claim $4.50 of {asset}");
+    expect(missingPlaceholders("minClaimNote", "Not enough yet")).toEqual([
+      "{min}",
+    ]);
     expect(missingPlaceholders("limitReachedLabel", "Come back later")).toEqual(
       ["{date}"],
     );
-    expect(missingPlaceholders("confirmLabel", "Confirm")).toEqual([]);
+    expect(
+      missingPlaceholders("confirmLabel", "Get cashback in {asset}"),
+    ).toEqual([]);
+    expect(missingPlaceholders("cancelLabel", "Cancel")).toEqual([]);
   });
 
   it("names changes and their values", () => {
@@ -168,8 +241,15 @@ describe("cashback asset helpers", () => {
       "Anthropic stock · Colour",
     );
     expect(describeCashbackAssetField("assets.order")).toBe("Asset order");
-    expect(describeCashbackAssetField("copy.pickerTitle")).toBe(
-      "Picker: title",
+    expect(describeCashbackAssetField("copy.pickerTitle")).toBe("Title");
+    expect(describeCashbackAssetField("assets.FUSE.apyPercent")).toBe(
+      "FUSE · APY tag",
+    );
+    expect(describeCashbackAssetField("maxClaimUsd")).toBe("Maximum claim");
+    expect(formatCashbackAssetValue("maxClaimUsd", 0)).toBe("No maximum");
+    expect(formatCashbackAssetValue("minClaimUsd", 2.5)).toBe("$2.5");
+    expect(formatCashbackAssetValue("assets.FUSE.apyPercent", null)).toBe(
+      "No tag",
     );
     expect(describeCashbackAssetField("fuseShare")).toBe(
       "Referral pool FUSE share",
@@ -179,6 +259,40 @@ describe("cashback asset helpers", () => {
       "None",
     );
     expect(formatCashbackAssetValue("enabled", false)).toBe("Off");
+  });
+
+  it("adds the ledger up per asset, in the settings' order", () => {
+    expect(
+      cashbackAssetRewardsByAsset(
+        {
+          byAsset: [
+            { status: "claimed", asset: "USD", count: 2, rewardUsd: 3.6 },
+            { status: "claimable", asset: "FUSE", count: 3, rewardUsd: 32.1 },
+            { status: "pending", asset: "FUSE", count: 1, rewardUsd: 1.2 },
+            { status: "refunded", asset: "FUSE", count: 1, rewardUsd: 9 },
+            { status: "claiming", asset: "USD", count: 1, rewardUsd: 0.5 },
+          ],
+        },
+        ["FUSE", "USD"],
+      ),
+    ).toEqual([
+      {
+        asset: "FUSE",
+        pendingUsd: 1.2,
+        readyUsd: 32.1,
+        processingUsd: 0,
+        claimedUsd: 0,
+        count: 4,
+      },
+      {
+        asset: "USD",
+        pendingUsd: 0,
+        readyUsd: 0,
+        processingUsd: 0.5,
+        claimedUsd: 3.6,
+        count: 3,
+      },
+    ]);
   });
 
   it("formats the reset date in UTC", () => {
