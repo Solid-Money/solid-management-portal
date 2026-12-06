@@ -99,7 +99,7 @@ export const CASHBACK_ASSET_COPY_FIELDS: ReadonlyArray<{
   {
     field: "pickerTitle",
     label: "Picker: title",
-    help: "Above the cards. {asset} is the card in view.",
+    help: "Under the cards. {asset} is the user's current asset, whichever card they swipe to.",
     expects: ["{asset}"],
   },
   {

@@ -877,6 +877,11 @@ function PhonePreview({ draft }: { draft: CashbackAssetDraft }) {
     ? current!.color
     : "#94F27F";
   const name = current?.label || current?.key || "";
+  // The title names the user's current asset, not the card in view; a user
+  // who never picked has the default.
+  const defaultName =
+    draft.assets.find((entry) => entry.key === draft.defaultAsset)?.label ||
+    draft.defaultAsset;
 
   return (
     <div className="space-y-2">
@@ -902,11 +907,8 @@ function PhonePreview({ draft }: { draft: CashbackAssetDraft }) {
       <div className="overflow-hidden rounded-[28px] border-4 border-gray-900 bg-[#0F0F10] p-4 text-white">
         {screen === "picker" ? (
           <div className="flex flex-col items-center gap-3">
-            <div className="text-center text-base font-semibold">
-              {fillCashbackAssetCopy(draft.copy.pickerTitle, { asset: name })}
-            </div>
             <div
-              className="relative mt-6 h-28 w-44 rounded-2xl"
+              className="relative mt-8 h-28 w-44 rounded-2xl"
               style={{
                 background: `linear-gradient(160deg, ${tint}, #ffffff)`,
               }}
@@ -934,6 +936,11 @@ function PhonePreview({ draft }: { draft: CashbackAssetDraft }) {
                   aria-label={`Show ${entry.label}`}
                 />
               ))}
+            </div>
+            <div className="text-center text-base font-semibold">
+              {fillCashbackAssetCopy(draft.copy.pickerTitle, {
+                asset: defaultName,
+              })}
             </div>
             <p className="text-center text-[11px] leading-snug text-white/60">
               {draft.copy.pickerSubtitle}
