@@ -80,6 +80,23 @@ const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
       variant: "success",
     },
     tier_lock_reevaluated: { label: "Tier lock re-evaluated", variant: "info" },
+    tier_membership_ended: { label: "Membership ended early", variant: "warning" },
+    tier_membership_refund_paid: {
+      label: "Membership refund paid",
+      variant: "success",
+    },
+    tier_refund_policy_updated: {
+      label: "Refund policy changed",
+      variant: "muted",
+    },
+    card_issuer_status_rechecked: {
+      label: "Card partner account re-checked",
+      variant: "info",
+    },
+    card_issuer_closure_settings_updated: {
+      label: "Card partner closure settings changed",
+      variant: "muted",
+    },
     tier_balance_reevaluated: {
       label: "Hold in Earn route re-evaluated",
       variant: "info",
@@ -264,6 +281,49 @@ function detailFor(entry: AdminAuditEntry): string | null {
 
   if (entry.action === "referral_reward_reevaluated") {
     return referralReevaluationDetail(entry);
+  }
+
+  if (entry.action === "tier_membership_ended") {
+    const tier = stringField(entry, "tier");
+    const amount = stringField(entry, "amountUsd");
+    const mode = stringField(entry, "mode");
+    const unused = entry.metadata?.unusedDays;
+    const total = entry.metadata?.totalDays;
+    const parts = [
+      tier,
+      amount && amount !== "0.00" ? `$${amount} refund owed` : "no refund",
+      mode,
+      typeof unused === "number" && typeof total === "number"
+        ? `${unused}/${total} days unused`
+        : null,
+    ].filter(Boolean);
+    return parts.length ? parts.join(" · ") : null;
+  }
+
+  if (entry.action === "tier_membership_refund_paid") {
+    const paid = stringField(entry, "paidAmountUsd");
+    const owed = stringField(entry, "amountUsd");
+    const tx = stringField(entry, "paidTxHash");
+    const parts = [
+      paid ? `$${paid} paid` : null,
+      owed && owed !== paid ? `$${owed} owed` : null,
+      tx ? `tx ${tx.slice(0, 10)}…` : null,
+    ].filter(Boolean);
+    return parts.length ? parts.join(" · ") : null;
+  }
+
+  if (entry.action === "card_issuer_status_rechecked") {
+    const status = stringField(entry, "wirexAccountStatus");
+    const outcome = stringField(entry, "outcome");
+    const changes = entry.metadata?.changes;
+    const parts = [
+      status ? `Wirex: ${status}` : null,
+      outcome,
+      Array.isArray(changes)
+        ? `${changes.length} field${changes.length === 1 ? "" : "s"} changed`
+        : null,
+    ].filter(Boolean);
+    return parts.length ? parts.join(" · ") : null;
   }
 
   if (entry.action === "hidden_activity_restored") {
