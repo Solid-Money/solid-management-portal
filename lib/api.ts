@@ -31,6 +31,8 @@ import {
   TokenLookup,
   KycResetEligibility,
   UserRainSunsetState,
+  SumsubLinkPreview,
+  SumsubLinkResult,
   KycResetResult,
   VirtualAccountOnboardingRetryResult,
   VirtualAccountOnboardingState,
@@ -757,6 +759,31 @@ export const unsuspendUserAccount = (userId: string, reason: string) =>
 export const getUserRainSunset = (userId: string) =>
   api.get<{ data: UserRainSunsetState }>(
     `/admin/v1/users/${userId}/rain-sunset`,
+  );
+
+/**
+ * Preview linking the user's existing Sumsub check to their move to Wirex:
+ * what Sumsub says (read live), what confirming would do, and what blocks it.
+ * Read-only.
+ */
+export const previewSumsubLink = (userId: string) =>
+  api.get<{ data: SumsubLinkPreview }>(
+    `/admin/v1/users/${userId}/sumsub-link`,
+  );
+
+/**
+ * Confirm a preview: link the check, and send an approval to Wirex. Refused
+ * (409) if anything changed since the preview; audited with the reason either
+ * way.
+ */
+export const linkSumsubCheck = (
+  userId: string,
+  previewToken: string,
+  reason: string,
+) =>
+  api.post<{ data: SumsubLinkResult }>(
+    `/admin/v1/users/${userId}/sumsub-link`,
+    { previewToken, reason },
   );
 
 /**

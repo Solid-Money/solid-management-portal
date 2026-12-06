@@ -3,11 +3,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import type {
   GeneralConfig,
+  SumsubLinkConfig,
   UpdateRainRtfConfig,
   UpdateRainSunsetConfig,
+  UpdateSumsubLinkConfig,
 } from "@/types";
 
 export const GENERAL_CONFIG_QUERY_KEY = ["general-config"] as const;
+export const SUMSUB_LINK_QUERY_KEY = ["general-config", "sumsub-link"] as const;
 
 /**
  * The one-off operational settings on Config → General.
@@ -71,6 +74,41 @@ export function useUpdateRainSunsetConfig() {
     },
     onSuccess: (data) => {
       queryClient.setQueryData(GENERAL_CONFIG_QUERY_KEY, data);
+    },
+  });
+}
+
+/**
+ * Existing Sumsub checks: the linking settings and the Rain users whose move
+ * to Wirex waits on a check they already had. Its own request, so a Sumsub
+ * outage or a refused token never blanks the rest of the page.
+ */
+export function useSumsubLinkConfig() {
+  return useQuery<SumsubLinkConfig>({
+    queryKey: SUMSUB_LINK_QUERY_KEY,
+    queryFn: async () => {
+      const response = await api.get<SumsubLinkConfig>(
+        "/admin/v1/general-config/sumsub-link",
+      );
+      return response.data;
+    },
+  });
+}
+
+/** Save the linking settings; the response is the block as it now resolves. */
+export function useUpdateSumsubLinkConfig() {
+  const queryClient = useQueryClient();
+
+  return useMutation<SumsubLinkConfig, Error, UpdateSumsubLinkConfig>({
+    mutationFn: async (changes) => {
+      const response = await api.patch<SumsubLinkConfig>(
+        "/admin/v1/general-config/sumsub-link",
+        changes,
+      );
+      return response.data;
+    },
+    onSuccess: (data) => {
+      queryClient.setQueryData(SUMSUB_LINK_QUERY_KEY, data);
     },
   });
 }
