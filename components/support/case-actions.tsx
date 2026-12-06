@@ -92,26 +92,27 @@ export default function CaseActions({
   // Set when resolving waits for a yes: an open task still tracks the case.
   // It belongs to the case that returned the 428, never to the one on screen later.
   const [openTaskWarning, setOpenTaskWarning] = useState<{ caseId: string; message: string } | null>(null);
-  // After a resolve here, focus lands on Reopen when the resolved view replaces the bar.
-  const [justResolved, setJustResolved] = useState(false);
+  // The case resolved from this bar: its Reopen takes focus when the resolved view
+  // replaces the bar. Per case, since one CaseActions serves every case in a thread.
+  const [justResolved, setJustResolved] = useState<string | null>(null);
 
   const act = useMutation({
     // The case id travels with the request so a late answer never lands on another case.
     mutationFn: ({ caseId, action }: { caseId: string; action: Action }) =>
       runSupportCaseAction(caseId, action),
-    onSuccess: (_data, { action }) => {
+    onSuccess: (_data, { caseId, action }) => {
       void queryClient.invalidateQueries({ queryKey: ["support", "conversation", conversationId] });
       void queryClient.invalidateQueries({ queryKey: ["support", "queue"] });
       void queryClient.invalidateQueries({ queryKey: ["support", "counts"] });
       if (action.action === "resolve") {
         setOpenTaskWarning(null);
-        setJustResolved(true);
+        setJustResolved(caseId);
         toast.success(`Case #${supportCase.number} resolved; the customer is asked to rate it`);
       }
       // A question from before the case was resolved elsewhere must not return after a reopen.
       if (action.action === "reopen") {
         setOpenTaskWarning(null);
-        setJustResolved(false);
+        setJustResolved(null);
       }
       if (action.action === "hand-back-to-ai")
         toast.success(`Case #${supportCase.number} is back with Solid AI`);
@@ -147,7 +148,7 @@ export default function CaseActions({
         <Button
           size="sm"
           variant="outline"
-          autoFocus={justResolved}
+          autoFocus={justResolved === supportCase.id}
           onClick={() => run({ action: "reopen" })}
           disabled={act.isPending}
         >
