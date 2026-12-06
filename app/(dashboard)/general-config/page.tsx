@@ -1,11 +1,13 @@
 "use client";
 
-import { CloudRain, CreditCard, Loader2 } from "lucide-react";
+import { ClipboardList, CloudRain, CreditCard, Loader2 } from "lucide-react";
 
 import { ConfigSection } from "@/components/config/config-fields";
 import { RainRtfConfigSection } from "@/components/config/rain-rtf-config";
 import { RainSunsetConfigSection } from "@/components/config/rain-sunset-config";
+import { WirexQuestionnaireConfigSection } from "@/components/config/wirex-questionnaire-config";
 import { useGeneralConfig } from "@/hooks/use-general-config";
+import { useWirexQuestionnaire } from "@/hooks/use-wirex-questionnaire";
 
 /**
  * Config → General: the settings that are one of a kind.
@@ -21,6 +23,7 @@ import { useGeneralConfig } from "@/hooks/use-general-config";
  */
 export default function GeneralConfigPage() {
   const { data, isLoading, error } = useGeneralConfig();
+  const wirexQuestionnaire = useWirexQuestionnaire();
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -70,6 +73,30 @@ export default function GeneralConfigPage() {
           <RainRtfConfigSection config={data.rainRtf} />
         </ConfigSection>
       ) : null}
+
+      {/* Its own read: a failure here leaves the rest of the page working. */}
+      <ConfigSection
+        id="wirex-questionnaire"
+        title="Wirex questionnaire"
+        description="Wirex's KYC questionnaire for card users: import, rollout, sends to Wirex and reminders"
+        icon={<ClipboardList className="h-5 w-5 text-indigo-600" />}
+        defaultOpen
+      >
+        {wirexQuestionnaire.error ? (
+          <div className="rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+            Could not load the Wirex questionnaire settings.
+          </div>
+        ) : wirexQuestionnaire.data ? (
+          <WirexQuestionnaireConfigSection overview={wirexQuestionnaire.data} />
+        ) : (
+          <div className="flex h-24 items-center justify-center">
+            <Loader2
+              className="h-4 w-4 animate-spin text-gray-400"
+              aria-hidden
+            />
+          </div>
+        )}
+      </ConfigSection>
     </div>
   );
 }
