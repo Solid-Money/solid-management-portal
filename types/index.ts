@@ -2505,6 +2505,169 @@ export interface CashbackBandsUserView {
   purchases: CashbackBandsUserPurchase[];
 }
 
+// --- Cashback asset (T-505) -------------------------------------------------
+
+/**
+ * The asset a user takes their cashback and referral rewards in, picked from
+ * the app's Rewards tab. Staged to internal team members tagged
+ * `cashback_asset` until the audience is switched to `everyone`.
+ */
+export type CashbackAssetKey =
+  | "FUSE"
+  | "USD"
+  | "EUR"
+  | "BTC"
+  | "ANT"
+  | "SPCX"
+  | "AAPL"
+  | "NVDA";
+
+/** `team` = only members tagged `cashback_asset` on Config → Internal team. */
+export type CashbackAssetAudience = "team" | "everyone";
+
+/** One asset in the picker, in the order the app shows them. */
+export interface CashbackAssetEntry {
+  key: CashbackAssetKey;
+  /** Off: not offered to anyone; users who picked it are paid in the default. */
+  enabled: boolean;
+  /** The name on the card (1–24 characters). */
+  label: string;
+  /** One line under the name (up to 80 characters). */
+  description: string;
+  /** The yield-bearing token paid out, e.g. soBTC (1–16 characters). */
+  payoutToken: string;
+  /** The card's tint, `#RRGGBB`. */
+  color: string;
+  /** ISO alpha-2 codes where it is not offered. */
+  blockedCountries: string[];
+}
+
+/** Every line of text the app's picker shows. `{asset}` and `{date}` are filled in. */
+export interface CashbackAssetCopy {
+  entryTitle: string;
+  entrySubtitle: string;
+  pickerTitle: string;
+  pickerSubtitle: string;
+  confirmLabel: string;
+  selectedLabel: string;
+  limitReachedLabel: string;
+  successTitle: string;
+  successSubtitle: string;
+  successButton: string;
+}
+
+export type CashbackAssetCopyField = keyof CashbackAssetCopy;
+
+/** `GET/PATCH /admin/v1/cashback-asset`: the settings. */
+export interface CashbackAssetConfig {
+  /** Master switch: off hides the picker from everyone. */
+  enabled: boolean;
+  audience: CashbackAssetAudience;
+  /** Paid to users who never picked, or whose pick is no longer offered to them. */
+  defaultAsset: CashbackAssetKey;
+  /** The share of a non-FUSE reward that buys FUSE for the referral pool, as a fraction (0–0.5). */
+  fuseShare: number;
+  /** Changes a user may make each calendar month (UTC), after their first pick. */
+  maxChangesPerMonth: number;
+  /** Tagged team members change without the monthly limit, for testing. */
+  teamUnlimitedChanges: boolean;
+  assets: CashbackAssetEntry[];
+  copy: CashbackAssetCopy;
+}
+
+/** A save or preview: the fields that change. `assets` replaces the list; `copy` merges. */
+export type CashbackAssetConfigPatch = Partial<
+  Omit<CashbackAssetConfig, "copy">
+> & {
+  copy?: Partial<CashbackAssetCopy>;
+};
+
+export type CashbackAssetConfigUpdate = CashbackAssetConfigPatch & {
+  expectedRevision: string;
+  confirmation: string;
+  reason?: string;
+};
+
+export interface CashbackAssetOverview {
+  config: CashbackAssetConfig;
+  /** Passed back as `expectedRevision` when saving. */
+  revision: string;
+  updatedAt: string | null;
+  /** The stored settings could not be read; shown as the defaults, switched off. */
+  unreadable: boolean;
+  /** A count that could not be read is null. */
+  status: {
+    /** Users who picked each asset; assets nobody picked are left out. */
+    choices: Partial<Record<CashbackAssetKey, number>> | null;
+    /** Changes counted this UTC month, across every user. */
+    changesThisMonth: number | null;
+    /** Internal team members tagged `cashback_asset`. */
+    taggedMembers: number | null;
+  };
+}
+
+/** How a reward is split, for an example amount, under the proposed share. */
+export interface CashbackAssetExampleSplit {
+  asset: CashbackAssetKey;
+  amountUsd: number;
+  /** Buys FUSE for the referral pool. */
+  poolFuseUsd: number;
+  /** Goes to the user, in their asset. */
+  userUsd: number;
+  route: "deposit" | "buy_fuse" | "swap" | null;
+}
+
+export interface CashbackAssetPreview {
+  current: CashbackAssetConfig;
+  proposed: CashbackAssetConfig;
+  /** Field paths such as `fuseShare`, `assets.BTC.color`, `assets.order`, `copy.pickerTitle`. */
+  changes: Array<{ field: string; from: unknown; to: unknown }>;
+  warnings: string[];
+  revision: string;
+  confirmation: string;
+  exampleSplits: CashbackAssetExampleSplit[];
+  /** Users whose pick the change switches off; null when it could not be read. */
+  affectedChoices: number | null;
+}
+
+export type CashbackAssetAccessReason =
+  | "team"
+  | "everyone"
+  | "not-tagged"
+  | "disabled";
+
+/** `GET /admin/v1/cashback-asset/users/:userId`. */
+export interface CashbackAssetUserView {
+  userId: string;
+  country: string | null;
+  access: { allowed: boolean; reason: CashbackAssetAccessReason };
+  /** What their rewards are paid in now. */
+  effectiveAsset: CashbackAssetKey;
+  isDefault: boolean;
+  /** Their pick, when it is no longer offered to them. */
+  unavailablePick: CashbackAssetKey | null;
+  choice: {
+    asset: CashbackAssetKey;
+    chosenAt: string;
+    month: string;
+    changesInMonth: number;
+    /** Newest first. */
+    history: Array<{
+      asset: CashbackAssetKey;
+      from: CashbackAssetKey | null;
+      at: string;
+      counted: boolean;
+    }>;
+  } | null;
+  offered: CashbackAssetKey[];
+  change: {
+    allowed: boolean;
+    remaining: number | null;
+    limit: number;
+    resetsAt: string | null;
+  };
+}
+
 /**
  * How a cashback row counted toward its month's band, on admin and app
  * cashback rows alike. Rates are FRACTIONS (0.03 = 3%), like the row's own
@@ -4668,7 +4831,8 @@ export type InternalTeamFeatureKey =
   | "referral_v4"
   | "wallet_topup"
   | "tier_balance_route"
-  | "cashback_bands";
+  | "cashback_bands"
+  | "cashback_asset";
 
 export interface InternalTeamFeature {
   key: InternalTeamFeatureKey;

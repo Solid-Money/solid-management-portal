@@ -71,6 +71,11 @@ import {
   TierBalanceRunRequest,
   TierBalanceRunResult,
   TierBalanceUserView,
+  CashbackAssetConfigUpdate,
+  CashbackAssetConfigPatch,
+  CashbackAssetOverview,
+  CashbackAssetPreview,
+  CashbackAssetUserView,
   CashbackBandsConfigUpdate,
   CashbackBandsOverview,
   CashbackBandsPreview,
@@ -1331,6 +1336,50 @@ export const updateCashbackBandsConfig = (body: CashbackBandsConfigUpdate) =>
 export const getUserCashbackBands = (userId: string) =>
   api.get<{ data: CashbackBandsUserView }>(
     `/admin/v1/cashback-bands/users/${encodeURIComponent(userId)}`,
+    { quietErrors: true },
+  );
+
+// --- Config → Rewards: Cashback asset (T-505) -------------------------------
+
+/**
+ * The cashback asset settings and where they stand: picks per asset, this
+ * month's changes, tagged team members. A count the server could not read is
+ * null.
+ *
+ * Quiet: the section says so itself when the backend does not serve it yet.
+ */
+export const getCashbackAssetOverview = () =>
+  api.get<{ data: CashbackAssetOverview }>("/admin/v1/cashback-asset", {
+    quietErrors: true,
+  });
+
+/**
+ * What saving these changes would do — the field diff, warnings, a $10 split
+ * per asset and the users whose pick is switched off — without saving.
+ */
+export const previewCashbackAssetConfig = (body: CashbackAssetConfigPatch) =>
+  api.post<{ data: CashbackAssetPreview }>(
+    "/admin/v1/cashback-asset/preview",
+    body,
+  );
+
+/**
+ * Save what was previewed, with the preview's `revision` as
+ * `expectedRevision` and its `confirmation`. 409: the settings changed since,
+ * or what is sent is not the change that was previewed.
+ */
+export const updateCashbackAssetConfig = (body: CashbackAssetConfigUpdate) =>
+  api.patch<{ data: CashbackAssetOverview }>("/admin/v1/cashback-asset", body);
+
+/**
+ * One user's cashback asset: whether they have the picker and why, what they
+ * are paid in, their picks and the month's change allowance.
+ *
+ * Quiet: a side card on the user page, which shows its own state.
+ */
+export const getUserCashbackAsset = (userId: string) =>
+  api.get<{ data: CashbackAssetUserView }>(
+    `/admin/v1/cashback-asset/users/${encodeURIComponent(userId)}`,
     { quietErrors: true },
   );
 
