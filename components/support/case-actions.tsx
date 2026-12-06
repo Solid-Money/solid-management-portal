@@ -92,6 +92,8 @@ export default function CaseActions({
   // Set when resolving waits for a yes: an open task still tracks the case.
   // It belongs to the case that returned the 428, never to the one on screen later.
   const [openTaskWarning, setOpenTaskWarning] = useState<{ caseId: string; message: string } | null>(null);
+  // After a resolve here, focus lands on Reopen when the resolved view replaces the bar.
+  const [justResolved, setJustResolved] = useState(false);
 
   const act = useMutation({
     // The case id travels with the request so a late answer never lands on another case.
@@ -103,10 +105,14 @@ export default function CaseActions({
       void queryClient.invalidateQueries({ queryKey: ["support", "counts"] });
       if (action.action === "resolve") {
         setOpenTaskWarning(null);
+        setJustResolved(true);
         toast.success(`Case #${supportCase.number} resolved; the customer is asked to rate it`);
       }
       // A question from before the case was resolved elsewhere must not return after a reopen.
-      if (action.action === "reopen") setOpenTaskWarning(null);
+      if (action.action === "reopen") {
+        setOpenTaskWarning(null);
+        setJustResolved(false);
+      }
       if (action.action === "hand-back-to-ai")
         toast.success(`Case #${supportCase.number} is back with Solid AI`);
     },
@@ -138,7 +144,13 @@ export default function CaseActions({
   if (resolved) {
     return (
       <div className="flex items-center gap-2">
-        <Button size="sm" variant="outline" onClick={() => run({ action: "reopen" })} disabled={act.isPending}>
+        <Button
+          size="sm"
+          variant="outline"
+          autoFocus={justResolved}
+          onClick={() => run({ action: "reopen" })}
+          disabled={act.isPending}
+        >
           <RotateCcw /> Reopen
         </Button>
       </div>
