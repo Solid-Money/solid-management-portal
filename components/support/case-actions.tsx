@@ -34,7 +34,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { runSupportCaseAction } from "@/lib/support-api";
+import { describeApiError } from "@/lib/api";
+import { openTaskQuestion, runSupportCaseAction } from "@/lib/support-api";
 import { useSupportSettings } from "@/hooks/use-support";
 import {
   COMPLAINT_LABELS,
@@ -88,6 +89,8 @@ export default function CaseActions({
   const [externalRef, setExternalRef] = useState("");
   const [followUpAt, setFollowUpAt] = useState(() => toLocalInput(nextMorning(null)));
   const [unflagReason, setUnflagReason] = useState("");
+  // Set when resolving waits for a yes: an open task still tracks the case.
+  const [openTaskWarning, setOpenTaskWarning] = useState<string | null>(null);
 
   const act = useMutation({
     mutationFn: (action: Action) => runSupportCaseAction(supportCase.id, action),
@@ -95,9 +98,19 @@ export default function CaseActions({
       void queryClient.invalidateQueries({ queryKey: ["support", "conversation", conversationId] });
       void queryClient.invalidateQueries({ queryKey: ["support", "queue"] });
       void queryClient.invalidateQueries({ queryKey: ["support", "counts"] });
-      if (action.action === "resolve") toast.success(`Case #${supportCase.number} resolved; the customer is asked to rate it`);
+      if (action.action === "resolve") {
+        setOpenTaskWarning(null);
+        toast.success(`Case #${supportCase.number} resolved; the customer is asked to rate it`);
+      }
       if (action.action === "hand-back-to-ai")
         toast.success(`Case #${supportCase.number} is back with Solid AI`);
+    },
+    // Other actions' errors are shown by the API client; resolve asks first.
+    onError: (error, action) => {
+      if (action.action !== "resolve") return;
+      const question = openTaskQuestion(error);
+      if (question) setOpenTaskWarning(question);
+      else toast.error(describeApiError(error));
     },
   });
   const settings = useSupportSettings();
@@ -236,6 +249,24 @@ export default function CaseActions({
       <Button size="sm" className="ml-auto" onClick={() => act.mutate({ action: "resolve" })} disabled={act.isPending}>
         <CheckCircle2 /> Resolve
       </Button>
+
+      <Dialog open={openTaskWarning !== null} onOpenChange={(open) => !open && setOpenTaskWarning(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Case #{supportCase.number} is still on an open task</DialogTitle>
+            <DialogDescription>{openTaskWarning}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpenTaskWarning(null)}>Keep open</Button>
+            <Button
+              disabled={act.isPending}
+              onClick={() => act.mutate({ action: "resolve", body: { confirmOpenTask: true } })}
+            >
+              Resolve anyway
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={escalateOpen} onOpenChange={setEscalateOpen}>
         <DialogContent>
