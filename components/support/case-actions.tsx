@@ -90,7 +90,8 @@ export default function CaseActions({
   const [followUpAt, setFollowUpAt] = useState(() => toLocalInput(nextMorning(null)));
   const [unflagReason, setUnflagReason] = useState("");
   // Set when resolving waits for a yes: an open task still tracks the case.
-  const [openTaskWarning, setOpenTaskWarning] = useState<string | null>(null);
+  // It belongs to the case that returned the 428, never to the one on screen later.
+  const [openTaskWarning, setOpenTaskWarning] = useState<{ caseId: string; message: string } | null>(null);
 
   const act = useMutation({
     mutationFn: (action: Action) => runSupportCaseAction(supportCase.id, action),
@@ -102,6 +103,8 @@ export default function CaseActions({
         setOpenTaskWarning(null);
         toast.success(`Case #${supportCase.number} resolved; the customer is asked to rate it`);
       }
+      // A question from before the case was resolved elsewhere must not return after a reopen.
+      if (action.action === "reopen") setOpenTaskWarning(null);
       if (action.action === "hand-back-to-ai")
         toast.success(`Case #${supportCase.number} is back with Solid AI`);
     },
@@ -109,13 +112,16 @@ export default function CaseActions({
     onError: (error, action) => {
       if (action.action !== "resolve") return;
       const question = openTaskQuestion(error);
-      if (question) setOpenTaskWarning(question);
+      if (question) setOpenTaskWarning({ caseId: supportCase.id, message: question });
+      else if ((error as { response?: { status?: number } })?.response?.status === 401)
+        toast.error("Session expired. Please sign in again.", { id: "session-expired" });
       else toast.error(describeApiError(error));
     },
   });
   const settings = useSupportSettings();
 
   const resolved = supportCase.status === "resolved";
+  const warningForCase = openTaskWarning?.caseId === supportCase.id ? openTaskWarning.message : null;
   const mine = supportCase.assigneeEmail === me;
   // Escalations and complaints stay with a person; the service refuses them too.
   const canHandBack =
@@ -250,14 +256,19 @@ export default function CaseActions({
         <CheckCircle2 /> Resolve
       </Button>
 
-      <Dialog open={openTaskWarning !== null} onOpenChange={(open) => !open && setOpenTaskWarning(null)}>
+      <Dialog
+        open={warningForCase !== null}
+        onOpenChange={(open) => !open && !act.isPending && setOpenTaskWarning(null)}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Case #{supportCase.number} is still on an open task</DialogTitle>
-            <DialogDescription>{openTaskWarning}</DialogDescription>
+            <DialogDescription>{warningForCase}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpenTaskWarning(null)}>Keep open</Button>
+            <Button variant="outline" disabled={act.isPending} onClick={() => setOpenTaskWarning(null)}>
+              Keep open
+            </Button>
             <Button
               disabled={act.isPending}
               onClick={() => act.mutate({ action: "resolve", body: { confirmOpenTask: true } })}
