@@ -7,6 +7,8 @@ import {
   WalletAsset,
   WalletFailuresResponse,
   WalletInfo,
+  WalletPayoutQueueItem,
+  WalletPayoutQueueResponse,
   WalletRole,
   WalletTreasuryAuditEntry,
   WalletTreasurySettings,
@@ -27,6 +29,67 @@ export const getWalletFailures = (
   api
     .get<WalletFailuresResponse>(path(walletName, "failures"), { params })
     .then((response) => response.data);
+
+/** Every payout to a user waiting for a wallet to be topped up, oldest first. */
+export const getPayoutQueue = () =>
+  api
+    .get<WalletPayoutQueueResponse>("/admin/v1/wallets/payout-queue")
+    .then((response) => response.data);
+
+/** The one query the Queue tab and the board's waiting counts share. */
+export const PAYOUT_QUEUE_QUERY_KEY = ["wallets", "payout-queue"] as const;
+
+/** The payouts waiting on one token: any it can be paid from. */
+export const waitingOn = (
+  items: WalletPayoutQueueItem[],
+  walletName: string,
+  chainId: number,
+  asset: WalletAsset
+) =>
+  items.filter(
+    (item) =>
+      item.walletName === walletName &&
+      item.tokens.some(
+        (token) => token.chainId === chainId && token.asset === asset
+      )
+  );
+
+/**
+ * What a waiting payout is waiting on, as people say it: "soUSD on Base or
+ * Fuse", "EURC on Base". Chain names and gas symbols come from the status
+ * read, so they are the ones the board shows.
+ */
+export function waitingOnLabel(
+  wallets: WalletInfo[] | undefined,
+  item: WalletPayoutQueueItem
+): string {
+  const chains = wallets?.find((wallet) => wallet.name === item.walletName)
+    ?.chains;
+  const named = item.tokens.map((token) => {
+    const chain = chains?.find((candidate) => candidate.chainId === token.chainId);
+    return {
+      symbol:
+        token.asset === "gas" ? (chain?.gasTokenSymbol ?? "gas") : token.asset,
+      chain: chain?.chainName ?? `chain ${token.chainId}`,
+    };
+  });
+  const symbols = [...new Set(named.map((token) => token.symbol))];
+  if (symbols.length === 1) {
+    const where = [...new Set(named.map((token) => token.chain))];
+    return `${symbols[0]} on ${where.join(" or ")}`;
+  }
+  return named.map((token) => `${token.symbol} on ${token.chain}`).join(" or ");
+}
+
+/**
+ * "3 users" waiting, by distinct user; "2 payouts" for the rare record with
+ * no user on it, rather than "0 users".
+ */
+export function waitingCount(items: WalletPayoutQueueItem[]): string {
+  const users = new Set(items.map((item) => item.userId).filter(Boolean)).size;
+  const [count, noun] = users > 0 ? [users, "user"] : [items.length, "payout"];
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
 
 /** Set one asset's full amount, or clear it back to the configured default. */
 export const setWalletThreshold = (
