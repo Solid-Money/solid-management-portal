@@ -189,6 +189,8 @@ export function describeLocation(row: StuckBankDepositRow): string {
       return `Bridge to ${location.network} not settled yet — do not pay`;
     case "rain_delivery":
       return `${amount} on ${location.network} (as Rain delivered it${location.feeUsd ? `, less $${location.feeUsd} fee` : ""})`;
+    case "unknown":
+      return `Where the money is could not be worked out — do not pay${location.reason ? ` (${location.reason})` : ""}`;
   }
 }
 

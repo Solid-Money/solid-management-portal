@@ -66,7 +66,12 @@ export interface StuckTransfersAccess {
 export interface StuckFundsLocation {
   chainId: number;
   network: string;
-  basis: "bridge_settled" | "bridge_pending" | "rain_delivery";
+  /**
+   * `unknown`: the backend could not work out where the money is (`reason`
+   * says why); `chainId` and `network` are placeholders then.
+   */
+  basis: "bridge_settled" | "bridge_pending" | "rain_delivery" | "unknown";
+  reason?: string;
   amount?: string;
   amountFormatted?: string;
   bridge?: {

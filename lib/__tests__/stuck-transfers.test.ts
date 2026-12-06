@@ -74,6 +74,18 @@ describe("stuck transfers presentation", () => {
         })
       )
     ).toBe("1176.5 USDC on Ethereum (as Rain delivered it, less $23.5 fee)");
+    expect(
+      describeLocation(
+        row({
+          location: {
+            chainId: 1,
+            network: "Unknown",
+            basis: "unknown",
+            reason: "two bridges match",
+          },
+        })
+      )
+    ).toBe("Where the money is could not be worked out — do not pay (two bridges match)");
   });
 
   it("names the status the way an operator acts on it", () => {
