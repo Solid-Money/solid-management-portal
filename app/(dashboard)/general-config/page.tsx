@@ -82,12 +82,24 @@ export default function GeneralConfigPage() {
         icon={<ClipboardList className="h-5 w-5 text-indigo-600" />}
         defaultOpen
       >
-        {wirexQuestionnaire.error ? (
+        {wirexQuestionnaire.data ? (
+          <>
+            {/* A failed background refetch must not unmount the editor and
+                drop what is half typed; the data it holds is still shown. */}
+            {wirexQuestionnaire.error ? (
+              <div className="mb-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                Could not refresh the Wirex questionnaire settings. Showing the
+                last loaded values.
+              </div>
+            ) : null}
+            <WirexQuestionnaireConfigSection
+              overview={wirexQuestionnaire.data}
+            />
+          </>
+        ) : wirexQuestionnaire.error ? (
           <div className="rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-800">
             Could not load the Wirex questionnaire settings.
           </div>
-        ) : wirexQuestionnaire.data ? (
-          <WirexQuestionnaireConfigSection overview={wirexQuestionnaire.data} />
         ) : (
           <div className="flex h-24 items-center justify-center">
             <Loader2

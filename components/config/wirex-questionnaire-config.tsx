@@ -382,12 +382,20 @@ function SettingControl({
         >
           {options.map((option) => {
             const active = selected.includes(option);
+            // An empty selection is not a setting: it would read as "clear the
+            // override". Keep one chosen; the reset button is how to fall back.
+            const lastSelected = active && selected.length === 1;
             return (
               <button
                 key={option}
                 type="button"
                 aria-pressed={active}
-                disabled={disabled}
+                disabled={disabled || lastSelected}
+                title={
+                  lastSelected
+                    ? "At least one status is needed. Use reset to fall back to the environment or default."
+                    : undefined
+                }
                 onClick={() =>
                   onChange(
                     options

@@ -50,12 +50,17 @@ export function WirexQuestionnaireSubmissions() {
     useState<WirexQuestionnaireSubmission | null>(null);
   const reset = useResetWirexQuestionnaireSubmission();
 
-  const { data, isFetching } = useWirexQuestionnaireSubmissions(
-    { status, page, pageSize: PAGE_SIZE },
-    true,
-  );
+  const { data, isFetching, isError, isPlaceholderData, refetch } =
+    useWirexQuestionnaireSubmissions(
+      { status, page, pageSize: PAGE_SIZE },
+      true,
+    );
   const total = data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  // A completed response can leave the current page past the end (a retry
+  // shrank the list): step back to the last page that exists.
+  if (data && !isPlaceholderData && page > pages) setPage(pages);
 
   const confirmReset = () => {
     if (!resetting) return;
@@ -97,43 +102,63 @@ export function WirexQuestionnaireSubmissions() {
         ))}
       </div>
 
-      <div className="overflow-x-auto rounded-md border border-gray-200 bg-white">
-        <table className="w-full text-xs">
-          <thead className="bg-gray-50 text-left text-gray-500">
-            <tr>
-              <th className="px-3 py-2 font-medium">User</th>
-              <th className="px-3 py-2 font-medium">Status</th>
-              <th className="px-3 py-2 font-medium">Answered in</th>
-              <th className="px-3 py-2 text-right font-medium">Attempts</th>
-              <th className="px-3 py-2 font-medium">Last error</th>
-              <th className="px-3 py-2 font-medium">Reminders</th>
-              <th className="px-3 py-2 font-medium">Updated</th>
-              <th className="px-3 py-2" />
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
-            {(data?.items ?? []).map((row) => (
-              <SubmissionRow
-                key={row.id}
-                row={row}
-                disabled={reset.isPending}
-                onReset={() => setResetting(row)}
-              />
-            ))}
-            {data && data.items.length === 0 ? (
+      {isError && !data ? (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+        >
+          Could not load the users.
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className="cursor-pointer rounded border border-red-300 bg-white px-2 py-0.5 text-xs font-medium text-red-800 hover:bg-red-100"
+          >
+            Retry
+          </button>
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-md border border-gray-200 bg-white">
+          <table className="w-full text-xs">
+            <thead className="bg-gray-50 text-left text-gray-500">
               <tr>
-                <td colSpan={8} className="px-3 py-6 text-center text-gray-400">
-                  No users match.
-                </td>
+                <th className="px-3 py-2 font-medium">User</th>
+                <th className="px-3 py-2 font-medium">Status</th>
+                <th className="px-3 py-2 font-medium">Answered in</th>
+                <th className="px-3 py-2 text-right font-medium">Attempts</th>
+                <th className="px-3 py-2 font-medium">Last error</th>
+                <th className="px-3 py-2 font-medium">Reminders</th>
+                <th className="px-3 py-2 font-medium">Updated</th>
+                <th className="px-3 py-2" />
               </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {(data?.items ?? []).map((row) => (
+                <SubmissionRow
+                  key={row.id}
+                  row={row}
+                  disabled={reset.isPending}
+                  onReset={() => setResetting(row)}
+                />
+              ))}
+              {data && data.items.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={8}
+                    className="px-3 py-6 text-center text-gray-400"
+                  >
+                    No users match.
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div className="flex items-center justify-between text-xs text-gray-500">
         <span>
-          {count(total)} users{isFetching ? " · updating…" : ""}
+          {data ? `${count(total)} users` : "Users unavailable"}
+          {isFetching ? " · updating…" : ""}
         </span>
         <div className="flex items-center gap-2">
           <button

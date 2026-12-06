@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ChangeEvent } from "react";
+import { useRef, useState, type ChangeEvent } from "react";
 import {
   AlertTriangle,
   ChevronDown,
@@ -64,6 +64,13 @@ export function WirexQuestionnaireDefinitionPanel({
   } | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [showQuestions, setShowQuestions] = useState(false);
+  // Bumped whenever the draft input or source changes, so a preview request or
+  // file read that started earlier cannot overwrite what the admin sees now.
+  const draftVersion = useRef(0);
+  const invalidateDraft = () => {
+    draftVersion.current += 1;
+    setResult(null);
+  };
 
   const request: WirexQuestionnaireDefinitionSource | null =
     source === "json"
@@ -76,8 +83,13 @@ export function WirexQuestionnaireDefinitionPanel({
 
   const runPreview = () => {
     if (!request) return;
+    const startedAt = draftVersion.current;
+    setResult(null);
     preview.mutate(request, {
-      onSuccess: (data) => setResult({ request, preview: data }),
+      onSuccess: (data) => {
+        if (draftVersion.current !== startedAt) return;
+        setResult({ request, preview: data });
+      },
     });
   };
 
@@ -85,7 +97,11 @@ export function WirexQuestionnaireDefinitionPanel({
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    setJson(await file.text());
+    const startedAt = ++draftVersion.current;
+    const text = await file.text();
+    // Pasted text, another file or another source took over while reading.
+    if (draftVersion.current !== startedAt) return;
+    setJson(text);
     setResult(null);
   };
 
@@ -192,7 +208,7 @@ export function WirexQuestionnaireDefinitionPanel({
               type="button"
               onClick={() => {
                 setSource(option.value);
-                setResult(null);
+                invalidateDraft();
               }}
               className={`cursor-pointer rounded-full px-2.5 py-1 text-xs transition-colors ${
                 source === option.value
@@ -207,13 +223,13 @@ export function WirexQuestionnaireDefinitionPanel({
 
         {source === "json" ? (
           <div className="space-y-2">
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-50">
+            <label className="focus-within:ring-2 focus-within:ring-indigo-500 inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-50">
               <Upload className="h-3.5 w-3.5" aria-hidden />
               Choose a JSON file
               <input
                 type="file"
                 accept="application/json,.json"
-                className="hidden"
+                className="sr-only"
                 onChange={(event) => void readFile(event)}
               />
             </label>
@@ -224,7 +240,7 @@ export function WirexQuestionnaireDefinitionPanel({
               placeholder="…or paste the questionnaire JSON here"
               onChange={(event) => {
                 setJson(event.target.value);
-                setResult(null);
+                invalidateDraft();
               }}
               className={`w-full font-mono ${INPUT_CLASS}`}
             />
@@ -237,7 +253,7 @@ export function WirexQuestionnaireDefinitionPanel({
             placeholder="Questionnaire id in Sumsub"
             onChange={(event) => {
               setQuestionnaireId(event.target.value);
-              setResult(null);
+              invalidateDraft();
             }}
             className={`w-full max-w-md ${INPUT_CLASS}`}
           />
@@ -263,7 +279,7 @@ export function WirexQuestionnaireDefinitionPanel({
           <PreviewResult
             preview={result.preview}
             unchanged={unchanged}
-            canSave={canSave}
+            canSave={canSave && !preview.isPending}
             saving={confirm.isPending}
             onSave={() => setReviewing(true)}
           />
@@ -414,6 +430,21 @@ function QuestionList({
                     ? ` · ${item.options.length} options`
                     : ""}
                 </span>
+                {item.options.length > 0 ? (
+                  <ul className="mt-0.5 ml-4 list-disc text-gray-500">
+                    {item.options.map((option) => (
+                      <li key={option.value}>
+                        {option.title || option.value}
+                        {option.title && option.title !== option.value ? (
+                          <span className="text-gray-400">
+                            {" "}
+                            · <code>{option.value}</code>
+                          </span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
                 {describeCondition(item.condition) ? (
                   <div className="text-gray-400">
                     {describeCondition(item.condition)}

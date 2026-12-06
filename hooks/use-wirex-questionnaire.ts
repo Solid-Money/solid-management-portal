@@ -40,7 +40,12 @@ export function useWirexQuestionnaire() {
 /** Every write returns the fresh overview; the submissions list goes stale. */
 function useStoreOverview() {
   const queryClient = useQueryClient();
-  return (overview: WirexQuestionnaireOverview) => {
+  return async (overview: WirexQuestionnaireOverview) => {
+    // An overview read already in flight predates this write; cancel it so it
+    // cannot land after and put the old values back.
+    await queryClient.cancelQueries({
+      queryKey: WIREX_QUESTIONNAIRE_QUERY_KEY,
+    });
     queryClient.setQueryData(WIREX_QUESTIONNAIRE_QUERY_KEY, overview);
     void queryClient.invalidateQueries({ queryKey: SUBMISSIONS_QUERY_KEY });
   };
