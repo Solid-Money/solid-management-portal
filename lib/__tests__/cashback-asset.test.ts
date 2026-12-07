@@ -95,6 +95,13 @@ describe("cashback asset draft", () => {
     });
   });
 
+  it("sends every copy line when the saved settings have none", () => {
+    const draft = toCashbackAssetDraft(config);
+    const saved = { ...config, copy: undefined } as unknown as typeof config;
+    const patch = cashbackAssetPatch(saved, fromCashbackAssetDraft(draft));
+    expect(patch.copy).toEqual(copy);
+  });
+
   it("sends the claim settings and example amount that moved", () => {
     const draft = toCashbackAssetDraft(config);
     expect(draft.minClaimUsd).toBe("1");

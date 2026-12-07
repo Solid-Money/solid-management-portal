@@ -278,8 +278,8 @@ export const CASHBACK_ASSET_COPY_FIELDS: ReadonlyArray<{
   {
     field: "unavailableTitle",
     group: "unavailable",
-    label: "Button",
-    help: "In place of the confirm button.",
+    label: "Headline",
+    help: "In place of the example, above the dimmed button.",
     expects: [],
   },
   {
@@ -1149,9 +1149,11 @@ export function cashbackAssetPatch(
     next.assets.length !== saved.assets.length ||
     next.assets.some((entry, index) => !sameEntry(entry, saved.assets[index]));
   if (assetsMoved) patch.assets = next.assets;
+  // A stored config without copy counts as having no saved lines.
+  const savedCopy: Partial<CashbackAssetCopy> = saved.copy ?? {};
   const copy: Partial<CashbackAssetCopy> = {};
   for (const { field } of CASHBACK_ASSET_COPY_FIELDS) {
-    if (next.copy[field] !== saved.copy[field]) copy[field] = next.copy[field];
+    if (next.copy[field] !== savedCopy[field]) copy[field] = next.copy[field];
   }
   if (Object.keys(copy).length > 0) patch.copy = copy;
   return patch;

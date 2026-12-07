@@ -81,12 +81,16 @@ export function CashbackAssetPhonePreview({
     .slice(0, sample.length)
     .map((entry, i) => ({ entry, usd: sample[i] }));
   const readyUsd = ready.reduce((sum, row) => sum + row.usd, 0);
+  // A pending sample on an asset that isn't also ready, when there is one;
+  // with three or fewer assets every one is ready, and an asset can have both,
+  // so the sample falls back to one already shown as ready.
+  const notReady = (entry: (typeof offered)[number]) =>
+    !ready.some((r) => r.entry.key === entry.key);
   const pendingEntry =
-    offered.find(
-      (entry) =>
-        STOCKS.includes(entry.key) &&
-        !ready.some((r) => r.entry.key === entry.key),
-    ) ?? offered[ready.length];
+    offered.find((entry) => STOCKS.includes(entry.key) && notReady(entry)) ??
+    offered.find(notReady) ??
+    offered.find((entry) => STOCKS.includes(entry.key)) ??
+    offered[0];
   const pendingStock = pendingEntry ? STOCKS.includes(pendingEntry.key) : false;
   const copy = draft.copy;
   const fill = fillCashbackAssetCopy;
@@ -224,7 +228,16 @@ export function CashbackAssetPhonePreview({
                 {fill(copy.pendingPill, { amount: usd(SAMPLE_PENDING_USD) })}
               </span>
             </div>
-            {variant === "minimum" ? (
+            {!draft.claimEnabled ? (
+              <>
+                <Pill className="bg-white/10 text-white/40">
+                  {copy.claimAllLabel}
+                </Pill>
+                <p className="text-center text-[9px] text-white/30">
+                  Claims are off: every Claim button is dimmed.
+                </p>
+              </>
+            ) : variant === "minimum" ? (
               <>
                 <Pill className="bg-white/10 text-white/40">
                   {copy.claimAllLabel}
@@ -284,7 +297,12 @@ export function CashbackAssetPhonePreview({
                       {row.entry?.payoutToken}
                     </p>
                   </div>
-                  <span className="rounded-full bg-white/10 px-2 py-1 text-[9px]">
+                  <span
+                    className={cn(
+                      "rounded-full bg-white/10 px-2 py-1 text-[9px]",
+                      !draft.claimEnabled && "text-white/40",
+                    )}
+                  >
                     {copy.claimLabel}
                   </span>
                 </div>
@@ -507,6 +525,12 @@ export function CashbackAssetPhonePreview({
             {fill(copy.claimConfirmLabel, { amount: usd(readyUsd) })}
           </Pill>
           <Pill className="bg-white/10">{copy.cancelLabel}</Pill>
+          {!draft.claimEnabled && (
+            <p className="text-[9px] text-amber-400">
+              Claims are off: users can&apos;t open this sheet until you turn
+              them on.
+            </p>
+          )}
           <p className="text-[9px] text-white/30">
             One asset: “
             {fill(copy.claimOneSubtitle, { asset: nameOf(ready[0]?.entry) })}” ·
