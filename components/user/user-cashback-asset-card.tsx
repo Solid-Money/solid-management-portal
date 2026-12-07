@@ -154,6 +154,16 @@ function CashbackAssetDetails({ view }: { view: CashbackAssetUserView }) {
         </div>
       </dl>
 
+      {!view.access.allowed &&
+        view.choice &&
+        view.choice.asset !== view.effectiveAsset && (
+          <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+            Picked {view.choice.asset}, which applies only while they have the
+            picker: paid in {view.effectiveAsset} until then. Their pick is
+            kept.
+          </p>
+        )}
+
       {view.unavailablePick && (
         <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
           Picked {view.unavailablePick}, which is no longer offered to them

@@ -2690,6 +2690,15 @@ export interface CashbackAssetOverview {
   };
 }
 
+/** What a save answers: the settings as stored now, and its audit trail. */
+export interface CashbackAssetSaveResult extends CashbackAssetOverview {
+  /**
+   * The save stands, but its admin audit log row could not be written. The
+   * server's error log keeps who saved, why and what moved.
+   */
+  auditMissing?: boolean;
+}
+
 /** A rewards ledger row's state. */
 export type CashbackAssetRewardStatus =
   | "pending"

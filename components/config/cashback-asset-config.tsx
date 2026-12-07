@@ -1222,7 +1222,14 @@ function PreviewDialog({
         })
       ).data.data,
     onSuccess: (next) => {
-      toast.success("Cashback asset settings saved");
+      if (next.auditMissing) {
+        toast.warning(
+          "Cashback asset settings saved, but the audit log entry could not be written. The server log has who saved, why and what changed: ask engineering to add it.",
+          { duration: 15000 },
+        );
+      } else {
+        toast.success("Cashback asset settings saved");
+      }
       onSaved(next);
     },
     onError: (error) => {

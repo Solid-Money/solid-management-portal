@@ -74,6 +74,7 @@ import {
   CashbackAssetConfigUpdate,
   CashbackAssetConfigPatch,
   CashbackAssetOverview,
+  CashbackAssetSaveResult,
   CashbackAssetPreview,
   CashbackAssetUserView,
   CashbackBandsConfigUpdate,
@@ -904,9 +905,12 @@ export const resetTwoFactor = (userId: string, reason: string) =>
  * out by this call.
  */
 export const bulkSessionPreview = (userIds: string[]) =>
-  api.post<{ data: BulkSessionPreview }>("/admin/v1/security/sessions/preview", {
-    userIds,
-  });
+  api.post<{ data: BulkSessionPreview }>(
+    "/admin/v1/security/sessions/preview",
+    {
+      userIds,
+    },
+  );
 
 /**
  * Revoke every login session for each listed account: their refresh tokens are
@@ -1025,8 +1029,7 @@ export const removeUserCardCredit = async (
   body: CardCreditAdjustment,
 ) =>
   unwrapData<AdminCardCredit>(
-    (await api.post(`/admin/v1/users/${userId}/card-credit/remove`, body))
-      .data,
+    (await api.post(`/admin/v1/users/${userId}/card-credit/remove`, body)).data,
   );
 
 /**
@@ -1046,7 +1049,10 @@ export const getUserReferralsV4 = async (userId: string) =>
  * Cancel a v4 reward that has not been credited yet (on hold, over the bonus
  * limit, or under review). The reason is required.
  */
-export const cancelReferralV4Reward = async (rewardId: string, reason: string) =>
+export const cancelReferralV4Reward = async (
+  rewardId: string,
+  reason: string,
+) =>
   unwrapData<AdminReferralV4Reward>(
     (
       await api.post(
@@ -1226,19 +1232,19 @@ export const removeInternalTeamMember = (userId: string, reason: string) =>
  */
 export const assignInternalTeamFeature = (
   userId: string,
-  feature: InternalTeamFeatureKey
+  feature: InternalTeamFeatureKey,
 ) =>
   api.post<{ data: InternalTeamMember }>(
-    `/admin/v1/internal-team/${userId}/features/${feature}`
+    `/admin/v1/internal-team/${userId}/features/${feature}`,
   );
 
 /** Take a feature off an internal team member. They stay on the team. */
 export const removeInternalTeamFeature = (
   userId: string,
-  feature: InternalTeamFeatureKey
+  feature: InternalTeamFeatureKey,
 ) =>
   api.delete<{ data: InternalTeamMember }>(
-    `/admin/v1/internal-team/${userId}/features/${feature}`
+    `/admin/v1/internal-team/${userId}/features/${feature}`,
   );
 
 /** Put a removed member back on the internal team. */
@@ -1366,10 +1372,14 @@ export const previewCashbackAssetConfig = (body: CashbackAssetConfigPatch) =>
 /**
  * Save what was previewed, with the preview's `revision` as
  * `expectedRevision` and its `confirmation`. 409: the settings changed since,
- * or what is sent is not the change that was previewed.
+ * or what is sent is not the change that was previewed. `auditMissing`: saved,
+ * but the audit log row could not be written.
  */
 export const updateCashbackAssetConfig = (body: CashbackAssetConfigUpdate) =>
-  api.patch<{ data: CashbackAssetOverview }>("/admin/v1/cashback-asset", body);
+  api.patch<{ data: CashbackAssetSaveResult }>(
+    "/admin/v1/cashback-asset",
+    body,
+  );
 
 /**
  * One user's cashback asset: whether they have the picker and why, what they
