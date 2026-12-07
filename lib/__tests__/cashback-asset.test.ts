@@ -325,6 +325,24 @@ describe("cashback asset helpers", () => {
     expect(fitCashbackAssetSample([], 100, 0)).toEqual([]);
   });
 
+  it("keeps claim limits to whole cents", () => {
+    const draft = toCashbackAssetDraft(config);
+    const errors = cashbackAssetFieldErrors({
+      ...draft,
+      minClaimUsd: "100.005",
+      maxClaimUsd: "100.005",
+    });
+    expect(errors.minClaimUsd).toBeTruthy();
+    expect(errors.maxClaimUsd).toBeTruthy();
+    const fine = cashbackAssetFieldErrors({
+      ...draft,
+      minClaimUsd: "10.1",
+      maxClaimUsd: "0",
+    });
+    expect(fine.minClaimUsd).toBeUndefined();
+    expect(fine.maxClaimUsd).toBeUndefined();
+  });
+
   it("opens settings missing a copy line, with that line flagged", () => {
     const older: Partial<CashbackAssetCopy> = { ...config.copy };
     delete older.settingsRowTitle;

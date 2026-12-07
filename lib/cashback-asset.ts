@@ -978,8 +978,21 @@ export function cashbackAssetFieldErrors(
     return value;
   };
   usd("exampleUsd");
-  const minClaim = usd("minClaimUsd");
-  const maxClaim = usd("maxClaimUsd");
+  // Claims are whole cents, so are their limits: one between two cents could
+  // leave a range no claim fits (both at 100.005).
+  const cents = (field: "minClaimUsd" | "maxClaimUsd") => {
+    const value = usd(field);
+    if (
+      value !== null &&
+      Math.abs(value * 100 - Math.round(value * 100)) > 1e-6
+    ) {
+      errors[field] = "In whole cents, like $1.50.";
+      return null;
+    }
+    return value;
+  };
+  const minClaim = cents("minClaimUsd");
+  const maxClaim = cents("maxClaimUsd");
   if (
     minClaim !== null &&
     maxClaim !== null &&
