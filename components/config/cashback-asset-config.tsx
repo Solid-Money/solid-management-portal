@@ -1224,7 +1224,7 @@ function PreviewDialog({
     onSuccess: (next) => {
       if (next.auditMissing) {
         toast.warning(
-          "Cashback asset settings saved, but their audit log entry could not be marked as applied. It still records who saved and why: ask engineering to mark it applied (the server log names the entry).",
+          "Cashback asset settings saved, but their audit log entry could not be marked as applied yet. It already records who saved and why, and is marked applied automatically within about 15 minutes.",
           { duration: 15000 },
         );
       } else {

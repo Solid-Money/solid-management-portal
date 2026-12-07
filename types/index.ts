@@ -2693,8 +2693,9 @@ export interface CashbackAssetOverview {
 /** What a save answers: the settings as stored now, and its audit trail. */
 export interface CashbackAssetSaveResult extends CashbackAssetOverview {
   /**
-   * The save stands, but its admin audit log row could not be written. The
-   * server's error log keeps who saved, why and what moved.
+   * The save stands, but its admin audit log row (written before the save,
+   * with who saved, why and what moved) could not be marked applied yet. The
+   * server settles it from the save's write id within minutes.
    */
   auditMissing?: boolean;
 }

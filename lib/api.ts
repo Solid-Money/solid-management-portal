@@ -1373,7 +1373,8 @@ export const previewCashbackAssetConfig = (body: CashbackAssetConfigPatch) =>
  * Save what was previewed, with the preview's `revision` as
  * `expectedRevision` and its `confirmation`. 409: the settings changed since,
  * or what is sent is not the change that was previewed. `auditMissing`: saved,
- * but the audit log row could not be written.
+ * but the audit log row could not be marked applied yet (the server settles it
+ * within minutes).
  */
 export const updateCashbackAssetConfig = (body: CashbackAssetConfigUpdate) =>
   api.patch<{ data: CashbackAssetSaveResult }>(
