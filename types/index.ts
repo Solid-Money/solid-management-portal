@@ -2694,8 +2694,9 @@ export interface CashbackAssetOverview {
 export interface CashbackAssetSaveResult extends CashbackAssetOverview {
   /**
    * The save stands, but its admin audit log row (written before the save,
-   * with who saved, why and what moved) could not be marked applied yet. The
-   * server settles it from the save's write id within minutes.
+   * with who saved, why and what moved) could not be marked applied yet. A
+   * periodic server check settles it from the save's write id; it runs on no
+   * set time.
    */
   auditMissing?: boolean;
 }
