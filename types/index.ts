@@ -5277,3 +5277,118 @@ export interface SafeRecoveryAdminUser {
   /** Path in the app where the user moves the funds. */
   appPath: string;
 }
+
+/**
+ * Config → Sign-in codes: the email codes Turnkey sends for signup, passkey
+ * recovery and email changes. Same layered settings as Rain RTF: the dashboard
+ * value, then the deployment's environment, then the published default.
+ */
+export type TurnkeyOtpSettingSource = "database" | "environment" | "default";
+
+/** The flows that send a code. `generic` is an in-app email change. */
+export type TurnkeyOtpFlow = "signup" | "recovery" | "generic";
+
+export type TurnkeyOtpSettingField =
+  | "plaintextBridgeEnabled"
+  | "codeSeconds"
+  | "recoverySessionProfileId"
+  | "recoverySessionSeconds"
+  | "verificationTokenSeconds"
+  | "appName"
+  | "logoUrl"
+  | "templateId";
+
+export type TurnkeyOtpSettingKind = "switch" | "text" | "seconds" | "url";
+
+export interface TurnkeyOtpSetting {
+  /** The environment variable that sets it outside the dashboard. */
+  name: string;
+  configKey: string;
+  field: TurnkeyOtpSettingField;
+  kind: TurnkeyOtpSettingKind;
+  label: string;
+  description: string;
+  stored: string | null;
+  environment: string | null;
+  publishedDefault: string | null;
+  effective: string;
+  source: TurnkeyOtpSettingSource;
+  /** Bounds for `seconds` settings. */
+  min?: number;
+  max?: number;
+}
+
+export interface TurnkeyOtpSettings {
+  plaintextBridgeEnabled: boolean;
+  codeSeconds: number;
+  recoverySessionProfileId: string | null;
+  recoverySessionSeconds: number;
+  verificationTokenSeconds: number;
+  appName: string;
+  logoUrl: string;
+  templateId: string | null;
+}
+
+/**
+ * How codes reached Turnkey: `encrypted` on the device (current builds),
+ * `bridged` sent as typed by an older build and encrypted by the server, or
+ * `refused` sent as typed while the bridge was off.
+ */
+export interface TurnkeyOtpUsageCounts {
+  encrypted: number;
+  bridged: number;
+  refused: number;
+}
+
+export interface TurnkeyOtpUsage {
+  days: number;
+  totals: TurnkeyOtpUsageCounts;
+  byFlow: Record<TurnkeyOtpFlow, TurnkeyOtpUsageCounts>;
+  /** One row per UTC day, oldest first, including days with no codes. */
+  byDay: Array<TurnkeyOtpUsageCounts & { day: string }>;
+}
+
+export interface TurnkeyOtpConfig {
+  settings: TurnkeyOtpSetting[];
+  resolved: TurnkeyOtpSettings;
+  usage: TurnkeyOtpUsage;
+}
+
+/**
+ * An edit. A missing field is left as it is; `null` clears the stored value
+ * and hands the setting back to the environment.
+ */
+export interface UpdateTurnkeyOtpSettings {
+  plaintextBridgeEnabled?: boolean | null;
+  codeSeconds?: number | null;
+  recoverySessionProfileId?: string | null;
+  recoverySessionSeconds?: number | null;
+  verificationTokenSeconds?: number | null;
+  appName?: string | null;
+  logoUrl?: string | null;
+  templateId?: string | null;
+}
+
+export interface TurnkeyOtpSettingChange {
+  field: TurnkeyOtpSettingField;
+  label: string;
+  from: string;
+  fromSource: TurnkeyOtpSettingSource;
+  to: string;
+  toSource: TurnkeyOtpSettingSource;
+}
+
+export interface TurnkeyOtpWarning {
+  field: TurnkeyOtpSettingField;
+  /** `critical` asks for a second look before saving. */
+  level: "info" | "warning" | "critical";
+  message: string;
+}
+
+/** What saving an edit would do, without saving it. */
+export interface TurnkeyOtpPreview {
+  changes: TurnkeyOtpSettingChange[];
+  warnings: TurnkeyOtpWarning[];
+  resolvedAfter: TurnkeyOtpSettings;
+  usage: TurnkeyOtpUsage;
+}
