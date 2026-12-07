@@ -298,13 +298,13 @@ describe("cashback asset helpers", () => {
     const groups = new Set(
       CASHBACK_ASSET_COPY_GROUPS.map((group) => group.key),
     );
-    expect(CASHBACK_ASSET_COPY_FIELDS).toHaveLength(76);
+    expect(CASHBACK_ASSET_COPY_FIELDS).toHaveLength(77);
     expect(
       CASHBACK_ASSET_COPY_FIELDS.every((spec) => groups.has(spec.group)),
     ).toBe(true);
     expect(
       new Set(CASHBACK_ASSET_COPY_FIELDS.map((spec) => spec.field)).size,
-    ).toBe(76);
+    ).toBe(77);
   });
 
   it("fills and checks placeholders", () => {

@@ -522,6 +522,14 @@ export function CashbackAssetPhonePreview({
           <p className="text-[9px] text-white/30">
             Partly confirming: “{copy.processingNote}”
           </p>
+          <p className="text-[9px] text-white/30">
+            Partly not sent: “
+            {fill(copy.claimPartialNote, {
+              amount: usd(ready[ready.length - 1]?.usd ?? 0),
+              assets: ready[ready.length - 1]?.entry.label ?? "",
+            })}
+            ”
+          </p>
         </div>,
       ),
     failure: () =>

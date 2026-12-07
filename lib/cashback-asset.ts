@@ -648,6 +648,14 @@ export const CASHBACK_ASSET_COPY_FIELDS: ReadonlyArray<{
     multiline: true,
   },
   {
+    field: "claimPartialNote",
+    group: "success",
+    label: "Partly not sent",
+    help: "When part of the claim could not be sent and is claimable again. {amount} is what was not sent, {assets} which assets.",
+    expects: ["{amount}"],
+    multiline: true,
+  },
+  {
     field: "failureTitle",
     group: "failure",
     label: "Title",
