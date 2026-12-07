@@ -7,6 +7,7 @@ import {
   cashbackAssetRewardsByAsset,
   describeCashbackAssetField,
   fillCashbackAssetCopy,
+  fitCashbackAssetSample,
   formatCashbackAssetValue,
   formatResetDate,
   fromCashbackAssetDraft,
@@ -297,6 +298,31 @@ describe("cashback asset helpers", () => {
     expect(
       draft.assets.find((entry) => entry.key === "BTC")?.blockedCountries,
     ).toBe("");
+    // Saving it untouched changes nothing.
+    expect(cashbackAssetPatch(stored, fromCashbackAssetDraft(draft))).toEqual(
+      {},
+    );
+  });
+
+  it("fits the sample between the minimum and maximum claim, to the cent", () => {
+    const sample = [32.1, 10.72, 4.5];
+    const cents = (values: number[]) =>
+      Math.round(values.reduce((sum, value) => sum + value, 0) * 100);
+    // Already within: unchanged, not rounded.
+    expect(fitCashbackAssetSample(sample, 10, 0)).toEqual(sample);
+    expect(fitCashbackAssetSample(sample, 0, 100)).toEqual(sample);
+    // Under the minimum: scaled up to it exactly, never past the maximum.
+    expect(cents(fitCashbackAssetSample(sample, 100, 0))).toBe(10000);
+    expect(cents(fitCashbackAssetSample(sample, 100, 100))).toBe(10000);
+    expect(cents(fitCashbackAssetSample(sample, 99.99, 0))).toBe(9999);
+    // Over the maximum: scaled down to it exactly.
+    expect(cents(fitCashbackAssetSample(sample, 0, 20))).toBe(2000);
+    // In whole cents.
+    const fitted = fitCashbackAssetSample(sample, 100, 0);
+    expect(fitted.map((value) => Math.round(value * 100) / 100)).toEqual(
+      fitted,
+    );
+    expect(fitCashbackAssetSample([], 100, 0)).toEqual([]);
   });
 
   it("opens settings missing a copy line, with that line flagged", () => {
@@ -338,13 +364,13 @@ describe("cashback asset helpers", () => {
     const groups = new Set(
       CASHBACK_ASSET_COPY_GROUPS.map((group) => group.key),
     );
-    expect(CASHBACK_ASSET_COPY_FIELDS).toHaveLength(77);
+    expect(CASHBACK_ASSET_COPY_FIELDS).toHaveLength(78);
     expect(
       CASHBACK_ASSET_COPY_FIELDS.every((spec) => groups.has(spec.group)),
     ).toBe(true);
     expect(
       new Set(CASHBACK_ASSET_COPY_FIELDS.map((spec) => spec.field)).size,
-    ).toBe(77);
+    ).toBe(78);
   });
 
   it("fills and checks placeholders", () => {

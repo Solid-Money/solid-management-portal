@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import {
   CASHBACK_ASSET_COPY_GROUPS,
   fillCashbackAssetCopy,
+  fitCashbackAssetSample,
   formatCashbackAssetUsd,
   formatResetDate,
   type CashbackAssetCopyGroup,
@@ -68,21 +69,17 @@ export function CashbackAssetPhonePreview({
   // The below-minimum state only exists with a minimum to be under.
   const hasMinimum = Number.isFinite(minClaim) && minClaim > 0;
 
-  // The sample is scaled up when it would be under the minimum, so the
-  // claimable screens show what an admin sees with enough to claim; the
+  // The sample is fitted between the minimum and maximum claim, so the
+  // claimable screens show an amount that could be claimed; the
   // below-minimum state has its own sample.
-  const sample = SAMPLE_READY_USD.slice(0, offered.length);
-  const sampleUsd = sample.reduce((sum, value) => sum + value, 0);
-  const scale =
-    hasMinimum && sampleUsd > 0 && sampleUsd < minClaim
-      ? minClaim / sampleUsd
-      : 1;
-  const ready = offered.slice(0, sample.length).map((entry, i) => ({
-    entry,
-    // Scaled amounts round up to the cent, so the total is not under the
-    // minimum; unscaled ones stay exact (rounding up 32.1 * 100 gives 32.11).
-    usd: scale === 1 ? sample[i] : Math.ceil(sample[i] * scale * 100) / 100,
-  }));
+  const sample = fitCashbackAssetSample(
+    SAMPLE_READY_USD.slice(0, offered.length),
+    minClaim,
+    Number(draft.maxClaimUsd),
+  );
+  const ready = offered
+    .slice(0, sample.length)
+    .map((entry, i) => ({ entry, usd: sample[i] }));
   const readyUsd = ready.reduce((sum, row) => sum + row.usd, 0);
   const pendingEntry =
     offered.find(
@@ -513,7 +510,8 @@ export function CashbackAssetPhonePreview({
           <p className="text-[9px] text-white/30">
             One asset: “
             {fill(copy.claimOneSubtitle, { asset: nameOf(ready[0]?.entry) })}” ·
-            nothing pending: “{copy.claimNote}”
+            nothing pending: “{copy.claimNote}” · more turned ready meanwhile: “
+            {copy.claimChangedNote}”
           </p>
         </div>,
       ),

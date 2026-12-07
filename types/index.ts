@@ -2611,6 +2611,7 @@ export interface CashbackAssetCopy {
   totalLabel: string;
   claimNote: string;
   claimPendingNote: string;
+  claimChangedNote: string;
   claimConfirmLabel: string;
   cancelLabel: string;
   successTitle: string;

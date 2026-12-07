@@ -598,6 +598,14 @@ export const CASHBACK_ASSET_COPY_FIELDS: ReadonlyArray<{
     multiline: true,
   },
   {
+    field: "claimChangedNote",
+    group: "claim",
+    label: "Note, total changed",
+    help: "Instead, when the claim is shown again because more turned ready after it was opened; the claim was not sent.",
+    expects: [],
+    multiline: true,
+  },
+  {
     field: "claimConfirmLabel",
     group: "claim",
     label: "Confirm button",
@@ -1078,6 +1086,8 @@ export function fromCashbackAssetDraft(
 }
 
 function sameEntry(a: CashbackAssetEntry, b: CashbackAssetEntry): boolean {
+  // An entry stored without countries compares as one with none.
+  const saved = b.blockedCountries ?? [];
   return (
     a.key === b.key &&
     a.enabled === b.enabled &&
@@ -1086,10 +1096,8 @@ function sameEntry(a: CashbackAssetEntry, b: CashbackAssetEntry): boolean {
     a.payoutToken === b.payoutToken &&
     a.color.toUpperCase() === b.color.toUpperCase() &&
     a.apyPercent === b.apyPercent &&
-    a.blockedCountries.length === b.blockedCountries.length &&
-    a.blockedCountries.every(
-      (code, index) => b.blockedCountries[index] === code,
-    )
+    a.blockedCountries.length === saved.length &&
+    a.blockedCountries.every((code, index) => saved[index] === code)
   );
 }
 
@@ -1250,6 +1258,44 @@ function formatUsdBound(value: number): string {
 }
 
 /** "$47.32": a USD amount to the cent. */
+/**
+ * Sample amounts in USD fitted between a minimum and a maximum claim (0 for
+ * either means none): returned as they are when their total already fits,
+ * otherwise scaled to the limit they cross, in whole cents that add up to
+ * that limit exactly (largest remainders take the leftover cents), so the
+ * total is never under the minimum nor over the maximum.
+ */
+export function fitCashbackAssetSample(
+  sample: readonly number[],
+  minUsd: number,
+  maxUsd: number,
+): number[] {
+  const cents = sample.map((value) => Math.round(value * 100));
+  const total = cents.reduce((sum, value) => sum + value, 0);
+  if (total <= 0) return [...sample];
+  // Limits in cents, rounded inward so the fitted total stays within them.
+  const min =
+    Number.isFinite(minUsd) && minUsd > 0 ? Math.ceil(minUsd * 100 - 1e-6) : 0;
+  const max =
+    Number.isFinite(maxUsd) && maxUsd > 0
+      ? Math.floor(maxUsd * 100 + 1e-6)
+      : Infinity;
+  const target = total < min ? Math.min(min, max) : total > max ? max : total;
+  if (target === total) return [...sample];
+  const shares = cents.map((value) => (value * target) / total);
+  const fitted = shares.map(Math.floor);
+  let left = target - fitted.reduce((sum, value) => sum + value, 0);
+  const order = shares
+    .map((share, index) => ({ index, remainder: share - fitted[index] }))
+    .sort((a, b) => b.remainder - a.remainder || a.index - b.index);
+  for (const { index } of order) {
+    if (left <= 0) break;
+    fitted[index] += 1;
+    left -= 1;
+  }
+  return fitted.map((value) => value / 100);
+}
+
 export function formatCashbackAssetUsd(value: number): string {
   return value.toLocaleString("en-US", {
     style: "currency",
