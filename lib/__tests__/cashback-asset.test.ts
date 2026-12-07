@@ -249,6 +249,28 @@ describe("cashback asset form against another save", () => {
     ]);
   });
 
+  it("names an order both admins changed differently, keeping this admin's", () => {
+    // Saved FUSE, BTC, NVDA; the other admin saved BTC first; this admin
+    // put NVDA first.
+    const latest = toCashbackAssetDraft({
+      ...config,
+      assets: [config.assets[1], config.assets[0], config.assets[2]],
+    });
+    const draft = {
+      ...base,
+      assets: [base.assets[2], base.assets[1], base.assets[0]],
+    };
+    const merged = rebaseCashbackAssetDraft(base, latest, draft);
+    expect(merged.draft.assets.map((entry) => entry.key)).toEqual([
+      "NVDA",
+      "BTC",
+      "FUSE",
+    ]);
+    expect(merged.conflicts).toEqual(["assets.order"]);
+    // The same order on both sides is no conflict.
+    expect(rebaseCashbackAssetDraft(base, draft, draft).conflicts).toEqual([]);
+  });
+
   it("names the fields both admins changed, keeping this admin's value", () => {
     const draft = { ...base, maxClaimUsd: "500" };
     const latest = toCashbackAssetDraft({ ...config, maxClaimUsd: 2000 });
@@ -259,6 +281,24 @@ describe("cashback asset form against another save", () => {
 });
 
 describe("cashback asset helpers", () => {
+  it("opens an asset stored without countries, with none blocked", () => {
+    const stored = {
+      ...config,
+      assets: config.assets.map((entry) =>
+        entry.key === "BTC"
+          ? ({
+              ...entry,
+              blockedCountries: undefined,
+            } as unknown as typeof entry)
+          : entry,
+      ),
+    };
+    const draft = toCashbackAssetDraft(stored);
+    expect(
+      draft.assets.find((entry) => entry.key === "BTC")?.blockedCountries,
+    ).toBe("");
+  });
+
   it("opens settings missing a copy line, with that line flagged", () => {
     const older: Partial<CashbackAssetCopy> = { ...config.copy };
     delete older.settingsRowTitle;

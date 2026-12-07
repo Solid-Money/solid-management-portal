@@ -27,6 +27,7 @@ import {
   CASHBACK_ASSET_ACCESS_LABELS,
   CASHBACK_ASSET_REWARD_SOURCE_LABELS,
   CASHBACK_ASSET_REWARD_STATUS_LABELS,
+  cashbackAssetRewardsByAsset,
   formatCashbackAssetUsd,
   formatResetDate,
   isCashbackAssetNotDeployed,
@@ -197,6 +198,11 @@ function CashbackAssetDetails({ view }: { view: CashbackAssetUserView }) {
             </TableBody>
           </Table>
         </div>
+      ) : view.choice ? (
+        <p className="text-xs text-gray-500">
+          Picked {view.choice.asset} {formatDateTime(view.choice.chosenAt)}; no
+          change history recorded.
+        </p>
       ) : (
         <p className="text-xs text-gray-500">Never picked.</p>
       )}
@@ -225,6 +231,8 @@ function CashbackAssetRewards({
     ["Processing", rewards.processingUsd],
     ["Claimed", rewards.claimedUsd],
   ];
+  // The same totals split by the asset each reward is held in.
+  const byAsset = cashbackAssetRewardsByAsset(rewards);
   return (
     <div className="space-y-3 border-t border-gray-100 pt-4">
       <h4 className="text-xs font-medium text-gray-500 uppercase">Rewards</h4>
@@ -246,6 +254,42 @@ function CashbackAssetRewards({
           </div>
         ))}
       </dl>
+      {byAsset.length > 0 && (
+        <div className="overflow-x-auto rounded-md border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Asset</TableHead>
+                <TableHead className="text-right">Pending</TableHead>
+                <TableHead className="text-right">Ready</TableHead>
+                <TableHead className="text-right">Processing</TableHead>
+                <TableHead className="text-right">Claimed</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {byAsset.map((row) => (
+                <TableRow key={row.asset}>
+                  <TableCell className="text-xs font-medium">
+                    {row.asset}
+                  </TableCell>
+                  <TableCell className="text-right text-xs">
+                    {formatCashbackAssetUsd(row.pendingUsd)}
+                  </TableCell>
+                  <TableCell className="text-right text-xs">
+                    {formatCashbackAssetUsd(row.readyUsd)}
+                  </TableCell>
+                  <TableCell className="text-right text-xs">
+                    {formatCashbackAssetUsd(row.processingUsd)}
+                  </TableCell>
+                  <TableCell className="text-right text-xs">
+                    {formatCashbackAssetUsd(row.claimedUsd)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
       {rewards.processingUsd > 0 && (
         <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
           A claim of theirs may have been sent without being confirmed. It stays

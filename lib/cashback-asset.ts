@@ -787,7 +787,8 @@ export function toCashbackAssetDraft(
     assets: config.assets.map((entry) => ({
       ...entry,
       apyPercent: entry.apyPercent === null ? "" : String(entry.apyPercent),
-      blockedCountries: entry.blockedCountries.join(", "),
+      // An entry stored without countries opens with none, not a broken form.
+      blockedCountries: (entry.blockedCountries ?? []).join(", "),
     })),
     // A line an older backend does not send yet arrives as nothing: the form
     // still opens, with that line empty and flagged until it is filled in.
@@ -881,6 +882,14 @@ export function rebaseCashbackAssetDraft(
   const keysOf = (list: { key: CashbackAssetKey }[]) => list.map((e) => e.key);
   const reordered = formChanged(keysOf(draft.assets), keysOf(base.assets));
   if (reordered) {
+    // The other admin reordered too, differently: this admin's order is kept,
+    // and named so they check it before they preview.
+    if (
+      formChanged(keysOf(latest.assets), keysOf(base.assets)) &&
+      formChanged(keysOf(latest.assets), keysOf(draft.assets))
+    ) {
+      conflicts.push("assets.order");
+    }
     const rank = new Map(
       keysOf(draft.assets).map((key, index) => [key, index]),
     );

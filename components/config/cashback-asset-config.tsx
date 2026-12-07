@@ -244,6 +244,8 @@ function syncCashbackAssetForm(
   };
 }
 
+type PreviewRequest = { patch: CashbackAssetConfigPatch; revision: string };
+
 function CashbackAssetBody({
   overview,
   form,
@@ -299,13 +301,25 @@ function CashbackAssetBody({
   } | null>(null);
   const [stale, setStale] = useState<string | null>(null);
 
+  // The patch is measured against the settings at `revision`. A preview the
+  // server computed on newer settings is dropped: confirming it would send a
+  // patch built on the older ones (a whole asset list, say, without a country
+  // block the other admin added). The newer settings are loaded and merged
+  // under the form, and the admin previews again.
   const previewMutation = useMutation({
-    mutationFn: async (body: CashbackAssetConfigPatch) =>
+    mutationFn: async ({ patch: body }: PreviewRequest) =>
       (await previewCashbackAssetConfig(body)).data.data,
-    onSuccess: (preview, body) => {
+    onSuccess: (preview, { patch: body, revision }) => {
+      if (preview.revision !== revision) {
+        setPreviewed(null);
+        setStale(
+          "The settings were changed by someone else since you opened them.",
+        );
+        onRefresh();
+        return;
+      }
       setStale(null);
       setPreviewed({ patch: body, preview });
-      if (preview.revision !== overview.revision) onRefresh();
     },
   });
 
@@ -1031,7 +1045,9 @@ function CashbackAssetBody({
 
       <div className="flex flex-wrap items-center gap-2">
         <Button
-          onClick={() => previewMutation.mutate(patch)}
+          onClick={() =>
+            previewMutation.mutate({ patch, revision: overview.revision })
+          }
           disabled={!hasChanges || hasErrors || previewMutation.isPending}
           className="cursor-pointer"
         >
