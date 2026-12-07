@@ -979,13 +979,11 @@ export function cashbackAssetFieldErrors(
   };
   usd("exampleUsd");
   // Claims are whole cents, so are their limits: one between two cents could
-  // leave a range no claim fits (both at 100.005).
+  // leave a range no claim fits (both at 100.005). Written plainly, with at
+  // most two decimals: no fractions of a cent however small, no exponents.
   const cents = (field: "minClaimUsd" | "maxClaimUsd") => {
     const value = usd(field);
-    if (
-      value !== null &&
-      Math.abs(value * 100 - Math.round(value * 100)) > 1e-6
-    ) {
+    if (value !== null && !/^\d+(\.\d{1,2})?$/.test(draft[field].trim())) {
       errors[field] = "In whole cents, like $1.50.";
       return null;
     }

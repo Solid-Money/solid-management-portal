@@ -327,20 +327,22 @@ describe("cashback asset helpers", () => {
 
   it("keeps claim limits to whole cents", () => {
     const draft = toCashbackAssetDraft(config);
-    const errors = cashbackAssetFieldErrors({
-      ...draft,
-      minClaimUsd: "100.005",
-      maxClaimUsd: "100.005",
-    });
-    expect(errors.minClaimUsd).toBeTruthy();
-    expect(errors.maxClaimUsd).toBeTruthy();
-    const fine = cashbackAssetFieldErrors({
-      ...draft,
-      minClaimUsd: "10.1",
-      maxClaimUsd: "0",
-    });
-    expect(fine.minClaimUsd).toBeUndefined();
-    expect(fine.maxClaimUsd).toBeUndefined();
+    const errorsFor = (value: string) =>
+      cashbackAssetFieldErrors({
+        ...draft,
+        minClaimUsd: value,
+        maxClaimUsd: value,
+      });
+    for (const value of ["100.005", "100.000000001", "1e2", "1e-9", "1."]) {
+      const errors = errorsFor(value);
+      expect([value, errors.minClaimUsd]).toEqual([value, expect.any(String)]);
+      expect([value, errors.maxClaimUsd]).toEqual([value, expect.any(String)]);
+    }
+    for (const value of ["0", "10.1", "10.10", " 25 "]) {
+      const errors = errorsFor(value);
+      expect([value, errors.minClaimUsd]).toEqual([value, undefined]);
+      expect([value, errors.maxClaimUsd]).toEqual([value, undefined]);
+    }
   });
 
   it("opens settings missing a copy line, with that line flagged", () => {
