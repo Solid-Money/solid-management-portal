@@ -396,6 +396,17 @@ export function CashbackAssetPhonePreview({
         </Row>
       </div>
     ),
+    settings: () => (
+      <div className="flex min-h-[200px] flex-col justify-center">
+        <Row>
+          <AssetDot entry={fallback} />
+          <p className="flex-1 text-[11px] font-medium">{copy.settingsRowTitle}</p>
+          <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] text-white/70">
+            {nameOf(fallback)}
+          </span>
+        </Row>
+      </div>
+    ),
     rewards: () => rewardsScreen("full"),
     empty: () => rewardsScreen("empty"),
     history: historyScreen,

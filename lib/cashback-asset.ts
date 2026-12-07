@@ -84,10 +84,11 @@ export const CASHBACK_ASSET_BOUNDS = {
 
 /** The screens the copy is grouped by, in the order the editor shows them. */
 export const CASHBACK_ASSET_COPY_GROUPS = [
-  { key: "picker", label: "Picker", help: "The asset cards, from the Rewards screen's Change button." },
+  { key: "picker", label: "Picker", help: "The asset cards, from Settings or the Rewards screen's Change button." },
   { key: "onboarding", label: "Card onboarding", help: "The same cards, shown once while a user sets up their card." },
   { key: "unavailable", label: "Not available", help: "An asset blocked in the user's country: its card is dimmed." },
   { key: "entry", label: "Rewards tab card", help: "The card on the Rewards tab that opens Your rewards." },
+  { key: "settings", label: "Settings row", help: "The row in Settings that opens the picker, showing the user's current asset." },
   { key: "rewards", label: "Your rewards", help: "What is ready to claim, per asset, and what is pending." },
   { key: "empty", label: "No rewards yet", help: "Your rewards before anything was earned." },
   { key: "history", label: "Rewards history", help: "Every reward: source, date, amount and status." },
@@ -262,6 +263,13 @@ export const CASHBACK_ASSET_COPY_FIELDS: ReadonlyArray<{
     group: "entry",
     label: "Button",
     help: "Opens Your rewards.",
+    expects: [],
+  },
+  {
+    field: "settingsRowTitle",
+    group: "settings",
+    label: "Title",
+    help: "The row's name. Its value is the user's current asset.",
     expects: [],
   },
   {
