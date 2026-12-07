@@ -56,6 +56,7 @@ export function CashbackAssetPhonePreview({
 }) {
   const offered = draft.assets.filter((entry) => entry.enabled);
   const [cardKey, setCardKey] = useState<CashbackAssetKey | null>(null);
+  const [belowMinimum, setBelowMinimum] = useState(false);
   const card = offered.find((entry) => entry.key === cardKey) ?? offered[0];
   const fallback =
     draft.assets.find((entry) => entry.key === draft.defaultAsset) ?? card;
@@ -64,6 +65,8 @@ export function CashbackAssetPhonePreview({
   const example = Number(draft.exampleUsd);
   const exampleUsd = Number.isFinite(example) && example > 0 ? example : 10;
   const minClaim = Number(draft.minClaimUsd);
+  // The below-minimum state only exists with a minimum to be under.
+  const hasMinimum = Number.isFinite(minClaim) && minClaim > 0;
 
   const ready = offered.slice(0, SAMPLE_READY_USD.length).map((entry, i) => ({
     entry,
@@ -71,8 +74,11 @@ export function CashbackAssetPhonePreview({
   }));
   const readyUsd = ready.reduce((sum, row) => sum + row.usd, 0);
   const pendingEntry =
-    offered.find((entry) => STOCKS.includes(entry.key) && !ready.some((r) => r.entry.key === entry.key)) ??
-    offered[ready.length];
+    offered.find(
+      (entry) =>
+        STOCKS.includes(entry.key) &&
+        !ready.some((r) => r.entry.key === entry.key),
+    ) ?? offered[ready.length];
   const pendingStock = pendingEntry ? STOCKS.includes(pendingEntry.key) : false;
   const copy = draft.copy;
   const fill = fillCashbackAssetCopy;
@@ -93,7 +99,9 @@ export function CashbackAssetPhonePreview({
     return (
       <div className="flex flex-col items-center gap-3">
         <TopBar
-          title={variant === "onboarding" ? copy.onboardingTitle : copy.pickerTitle}
+          title={
+            variant === "onboarding" ? copy.onboardingTitle : copy.pickerTitle
+          }
         />
         <AssetCardMock
           entry={shown}
@@ -124,7 +132,9 @@ export function CashbackAssetPhonePreview({
         </div>
         {variant === "unavailable" ? (
           <div className="space-y-1 text-center">
-            <p className="text-[10px] text-white/50">{copy.unavailableReason}</p>
+            <p className="text-[10px] text-white/50">
+              {copy.unavailableReason}
+            </p>
             <p className="text-base font-semibold">{copy.unavailableTitle}</p>
             <p className="text-[10px] text-white/50">
               {fill(copy.unavailableNote, { assets: joinNames(available) })}
@@ -158,12 +168,16 @@ export function CashbackAssetPhonePreview({
             : fill(copy.confirmLabel, { asset: name })}
         </div>
         <p className="text-center text-[9px] leading-snug text-white/40">
-          {variant === "onboarding" ? copy.onboardingFootnote : copy.pickerFootnote}
+          {variant === "onboarding"
+            ? copy.onboardingFootnote
+            : copy.pickerFootnote}
         </p>
         {variant === "settings" && (
           <p className="text-center text-[9px] text-white/30">
             Also: “{fill(copy.selectedLabel, { asset: name })}” · “
-            {fill(copy.limitReachedLabel, { date: formatResetDate(SAMPLE_RESET) })}
+            {fill(copy.limitReachedLabel, {
+              date: formatResetDate(SAMPLE_RESET),
+            })}
             ” · toast “{fill(copy.changedToast, { asset: name })}”
           </p>
         )}
@@ -187,7 +201,9 @@ export function CashbackAssetPhonePreview({
             <p className="text-[10px] leading-snug text-white/50">
               {copy.emptyBody}
             </p>
-            <Pill className="w-full bg-white text-black">{copy.emptyPickButton}</Pill>
+            <Pill className="w-full bg-white text-black">
+              {copy.emptyPickButton}
+            </Pill>
             <Pill className="w-full bg-white/10">{copy.emptyInviteButton}</Pill>
           </div>
         ) : (
@@ -202,7 +218,9 @@ export function CashbackAssetPhonePreview({
             </div>
             {variant === "minimum" ? (
               <>
-                <Pill className="bg-white/10 text-white/40">{copy.claimAllLabel}</Pill>
+                <Pill className="bg-white/10 text-white/40">
+                  {copy.claimAllLabel}
+                </Pill>
                 <p className="text-center text-[9px] text-white/50">
                   {fill(copy.minClaimNote, {
                     min: usd(Number.isFinite(minClaim) ? minClaim : 0),
@@ -237,10 +255,15 @@ export function CashbackAssetPhonePreview({
             <p className="text-[10px] text-white/50">{copy.readyLabel}</p>
             <div className="divide-y divide-white/5 rounded-xl bg-white/5">
               {shownReady.map((row) => (
-                <div key={row.entry?.key} className="flex items-center gap-2 p-2">
+                <div
+                  key={row.entry?.key}
+                  className="flex items-center gap-2 p-2"
+                >
                   <AssetDot entry={row.entry} />
                   <div className="min-w-0 flex-1">
-                    <p className="text-[11px] font-medium">{nameOf(row.entry)}</p>
+                    <p className="text-[11px] font-medium">
+                      {nameOf(row.entry)}
+                    </p>
                     {row.entry?.apyPercent.trim() && (
                       <Tag className="bg-green-500/15 text-green-400">
                         {fill(copy.apyTag, { apy: `${row.entry.apyPercent}%` })}
@@ -249,7 +272,9 @@ export function CashbackAssetPhonePreview({
                   </div>
                   <div className="text-right">
                     <p className="text-[11px] font-semibold">{usd(row.usd)}</p>
-                    <p className="text-[8px] text-white/40">{row.entry?.payoutToken}</p>
+                    <p className="text-[8px] text-white/40">
+                      {row.entry?.payoutToken}
+                    </p>
                   </div>
                   <span className="rounded-full bg-white/10 px-2 py-1 text-[9px]">
                     {copy.claimLabel}
@@ -259,31 +284,48 @@ export function CashbackAssetPhonePreview({
             </div>
             {pendingEntry && (
               <>
-                <p className="text-[10px] text-white/50">{copy.pendingSection}</p>
+                <p className="text-[10px] text-white/50">
+                  {copy.pendingSection}
+                </p>
                 <div className="rounded-xl bg-white/5 p-2">
                   <div className="flex items-center gap-2">
                     <AssetDot entry={pendingEntry} />
                     <div className="flex-1">
-                      <p className="text-[11px] font-medium">{nameOf(pendingEntry)}</p>
+                      <p className="text-[11px] font-medium">
+                        {nameOf(pendingEntry)}
+                      </p>
                       <Tag className="bg-amber-500/15 text-amber-400">
-                        {pendingStock ? copy.marketClosedTag : copy.convertingTag}
+                        {pendingStock
+                          ? copy.marketClosedTag
+                          : copy.convertingTag}
                       </Tag>
                     </div>
                     <div className="text-right">
-                      <p className="text-[11px] font-semibold">{usd(SAMPLE_PENDING_USD)}</p>
-                      <p className="text-[8px] text-white/40">{copy.pendingStatus}</p>
+                      <p className="text-[11px] font-semibold">
+                        {usd(SAMPLE_PENDING_USD)}
+                      </p>
+                      <p className="text-[8px] text-white/40">
+                        {copy.pendingStatus}
+                      </p>
                     </div>
                   </div>
                   <p className="mt-1.5 border-t border-white/5 pt-1.5 text-[9px] text-white/50">
-                    {fill(pendingStock ? copy.marketClosedNote : copy.convertingNote, {
-                      asset: nameOf(pendingEntry),
-                    })}
+                    {fill(
+                      pendingStock
+                        ? copy.marketClosedNote
+                        : copy.convertingNote,
+                      {
+                        asset: nameOf(pendingEntry),
+                      },
+                    )}
                   </p>
                 </div>
               </>
             )}
             <Row>
-              <span className="flex-1 text-[11px] font-medium">{copy.historyLink}</span>
+              <span className="flex-1 text-[11px] font-medium">
+                {copy.historyLink}
+              </span>
               <ChevronRight className="h-3 w-3 text-white/60" />
             </Row>
             <p className="text-center text-[8px] leading-snug text-white/40">
@@ -297,10 +339,33 @@ export function CashbackAssetPhonePreview({
 
   const historyScreen = () => {
     const rows = [
-      { source: "card", entry: ready[0]?.entry, usd: 1.2, status: copy.statusReady, ready: true },
-      { source: "card", entry: pendingEntry, usd: SAMPLE_PENDING_USD, status: copy.pendingStatus, pending: true },
-      { source: "referral", entry: offered.find((e) => e.key === "FUSE") ?? ready[0]?.entry, usd: 5, status: copy.statusReady, ready: true },
-      { source: "card", entry: ready[1]?.entry, usd: 3.6, status: copy.statusClaimed },
+      {
+        source: "card",
+        entry: ready[0]?.entry,
+        usd: 1.2,
+        status: copy.statusReady,
+        ready: true,
+      },
+      {
+        source: "card",
+        entry: pendingEntry,
+        usd: SAMPLE_PENDING_USD,
+        status: copy.pendingStatus,
+        pending: true,
+      },
+      {
+        source: "referral",
+        entry: offered.find((e) => e.key === "FUSE") ?? ready[0]?.entry,
+        usd: 5,
+        status: copy.statusReady,
+        ready: true,
+      },
+      {
+        source: "card",
+        entry: ready[1]?.entry,
+        usd: 3.6,
+        status: copy.statusClaimed,
+      },
     ];
     return (
       <div className="flex flex-col gap-2">
@@ -322,7 +387,9 @@ export function CashbackAssetPhonePreview({
               </span>
               <div className="flex-1">
                 <p className="text-[11px] font-medium">
-                  {row.source === "card" ? copy.sourceCard : copy.sourceReferral}
+                  {row.source === "card"
+                    ? copy.sourceCard
+                    : copy.sourceReferral}
                 </p>
                 <Tag
                   className={cn(
@@ -364,7 +431,9 @@ export function CashbackAssetPhonePreview({
       {ready.map((row) => (
         <div key={row.entry.key} className="flex items-center gap-2 p-2">
           <AssetDot entry={row.entry} />
-          <span className="flex-1 text-[11px] font-medium">{nameOf(row.entry)}</span>
+          <span className="flex-1 text-[11px] font-medium">
+            {nameOf(row.entry)}
+          </span>
           <span className="text-right text-[10px]">
             <span className="block font-semibold">{row.entry.payoutToken}</span>
             <span className="text-[8px] text-white/40">{usd(row.usd)}</span>
@@ -400,14 +469,17 @@ export function CashbackAssetPhonePreview({
       <div className="flex min-h-[200px] flex-col justify-center">
         <Row>
           <AssetDot entry={fallback} />
-          <p className="flex-1 text-[11px] font-medium">{copy.settingsRowTitle}</p>
+          <p className="flex-1 text-[11px] font-medium">
+            {copy.settingsRowTitle}
+          </p>
           <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] text-white/70">
             {nameOf(fallback)}
           </span>
         </Row>
       </div>
     ),
-    rewards: () => rewardsScreen("full"),
+    rewards: () =>
+      rewardsScreen(belowMinimum && hasMinimum ? "minimum" : "full"),
     empty: () => rewardsScreen("empty"),
     history: historyScreen,
     claim: () =>
@@ -428,7 +500,8 @@ export function CashbackAssetPhonePreview({
           </Pill>
           <Pill className="bg-white/10">{copy.cancelLabel}</Pill>
           <p className="text-[9px] text-white/30">
-            One asset: “{fill(copy.claimOneSubtitle, { asset: nameOf(ready[0]?.entry) })}” ·
+            One asset: “
+            {fill(copy.claimOneSubtitle, { asset: nameOf(ready[0]?.entry) })}” ·
             nothing pending: “{copy.claimNote}”
           </p>
         </div>,
@@ -446,7 +519,9 @@ export function CashbackAssetPhonePreview({
           {assetList}
           <p className="text-[10px] underline">{copy.viewTransactionLabel} ↗</p>
           <Pill className="bg-[#94F27F] text-black">{copy.successButton}</Pill>
-          <p className="text-[9px] text-white/30">Partly confirming: “{copy.processingNote}”</p>
+          <p className="text-[9px] text-white/30">
+            Partly confirming: “{copy.processingNote}”
+          </p>
         </div>,
       ),
     failure: () =>
@@ -487,20 +562,34 @@ export function CashbackAssetPhonePreview({
         <span className="text-xs font-medium text-gray-500 uppercase">
           App preview · {label}
         </span>
-        {(group === "picker" || group === "onboarding") && offered.length > 1 && (
+        {group === "rewards" && hasMinimum && (
           <Button
             type="button"
             size="xs"
             variant="ghost"
             className="cursor-pointer"
-            onClick={() => {
-              const index = offered.findIndex((entry) => entry.key === card?.key);
-              setCardKey(offered[(index + 1) % offered.length].key);
-            }}
+            onClick={() => setBelowMinimum((on) => !on)}
           >
-            Next card
+            {belowMinimum ? "Enough to claim" : "Below the minimum"}
           </Button>
         )}
+        {(group === "picker" || group === "onboarding") &&
+          offered.length > 1 && (
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              className="cursor-pointer"
+              onClick={() => {
+                const index = offered.findIndex(
+                  (entry) => entry.key === card?.key,
+                );
+                setCardKey(offered[(index + 1) % offered.length].key);
+              }}
+            >
+              Next card
+            </Button>
+          )}
       </div>
       <div className="overflow-hidden rounded-[28px] border-4 border-gray-900 bg-[#0F0F10] p-3 text-white">
         {offered.length === 0 ? (

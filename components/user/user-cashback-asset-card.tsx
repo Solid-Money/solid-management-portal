@@ -29,8 +29,8 @@ import {
   CASHBACK_ASSET_REWARD_STATUS_LABELS,
   formatCashbackAssetUsd,
   formatResetDate,
+  isCashbackAssetNotDeployed,
 } from "@/lib/cashback-asset";
-import { isNotAvailable } from "@/lib/referral-v4";
 import { formatDateTime, getExplorerTxUrl } from "@/lib/utils";
 import type { CashbackAssetUserView } from "@/types";
 
@@ -76,7 +76,7 @@ export default function UserCashbackAssetCard({ userId }: { userId: string }) {
             Reading the cashback asset…
           </div>
         ) : isError ? (
-          isNotAvailable(error) ? (
+          isCashbackAssetNotDeployed(error) ? (
             <NotAvailableYet what="Cashback asset" />
           ) : (
             <p className="text-sm text-gray-500">
@@ -100,7 +100,8 @@ function CashbackAssetDetails({ view }: { view: CashbackAssetUserView }) {
           {view.access.allowed ? "Has the picker" : "No picker"}
         </Badge>
         <span className="text-gray-600">
-          {CASHBACK_ASSET_ACCESS_LABELS[view.access.reason] ?? view.access.reason}
+          {CASHBACK_ASSET_ACCESS_LABELS[view.access.reason] ??
+            view.access.reason}
         </span>
         {view.access.reason === "not-tagged" && (
           <Link
@@ -161,7 +162,8 @@ function CashbackAssetDetails({ view }: { view: CashbackAssetUserView }) {
       )}
 
       <p className="text-xs text-gray-500">
-        Offered to them: {view.offered.length ? view.offered.join(", ") : "none"}.
+        Offered to them:{" "}
+        {view.offered.length ? view.offered.join(", ") : "none"}.
       </p>
 
       {view.choice && view.choice.history.length > 0 ? (
@@ -246,9 +248,9 @@ function CashbackAssetRewards({
       </dl>
       {rewards.processingUsd > 0 && (
         <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
-          A claim of theirs may have been sent without being confirmed. It
-          stays processing, and is never sent again, until the Cashback Payout
-          Wallet is checked.
+          A claim of theirs may have been sent without being confirmed. It stays
+          processing, and is never sent again, until the Cashback Payout Wallet
+          is checked.
         </p>
       )}
       {rewards.recent.length > 0 ? (
@@ -299,7 +301,9 @@ function CashbackAssetRewards({
                     </Badge>
                     {row.status === "pending" &&
                       row.pendingReason === "market_closed" && (
-                        <span className="ml-1 text-gray-500">market closed</span>
+                        <span className="ml-1 text-gray-500">
+                          market closed
+                        </span>
                       )}
                     {row.txHash && (
                       <a

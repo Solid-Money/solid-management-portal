@@ -12,7 +12,9 @@ import {
   fromCashbackAssetDraft,
   missingPlaceholders,
   moveCashbackAsset,
+  isCashbackAssetNotDeployed,
   parseCountryList,
+  rebaseCashbackAssetDraft,
   toCashbackAssetDraft,
 } from "@/lib/cashback-asset";
 import type { CashbackAssetConfig, CashbackAssetCopy } from "@/types";
@@ -191,7 +193,93 @@ describe("cashback asset draft", () => {
   });
 });
 
+describe("cashback asset form against another save", () => {
+  const base = toCashbackAssetDraft(config);
+
+  it("keeps this admin's edits and takes the other save everywhere else", () => {
+    // This admin edits one copy line; another admin turns claims off.
+    const draft = { ...base, copy: { ...base.copy, pickerTitle: "Mine" } };
+    const latest = toCashbackAssetDraft({ ...config, claimEnabled: false });
+    const merged = rebaseCashbackAssetDraft(base, latest, draft);
+    expect(merged.conflicts).toEqual([]);
+    expect(merged.draft.claimEnabled).toBe(false);
+    expect(merged.draft.copy.pickerTitle).toBe("Mine");
+    // The patch against the latest settings no longer turns claims back on.
+    const patch = cashbackAssetPatch(
+      { ...config, claimEnabled: false },
+      fromCashbackAssetDraft(merged.draft),
+    );
+    expect(patch).toEqual({ copy: { pickerTitle: "Mine" } });
+  });
+
+  it("merges assets by key, field by field", () => {
+    const draft = {
+      ...base,
+      assets: base.assets.map((entry) =>
+        entry.key === "BTC" ? { ...entry, label: "Bitcoin" } : entry,
+      ),
+    };
+    const latest = toCashbackAssetDraft({
+      ...config,
+      assets: config.assets.map((entry) =>
+        entry.key === "NVDA" ? { ...entry, enabled: false } : entry,
+      ),
+    });
+    const merged = rebaseCashbackAssetDraft(base, latest, draft);
+    expect(merged.conflicts).toEqual([]);
+    const byKey = Object.fromEntries(
+      merged.draft.assets.map((entry) => [entry.key, entry]),
+    );
+    expect(byKey.BTC.label).toBe("Bitcoin");
+    expect(byKey.NVDA.enabled).toBe(false);
+    expect(merged.draft.assets.map((entry) => entry.key)).toEqual([
+      "FUSE",
+      "BTC",
+      "NVDA",
+    ]);
+  });
+
+  it("keeps this admin's order only when they reordered", () => {
+    const draft = { ...base, assets: [...base.assets].reverse() };
+    const merged = rebaseCashbackAssetDraft(base, base, draft);
+    expect(merged.draft.assets.map((entry) => entry.key)).toEqual([
+      "NVDA",
+      "BTC",
+      "FUSE",
+    ]);
+  });
+
+  it("names the fields both admins changed, keeping this admin's value", () => {
+    const draft = { ...base, maxClaimUsd: "500" };
+    const latest = toCashbackAssetDraft({ ...config, maxClaimUsd: 2000 });
+    const merged = rebaseCashbackAssetDraft(base, latest, draft);
+    expect(merged.draft.maxClaimUsd).toBe("500");
+    expect(merged.conflicts).toEqual(["maxClaimUsd"]);
+  });
+});
+
 describe("cashback asset helpers", () => {
+  it("opens settings missing a copy line, with that line flagged", () => {
+    const older: Partial<CashbackAssetCopy> = { ...config.copy };
+    delete older.settingsRowTitle;
+    const draft = toCashbackAssetDraft({
+      ...config,
+      copy: older as CashbackAssetCopy,
+    });
+    expect(draft.copy.settingsRowTitle).toBe("");
+    expect(
+      cashbackAssetFieldErrors(draft)["copy.settingsRowTitle"],
+    ).toBeTruthy();
+  });
+
+  it("tells an outage apart from a backend that does not serve it yet", () => {
+    const failed = (status: number) => ({ response: { status } });
+    expect(isCashbackAssetNotDeployed(failed(404))).toBe(true);
+    expect(isCashbackAssetNotDeployed(failed(501))).toBe(true);
+    expect(isCashbackAssetNotDeployed(failed(502))).toBe(false);
+    expect(isCashbackAssetNotDeployed(failed(503))).toBe(false);
+  });
+
   it("parses country lists", () => {
     expect(parseCountryList(" us,CA\nus ;x1")).toEqual({
       codes: ["US", "CA"],
@@ -207,7 +295,9 @@ describe("cashback asset helpers", () => {
   });
 
   it("groups every copy line under a screen the editor shows", () => {
-    const groups = new Set(CASHBACK_ASSET_COPY_GROUPS.map((group) => group.key));
+    const groups = new Set(
+      CASHBACK_ASSET_COPY_GROUPS.map((group) => group.key),
+    );
     expect(CASHBACK_ASSET_COPY_FIELDS).toHaveLength(76);
     expect(
       CASHBACK_ASSET_COPY_FIELDS.every((spec) => groups.has(spec.group)),

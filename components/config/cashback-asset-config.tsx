@@ -65,15 +65,17 @@ import {
   formatCashbackAssetUsd,
   formatCashbackAssetValue,
   fromCashbackAssetDraft,
+  isCashbackAssetNotDeployed,
   missingPlaceholders,
   moveCashbackAsset,
+  rebaseCashbackAssetDraft,
   toCashbackAssetDraft,
   type CashbackAssetCopyGroup,
   type CashbackAssetDraft,
   type CashbackAssetEntryDraft,
 } from "@/lib/cashback-asset";
 import { formatCashbackRate } from "@/lib/cashback-percentage";
-import { isNotAvailable, statusOf } from "@/lib/referral-v4";
+import { statusOf } from "@/lib/referral-v4";
 import { cn, formatDateTime, formatNumber, formatUsd } from "@/lib/utils";
 import type {
   CashbackAssetAudience,
@@ -93,7 +95,10 @@ function figure(value: number | null | undefined): React.ReactNode {
   return typeof value === "number" && Number.isFinite(value) ? (
     count(value)
   ) : (
-    <span className="font-normal text-gray-400" title="Could not be read just now">
+    <span
+      className="font-normal text-gray-400"
+      title="Could not be read just now"
+    >
       Unavailable
     </span>
   );
@@ -118,11 +123,19 @@ export default function CashbackAssetConfigSection() {
     retry: false,
   });
 
+  // The form lives here, not in the body: collapsing the section unmounts the
+  // body, and unsaved edits must survive it. Newer saved settings replace an
+  // untouched form and are merged under a touched one.
+  const [form, setForm] = useState<CashbackAssetForm | null>(null);
+  if (overview.data && form?.revision !== overview.data.revision) {
+    setForm(syncCashbackAssetForm(form, overview.data));
+  }
+
   return (
     <ConfigSection
       id="cashback-asset"
       title="Cashback asset"
-      description="The asset users take their cashback and referral rewards in — FUSE, USD, EUR, BTC or a stock — picked from the app's Rewards tab. Staged to tagged internal team members until the audience is switched to everyone."
+      description="The asset users take their cashback and referral rewards in — FUSE, USD, EUR, BTC or a stock — picked in the app's Settings or Rewards tab. Staged to tagged internal team members until the audience is switched to everyone."
       icon={<Coins className="h-5 w-5 text-green-600" />}
     >
       {overview.isPending ? (
@@ -131,35 +144,39 @@ export default function CashbackAssetConfigSection() {
           Loading the cashback asset settings…
         </div>
       ) : overview.data ? (
-        <div className="space-y-4">
-          {overview.isError && !overview.isFetching && (
-            <div className="flex flex-wrap items-center gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-              <AlertTriangle className="h-4 w-4 shrink-0" />
-              The settings could not be refreshed; showing the last loaded.
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void overview.refetch()}
-                className="cursor-pointer"
-              >
-                Retry
-              </Button>
-            </div>
-          )}
-          <CashbackAssetBody
-            overview={overview.data}
-            isRefreshing={overview.isFetching}
-            onRefresh={() => void overview.refetch()}
-            onSaved={(next) => {
-              void queryClient
-                .cancelQueries({ queryKey: CASHBACK_ASSET_OVERVIEW_KEY })
-                .then(() =>
-                  queryClient.setQueryData(CASHBACK_ASSET_OVERVIEW_KEY, next),
-                );
-            }}
-          />
-        </div>
-      ) : isNotAvailable(overview.error) ? (
+        form && (
+          <div className="space-y-4">
+            {overview.isError && !overview.isFetching && (
+              <div className="flex flex-wrap items-center gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                The settings could not be refreshed; showing the last loaded.
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void overview.refetch()}
+                  className="cursor-pointer"
+                >
+                  Retry
+                </Button>
+              </div>
+            )}
+            <CashbackAssetBody
+              overview={overview.data}
+              form={form}
+              setForm={setForm}
+              isRefreshing={overview.isFetching}
+              onRefresh={() => void overview.refetch()}
+              onSaved={(next) => {
+                void queryClient
+                  .cancelQueries({ queryKey: CASHBACK_ASSET_OVERVIEW_KEY })
+                  .then(() =>
+                    queryClient.setQueryData(CASHBACK_ASSET_OVERVIEW_KEY, next),
+                  );
+              }}
+            />
+          </div>
+        )
+      ) : isCashbackAssetNotDeployed(overview.error) ? (
         <NotAvailableYet what="Cashback asset" />
       ) : (
         <div className="flex flex-wrap items-center gap-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
@@ -178,32 +195,74 @@ export default function CashbackAssetConfigSection() {
   );
 }
 
+/** The form and the saved settings it is laid over. */
+interface CashbackAssetForm {
+  draft: CashbackAssetDraft;
+  /** The saved settings the draft was last laid over, as a form. */
+  base: CashbackAssetDraft;
+  revision: string;
+  touched: boolean;
+  /** Another save was merged under the admin's edits. */
+  rebased: boolean;
+  /** Fields both admins changed, where this admin's value was kept. */
+  conflicts: string[];
+}
+
+const freshCashbackAssetForm = (
+  overview: CashbackAssetOverview,
+): CashbackAssetForm => {
+  const latest = toCashbackAssetDraft(overview.config);
+  return {
+    draft: latest,
+    base: latest,
+    revision: overview.revision,
+    touched: false,
+    rebased: false,
+    conflicts: [],
+  };
+};
+
+/**
+ * The form after the saved settings moved: untouched, it simply shows them;
+ * touched, it keeps only what the admin changed and takes everything else
+ * from the new settings, so the patch never undoes another admin's save.
+ */
+function syncCashbackAssetForm(
+  form: CashbackAssetForm | null,
+  overview: CashbackAssetOverview,
+): CashbackAssetForm {
+  if (!form || !form.touched) return freshCashbackAssetForm(overview);
+  const latest = toCashbackAssetDraft(overview.config);
+  const merged = rebaseCashbackAssetDraft(form.base, latest, form.draft);
+  return {
+    draft: merged.draft,
+    base: latest,
+    revision: overview.revision,
+    touched: true,
+    rebased: true,
+    conflicts: [...new Set([...form.conflicts, ...merged.conflicts])],
+  };
+}
+
 function CashbackAssetBody({
   overview,
+  form,
+  setForm,
   isRefreshing,
   onRefresh,
   onSaved,
 }: {
   overview: CashbackAssetOverview;
+  form: CashbackAssetForm;
+  setForm: React.Dispatch<React.SetStateAction<CashbackAssetForm | null>>;
   isRefreshing: boolean;
   onRefresh: () => void;
   onSaved: (next: CashbackAssetOverview) => void;
 }) {
   const saved = overview.config;
-
-  // The form, laid over the saved settings it was opened against. Newer saved
-  // settings (another admin saved, a refetch) replace an untouched form; a
-  // touched one is kept, and its patch is always measured against the latest
-  // saved settings, so the preview shows exactly what would move.
-  const [draft, setDraft] = useState<CashbackAssetDraft>(() =>
-    toCashbackAssetDraft(saved),
-  );
-  const [draftFor, setDraftFor] = useState(overview.revision);
-  const [touched, setTouched] = useState(false);
-  if (overview.revision !== draftFor) {
-    setDraftFor(overview.revision);
-    if (!touched) setDraft(toCashbackAssetDraft(saved));
-  }
+  // The patch is always measured against the latest saved settings (the form
+  // was merged onto them), so the preview shows exactly what would move.
+  const { draft, touched } = form;
 
   const errors = cashbackAssetFieldErrors(draft);
   const hasErrors = Object.keys(errors).length > 0;
@@ -212,10 +271,10 @@ function CashbackAssetBody({
     : cashbackAssetPatch(saved, fromCashbackAssetDraft(draft));
   const hasChanges = Object.keys(patch).length > 0;
 
-  const update = (next: (prev: CashbackAssetDraft) => CashbackAssetDraft) => {
-    setTouched(true);
-    setDraft(next);
-  };
+  const update = (next: (prev: CashbackAssetDraft) => CashbackAssetDraft) =>
+    setForm((prev) =>
+      prev ? { ...prev, draft: next(prev.draft), touched: true } : prev,
+    );
   const set = <K extends keyof CashbackAssetDraft>(
     field: K,
     value: CashbackAssetDraft[K],
@@ -232,10 +291,7 @@ function CashbackAssetBody({
     }));
   const setCopy = (field: CashbackAssetCopyField, value: string) =>
     update((prev) => ({ ...prev, copy: { ...prev.copy, [field]: value } }));
-  const reset = () => {
-    setTouched(false);
-    setDraft(toCashbackAssetDraft(saved));
-  };
+  const reset = () => setForm(freshCashbackAssetForm(overview));
 
   const [previewed, setPreviewed] = useState<{
     patch: CashbackAssetConfigPatch;
@@ -279,7 +335,9 @@ function CashbackAssetBody({
           {saved.audience === "everyone" ? "Released to everyone" : "Team only"}
         </Badge>
         <Badge variant="info">
-          Default: {saved.assets.find((a) => a.key === saved.defaultAsset)?.label ?? saved.defaultAsset}
+          Default:{" "}
+          {saved.assets.find((a) => a.key === saved.defaultAsset)?.label ??
+            saved.defaultAsset}
         </Badge>
         {overview.updatedAt && (
           <span className="text-xs text-gray-500">
@@ -349,17 +407,25 @@ function CashbackAssetBody({
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 md:grid-cols-4">
           <Stat
             label="Ready to claim"
-            value={rewards ? formatCashbackAssetUsd(rewards.readyUsd) : figure(null)}
+            value={
+              rewards ? formatCashbackAssetUsd(rewards.readyUsd) : figure(null)
+            }
           />
           <Stat
             label="Pending conversion"
-            value={rewards ? formatCashbackAssetUsd(rewards.pendingUsd) : figure(null)}
+            value={
+              rewards
+                ? formatCashbackAssetUsd(rewards.pendingUsd)
+                : figure(null)
+            }
           />
           <Stat
             label="Processing"
             value={
               rewards ? (
-                <span className={cn(rewards.processingUsd > 0 && "text-amber-700")}>
+                <span
+                  className={cn(rewards.processingUsd > 0 && "text-amber-700")}
+                >
                   {formatCashbackAssetUsd(rewards.processingUsd)}
                 </span>
               ) : (
@@ -369,15 +435,19 @@ function CashbackAssetBody({
           />
           <Stat
             label="Claimed"
-            value={rewards ? formatCashbackAssetUsd(rewards.claimedUsd) : figure(null)}
+            value={
+              rewards
+                ? formatCashbackAssetUsd(rewards.claimedUsd)
+                : figure(null)
+            }
           />
         </dl>
         {rewards && rewards.processingUsd > 0 && (
           <p className="mt-2 flex gap-2 text-xs text-amber-800">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            A claim transfer failed in a way that may have gone out. Those
-            rewards stay “processing” and are never sent again until someone
-            checks the Cashback Payout Wallet.
+            Processing: claimed, waiting for the transfer to confirm. A claim
+            that stays here is never sent twice; if it does not clear, check the
+            Cashback Payout Wallet.
           </p>
         )}
         {rewardRows.length > 0 ? (
@@ -412,7 +482,9 @@ function CashbackAssetBody({
                     <TableCell className="text-right">
                       {formatCashbackAssetUsd(row.claimedUsd)}
                     </TableCell>
-                    <TableCell className="text-right">{count(row.count)}</TableCell>
+                    <TableCell className="text-right">
+                      {count(row.count)}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -422,19 +494,30 @@ function CashbackAssetBody({
           rewards && (
             <p className="mt-2 text-xs text-gray-500">
               No rewards on the ledger yet. Rewards are recorded once the
-              conversion pipeline ships; until then tagged members see the
-              empty rewards screen.
+              conversion pipeline ships; until then tagged members see the empty
+              rewards screen.
             </p>
           )
         )}
       </div>
 
-      {touched && overview.revision !== draftFor && (
-        <p className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+      {touched && form.rebased && (
+        <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          Another save landed while you were editing. Your edits are kept; the
-          preview shows them against the latest settings.
-        </p>
+          <div className="space-y-1">
+            <p>
+              Another save landed while you were editing. Your edits are kept;
+              everything you did not touch now shows the latest settings.
+            </p>
+            {form.conflicts.length > 0 && (
+              <p>
+                <strong>You both changed:</strong>{" "}
+                {form.conflicts.map(describeCashbackAssetField).join(", ")}.
+                Your values are kept; check them before you preview.
+              </p>
+            )}
+          </div>
+        </div>
       )}
       {stale && (
         <p className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
@@ -656,7 +739,11 @@ function CashbackAssetBody({
                             onClick={() =>
                               update((prev) => ({
                                 ...prev,
-                                assets: moveCashbackAsset(prev.assets, index, -1),
+                                assets: moveCashbackAsset(
+                                  prev.assets,
+                                  index,
+                                  -1,
+                                ),
                               }))
                             }
                           >
@@ -672,7 +759,11 @@ function CashbackAssetBody({
                             onClick={() =>
                               update((prev) => ({
                                 ...prev,
-                                assets: moveCashbackAsset(prev.assets, index, 1),
+                                assets: moveCashbackAsset(
+                                  prev.assets,
+                                  index,
+                                  1,
+                                ),
                               }))
                             }
                           >
@@ -710,7 +801,9 @@ function CashbackAssetBody({
                             setAsset(entry.key, { label: event.target.value })
                           }
                           aria-label={`${entry.key} name`}
-                          aria-invalid={errors[`${at}.label`] ? true : undefined}
+                          aria-invalid={
+                            errors[`${at}.label`] ? true : undefined
+                          }
                         />
                         <Input
                           value={entry.description}
@@ -974,9 +1067,7 @@ function CashbackAssetBody({
           onClose={() => setPreviewed(null)}
           onSaved={(next) => {
             setPreviewed(null);
-            setTouched(false);
-            setDraft(toCashbackAssetDraft(next.config));
-            setDraftFor(next.revision);
+            setForm(freshCashbackAssetForm(next));
             onSaved(next);
           }}
           onStale={(message) => {
@@ -1074,7 +1165,9 @@ function NumberBox({
           onChange={(event) => onChange(event.target.value)}
           aria-invalid={error ? true : undefined}
         />
-        <span className="text-sm whitespace-nowrap text-gray-500">{suffix}</span>
+        <span className="text-sm whitespace-nowrap text-gray-500">
+          {suffix}
+        </span>
       </div>
       <FieldHelp error={error} help={help} />
     </div>
@@ -1209,16 +1302,19 @@ function PreviewDialog({
 
         <div>
           <h5 className="mb-1 text-xs font-medium text-gray-500 uppercase">
-            A ${preview.exampleSplits[0]?.amountUsd ?? preview.proposed.exampleUsd}{" "}
-            reward, under a{" "}
-            {formatCashbackRate(preview.proposed.fuseShare)} FUSE share
+            A $
+            {preview.exampleSplits[0]?.amountUsd ?? preview.proposed.exampleUsd}{" "}
+            reward, under a {formatCashbackRate(preview.proposed.fuseShare)}{" "}
+            FUSE share
           </h5>
           <div className="overflow-x-auto rounded-md border">
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Asset</TableHead>
-                  <TableHead className="text-right">Buys FUSE for the pool</TableHead>
+                  <TableHead className="text-right">
+                    Buys FUSE for the pool
+                  </TableHead>
                   <TableHead className="text-right">To the user</TableHead>
                   <TableHead>How</TableHead>
                 </TableRow>

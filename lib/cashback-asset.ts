@@ -3,6 +3,7 @@ import {
   fromPercentInput,
   toPercentInput,
 } from "@/lib/cashback-percentage";
+import { statusOf } from "@/lib/referral-v4";
 import type {
   CashbackAssetAccessReason,
   CashbackAssetAudience,
@@ -84,18 +85,62 @@ export const CASHBACK_ASSET_BOUNDS = {
 
 /** The screens the copy is grouped by, in the order the editor shows them. */
 export const CASHBACK_ASSET_COPY_GROUPS = [
-  { key: "picker", label: "Picker", help: "The asset cards, from Settings or the Rewards screen's Change button." },
-  { key: "onboarding", label: "Card onboarding", help: "The same cards, shown once while a user sets up their card." },
-  { key: "unavailable", label: "Not available", help: "An asset blocked in the user's country: its card is dimmed." },
-  { key: "entry", label: "Rewards tab card", help: "The card on the Rewards tab that opens Your rewards." },
-  { key: "settings", label: "Settings row", help: "The row in Settings that opens the picker, showing the user's current asset." },
-  { key: "rewards", label: "Your rewards", help: "What is ready to claim, per asset, and what is pending." },
-  { key: "empty", label: "No rewards yet", help: "Your rewards before anything was earned." },
-  { key: "history", label: "Rewards history", help: "Every reward: source, date, amount and status." },
-  { key: "claim", label: "Claim sheet", help: "Confirming a claim of one asset or all of them." },
+  {
+    key: "picker",
+    label: "Picker",
+    help: "The asset cards, from Settings or the Rewards screen's Change button.",
+  },
+  {
+    key: "onboarding",
+    label: "Card onboarding",
+    help: "The same cards, shown once while a user sets up their card.",
+  },
+  {
+    key: "unavailable",
+    label: "Not available",
+    help: "An asset blocked in the user's country: its card is dimmed.",
+  },
+  {
+    key: "entry",
+    label: "Rewards tab card",
+    help: "The card on the Rewards tab that opens Your rewards.",
+  },
+  {
+    key: "settings",
+    label: "Settings row",
+    help: "The row in Settings that opens the picker, showing the user's current asset.",
+  },
+  {
+    key: "rewards",
+    label: "Your rewards",
+    help: "What is ready to claim, per asset, and what is pending.",
+  },
+  {
+    key: "empty",
+    label: "No rewards yet",
+    help: "Your rewards before anything was earned.",
+  },
+  {
+    key: "history",
+    label: "Rewards history",
+    help: "Every reward: source, date, amount and status.",
+  },
+  {
+    key: "claim",
+    label: "Claim sheet",
+    help: "Confirming a claim of one asset or all of them.",
+  },
   { key: "success", label: "Claimed", help: "After a claim went through." },
-  { key: "failure", label: "Claim failed", help: "When nothing could be claimed." },
-  { key: "pendingSheet", label: "Pending sheet", help: "Why a pending reward waits, from its row." },
+  {
+    key: "failure",
+    label: "Claim failed",
+    help: "When nothing could be claimed.",
+  },
+  {
+    key: "pendingSheet",
+    label: "Pending sheet",
+    help: "Why a pending reward waits, from its row.",
+  },
 ] as const;
 
 export type CashbackAssetCopyGroup =
@@ -736,8 +781,109 @@ export function toCashbackAssetDraft(
       apyPercent: entry.apyPercent === null ? "" : String(entry.apyPercent),
       blockedCountries: entry.blockedCountries.join(", "),
     })),
-    copy: { ...config.copy },
+    // A line an older backend does not send yet arrives as nothing: the form
+    // still opens, with that line empty and flagged until it is filled in.
+    copy: Object.fromEntries(
+      CASHBACK_ASSET_COPY_FIELDS.map(({ field }) => {
+        const line: unknown = config.copy?.[field];
+        return [field, typeof line === "string" ? line : ""];
+      }),
+    ) as unknown as CashbackAssetCopy,
   };
+}
+
+/**
+ * Whether a failed cashback asset read means the backend does not serve it
+ * yet (no such route) rather than that it broke. A 502 or 503 is an outage
+ * and is shown as an error with a retry, not as "not available yet".
+ */
+export function isCashbackAssetNotDeployed(error: unknown): boolean {
+  const status = statusOf(error);
+  return status === 404 || status === 405 || status === 501;
+}
+
+/** What the admin changed in the form, against what it was opened on. */
+const formChanged = (a: unknown, b: unknown) =>
+  JSON.stringify(a) !== JSON.stringify(b);
+
+/**
+ * A touched form moved onto newer saved settings (another admin saved while
+ * this one was editing): what this admin changed since `base` is kept, and
+ * every other field takes `latest`, so a preview never undoes the other save.
+ * Assets merge by key, field by field; the admin's order wins only if they
+ * reordered. `conflicts` names the fields both admins changed differently,
+ * where this admin's value was kept.
+ */
+export function rebaseCashbackAssetDraft(
+  base: CashbackAssetDraft,
+  latest: CashbackAssetDraft,
+  draft: CashbackAssetDraft,
+): { draft: CashbackAssetDraft; conflicts: string[] } {
+  const conflicts: string[] = [];
+  const pick = <T>(path: string, b: T, l: T, d: T): T => {
+    if (!formChanged(d, b)) return l;
+    if (formChanged(l, b) && formChanged(l, d)) conflicts.push(path);
+    return d;
+  };
+
+  const next = { ...latest };
+  for (const key of Object.keys(latest) as (keyof CashbackAssetDraft)[]) {
+    if (key === "assets" || key === "copy") continue;
+    (next as Record<string, unknown>)[key] = pick(
+      key,
+      base[key],
+      latest[key],
+      draft[key],
+    );
+  }
+
+  const copy = { ...latest.copy };
+  for (const { field } of CASHBACK_ASSET_COPY_FIELDS) {
+    copy[field] = pick(
+      `copy.${field}`,
+      base.copy[field],
+      latest.copy[field],
+      draft.copy[field],
+    );
+  }
+  next.copy = copy;
+
+  const byKey = <E extends { key: CashbackAssetKey }>(list: E[]) =>
+    new Map(list.map((entry) => [entry.key, entry]));
+  const baseAssets = byKey(base.assets);
+  const draftAssets = byKey(draft.assets);
+  const merged = latest.assets.map((entry) => {
+    const was = baseAssets.get(entry.key);
+    const now = draftAssets.get(entry.key);
+    if (!was || !now) return entry;
+    const out = { ...entry };
+    for (const field of Object.keys(
+      entry,
+    ) as (keyof CashbackAssetEntryDraft)[]) {
+      if (field === "key") continue;
+      (out as Record<string, unknown>)[field] = pick(
+        `assets.${entry.key}.${field}`,
+        was[field],
+        entry[field],
+        now[field],
+      );
+    }
+    return out;
+  });
+  const keysOf = (list: { key: CashbackAssetKey }[]) => list.map((e) => e.key);
+  const reordered = formChanged(keysOf(draft.assets), keysOf(base.assets));
+  if (reordered) {
+    const rank = new Map(
+      keysOf(draft.assets).map((key, index) => [key, index]),
+    );
+    merged.sort(
+      (a, b) =>
+        (rank.get(a.key) ?? Number.MAX_SAFE_INTEGER) -
+        (rank.get(b.key) ?? Number.MAX_SAFE_INTEGER),
+    );
+  }
+  next.assets = merged;
+  return { draft: next, conflicts };
 }
 
 /**
@@ -825,7 +971,9 @@ export function cashbackAssetFieldErrors(
       errors[`${at}.label`] =
         `1 to ${CASHBACK_ASSET_BOUNDS.labelMax} characters.`;
     }
-    if (entry.description.trim().length > CASHBACK_ASSET_BOUNDS.descriptionMax) {
+    if (
+      entry.description.trim().length > CASHBACK_ASSET_BOUNDS.descriptionMax
+    ) {
       errors[`${at}.description`] =
         `Up to ${CASHBACK_ASSET_BOUNDS.descriptionMax} characters.`;
     }
@@ -869,7 +1017,7 @@ export function cashbackAssetFieldErrors(
   }
 
   for (const { field } of CASHBACK_ASSET_COPY_FIELDS) {
-    const line = draft.copy[field].trim();
+    const line = (draft.copy[field] ?? "").trim();
     if (!line || line.length > CASHBACK_ASSET_BOUNDS.copyMax) {
       errors[`copy.${field}`] =
         `1 to ${CASHBACK_ASSET_BOUNDS.copyMax} characters.`;
@@ -922,7 +1070,9 @@ function sameEntry(a: CashbackAssetEntry, b: CashbackAssetEntry): boolean {
     a.color.toUpperCase() === b.color.toUpperCase() &&
     a.apyPercent === b.apyPercent &&
     a.blockedCountries.length === b.blockedCountries.length &&
-    a.blockedCountries.every((code, index) => b.blockedCountries[index] === code)
+    a.blockedCountries.every(
+      (code, index) => b.blockedCountries[index] === code,
+    )
   );
 }
 
@@ -972,7 +1122,11 @@ export function cashbackAssetPatch(
 }
 
 /** The asset list with the one at `index` moved by `delta` places (clamped). */
-export function moveCashbackAsset<T>(list: T[], index: number, delta: number): T[] {
+export function moveCashbackAsset<T>(
+  list: T[],
+  index: number,
+  delta: number,
+): T[] {
   const target = Math.min(Math.max(index + delta, 0), list.length - 1);
   if (target === index || index < 0 || index >= list.length) return list;
   const next = [...list];
@@ -1000,7 +1154,9 @@ export function missingPlaceholders(
   field: CashbackAssetCopyField,
   line: string,
 ): string[] {
-  const spec = CASHBACK_ASSET_COPY_FIELDS.find((entry) => entry.field === field);
+  const spec = CASHBACK_ASSET_COPY_FIELDS.find(
+    (entry) => entry.field === field,
+  );
   return (spec?.expects ?? []).filter((token) => !line.includes(token));
 }
 
@@ -1027,7 +1183,10 @@ export function describeCashbackAssetField(field: string): string {
 }
 
 /** A change's value as text. */
-export function formatCashbackAssetValue(field: string, value: unknown): string {
+export function formatCashbackAssetValue(
+  field: string,
+  value: unknown,
+): string {
   if (/^assets\.[A-Z]+\.apyPercent$/.test(field)) {
     return typeof value === "number" ? `${value}%` : "No tag";
   }
