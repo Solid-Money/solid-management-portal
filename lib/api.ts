@@ -71,6 +71,12 @@ import {
   TierBalanceRunRequest,
   TierBalanceRunResult,
   TierBalanceUserView,
+  CashbackAssetConfigUpdate,
+  CashbackAssetConfigPatch,
+  CashbackAssetOverview,
+  CashbackAssetSaveResult,
+  CashbackAssetPreview,
+  CashbackAssetUserView,
   CashbackBandsConfigUpdate,
   CashbackBandsOverview,
   CashbackBandsPreview,
@@ -899,9 +905,12 @@ export const resetTwoFactor = (userId: string, reason: string) =>
  * out by this call.
  */
 export const bulkSessionPreview = (userIds: string[]) =>
-  api.post<{ data: BulkSessionPreview }>("/admin/v1/security/sessions/preview", {
-    userIds,
-  });
+  api.post<{ data: BulkSessionPreview }>(
+    "/admin/v1/security/sessions/preview",
+    {
+      userIds,
+    },
+  );
 
 /**
  * Revoke every login session for each listed account: their refresh tokens are
@@ -1020,8 +1029,7 @@ export const removeUserCardCredit = async (
   body: CardCreditAdjustment,
 ) =>
   unwrapData<AdminCardCredit>(
-    (await api.post(`/admin/v1/users/${userId}/card-credit/remove`, body))
-      .data,
+    (await api.post(`/admin/v1/users/${userId}/card-credit/remove`, body)).data,
   );
 
 /**
@@ -1041,7 +1049,10 @@ export const getUserReferralsV4 = async (userId: string) =>
  * Cancel a v4 reward that has not been credited yet (on hold, over the bonus
  * limit, or under review). The reason is required.
  */
-export const cancelReferralV4Reward = async (rewardId: string, reason: string) =>
+export const cancelReferralV4Reward = async (
+  rewardId: string,
+  reason: string,
+) =>
   unwrapData<AdminReferralV4Reward>(
     (
       await api.post(
@@ -1221,19 +1232,19 @@ export const removeInternalTeamMember = (userId: string, reason: string) =>
  */
 export const assignInternalTeamFeature = (
   userId: string,
-  feature: InternalTeamFeatureKey
+  feature: InternalTeamFeatureKey,
 ) =>
   api.post<{ data: InternalTeamMember }>(
-    `/admin/v1/internal-team/${userId}/features/${feature}`
+    `/admin/v1/internal-team/${userId}/features/${feature}`,
   );
 
 /** Take a feature off an internal team member. They stay on the team. */
 export const removeInternalTeamFeature = (
   userId: string,
-  feature: InternalTeamFeatureKey
+  feature: InternalTeamFeatureKey,
 ) =>
   api.delete<{ data: InternalTeamMember }>(
-    `/admin/v1/internal-team/${userId}/features/${feature}`
+    `/admin/v1/internal-team/${userId}/features/${feature}`,
   );
 
 /** Put a removed member back on the internal team. */
@@ -1331,6 +1342,55 @@ export const updateCashbackBandsConfig = (body: CashbackBandsConfigUpdate) =>
 export const getUserCashbackBands = (userId: string) =>
   api.get<{ data: CashbackBandsUserView }>(
     `/admin/v1/cashback-bands/users/${encodeURIComponent(userId)}`,
+    { quietErrors: true },
+  );
+
+// --- Config → Rewards: Cashback asset (T-505) -------------------------------
+
+/**
+ * The cashback asset settings and where they stand: picks per asset, this
+ * month's changes, tagged team members. A count the server could not read is
+ * null.
+ *
+ * Quiet: the section says so itself when the backend does not serve it yet.
+ */
+export const getCashbackAssetOverview = () =>
+  api.get<{ data: CashbackAssetOverview }>("/admin/v1/cashback-asset", {
+    quietErrors: true,
+  });
+
+/**
+ * What saving these changes would do — the field diff, warnings, a $10 split
+ * per asset and the users whose pick is switched off — without saving.
+ */
+export const previewCashbackAssetConfig = (body: CashbackAssetConfigPatch) =>
+  api.post<{ data: CashbackAssetPreview }>(
+    "/admin/v1/cashback-asset/preview",
+    body,
+  );
+
+/**
+ * Save what was previewed, with the preview's `revision` as
+ * `expectedRevision` and its `confirmation`. 409: the settings changed since,
+ * or what is sent is not the change that was previewed. `auditMissing`: saved,
+ * but the audit log row could not be marked applied yet (a periodic server
+ * check settles it from the save's write id).
+ */
+export const updateCashbackAssetConfig = (body: CashbackAssetConfigUpdate) =>
+  api.patch<{ data: CashbackAssetSaveResult }>(
+    "/admin/v1/cashback-asset",
+    body,
+  );
+
+/**
+ * One user's cashback asset: whether they have the picker and why, what they
+ * are paid in, their picks and the month's change allowance.
+ *
+ * Quiet: a side card on the user page, which shows its own state.
+ */
+export const getUserCashbackAsset = (userId: string) =>
+  api.get<{ data: CashbackAssetUserView }>(
+    `/admin/v1/cashback-asset/users/${encodeURIComponent(userId)}`,
     { quietErrors: true },
   );
 
