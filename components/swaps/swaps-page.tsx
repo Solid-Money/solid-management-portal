@@ -3,7 +3,12 @@
 import { useCallback, useId, useMemo } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useIsFetching,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   ChevronLeft,
   ChevronRight,
@@ -89,13 +94,16 @@ function useSwapFilters() {
 export default function SwapsPage() {
   const { filters, update } = useSwapFilters();
   const rangeId = useId();
+  const queryClient = useQueryClient();
 
+  // No placeholder data: another period's numbers would sit under this
+  // period's label until the request lands. Same-period refetches keep theirs.
   const stats = useQuery({
     queryKey: SWAP_KEYS.stats(filters.range),
     queryFn: () => getSwapStats(filters.range),
-    placeholderData: keepPreviousData,
     refetchInterval: 60_000,
   });
+  const refreshing = useIsFetching({ queryKey: SWAP_KEYS.all }) > 0;
 
   const scope = rangeLabel(filters.range);
 
@@ -131,11 +139,15 @@ export default function SwapsPage() {
         </div>
         <button
           type="button"
-          onClick={() => stats.refetch()}
+          // The stats and the list together, so a swap that has since
+          // succeeded leaves the Failed tab when the tiles say it did.
+          onClick={() =>
+            queryClient.invalidateQueries({ queryKey: SWAP_KEYS.all })
+          }
           className="inline-flex h-9 items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 text-sm text-gray-700 hover:bg-gray-50"
         >
           <RefreshCw
-            className={cn("h-4 w-4", stats.isFetching && "animate-spin")}
+            className={cn("h-4 w-4", refreshing && "animate-spin")}
             aria-hidden
           />
           Refresh
@@ -425,11 +437,14 @@ function SwapList({
   filters: SwapFilters;
   update: (next: Partial<SwapFilters>) => void;
 }) {
-  const { data, isLoading, isError, isFetching } = useQuery({
-    queryKey: SWAP_KEYS.list(filters.range, filters.status, filters.page),
-    queryFn: () => getSwaps(filters.range, filters.status, filters.page),
-    placeholderData: keepPreviousData,
-  });
+  // The last page stays up, dimmed, while the next loads; its total is not
+  // shown under the new filters' label.
+  const { data, isLoading, isError, isFetching, isPlaceholderData } =
+    useQuery({
+      queryKey: SWAP_KEYS.list(filters.range, filters.status, filters.page),
+      queryFn: () => getSwaps(filters.range, filters.status, filters.page),
+      placeholderData: keepPreviousData,
+    });
 
   const totalPages = data?.meta.totalPages ?? 1;
 
@@ -441,7 +456,9 @@ function SwapList({
             <CardTitle>Swaps</CardTitle>
             <CardDescription>
               {rangeLabel(filters.range)}, newest first
-              {data ? `: ${formatNumber(data.meta.total, 0, 0)} swaps` : ""}
+              {data && !isPlaceholderData
+                ? `: ${formatNumber(data.meta.total, 0, 0)} swaps`
+                : ""}
             </CardDescription>
           </div>
           <div
