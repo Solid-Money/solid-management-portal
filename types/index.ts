@@ -2542,6 +2542,57 @@ export interface CashbackAssetEntry {
   apyPercent: number | null;
   /** ISO alpha-2 codes where it is not offered. */
   blockedCountries: string[];
+  /** How it is bought and paid; absent from a backend without Aero payouts. */
+  route?: CashbackAssetRoute;
+}
+
+/** One swap of a payout route, on an Aero pool. */
+export interface CashbackAssetSwapHop {
+  pool: string;
+  tickSpacing: number;
+  /** The token this swap buys; the last one's is the route's token. */
+  tokenOut: string;
+}
+
+/**
+ * How an asset is bought with USDC on Aero and paid: the token, the Veda
+ * vault and teller it is deposited into (both empty for an asset paid as
+ * the token itself, like FUSE), the swaps from USDC (none for USDC), the
+ * CoinGecko id its pool price is checked against (empty for none), and
+ * whether it trades on US market hours.
+ */
+export interface CashbackAssetRoute {
+  token: string;
+  vault: string;
+  teller: string;
+  hops: CashbackAssetSwapHop[];
+  referenceId: string;
+  marketHours: boolean;
+}
+
+/** How a stock reward earned outside US market hours is priced. */
+export type CashbackAssetOffHoursRule =
+  | "pool_price"
+  | "reference_price"
+  | "hold";
+
+/** How claims are bought and paid, from the Cashback Asset Payout Wallet on Base. */
+export interface CashbackAssetPayoutSettings {
+  /** Aero's SwapRouter. */
+  router: string;
+  /** Aero's Metaquoter, which prices rewards and swaps. */
+  quoter: string;
+  /** USDC on Base: what the payout wallet holds and every route starts from. */
+  usdc: string;
+  /** The most a swap may cost above its quote, in percent (0.05–5). */
+  maxSlippagePercent: number;
+  offHoursRule: CashbackAssetOffHoursRule;
+  /** How far a pool may be from the market price before pricing and payouts wait, in percent (0.1–50). */
+  maxPriceGapPercent: number;
+  /** The most FUSE one claim pays, USD; 0 is no cap. */
+  fuseMaxClaimUsd: number;
+  /** Card cashback and referral rewards of users who picked an asset go to the ledger. */
+  recordRewards: boolean;
 }
 
 /**
@@ -2655,13 +2706,19 @@ export interface CashbackAssetConfig {
   maxClaimUsd: number;
   assets: CashbackAssetEntry[];
   copy: CashbackAssetCopy;
+  /** Absent from a backend without Aero payouts. */
+  payout?: CashbackAssetPayoutSettings;
 }
 
-/** A save or preview: the fields that change. `assets` replaces the list; `copy` merges. */
+/**
+ * A save or preview: the fields that change. `assets` replaces the list;
+ * `copy` and `payout` merge.
+ */
 export type CashbackAssetConfigPatch = Partial<
-  Omit<CashbackAssetConfig, "copy">
+  Omit<CashbackAssetConfig, "copy" | "payout">
 > & {
   copy?: Partial<CashbackAssetCopy>;
+  payout?: Partial<CashbackAssetPayoutSettings>;
 };
 
 export type CashbackAssetConfigUpdate = CashbackAssetConfigPatch & {
@@ -2687,7 +2744,59 @@ export interface CashbackAssetOverview {
     taggedMembers: number | null;
     /** The rewards ledger by state (T-506). */
     rewards: CashbackAssetRewardTotals | null;
+    /** What is owed per asset, and the payout wallet; absent from an older backend. */
+    owed?: CashbackAssetOwedView | null;
   };
+}
+
+/** What is owed in one asset, across every user. */
+export interface CashbackAssetOwedAsset {
+  asset: CashbackAssetKey;
+  label: string;
+  payoutToken: string;
+  /** Rewards not yet claimed (pending, ready and processing). */
+  count: number;
+  /** The token amount owed for the priced ones, a decimal string. */
+  tokenAmount: string;
+  /** What the priced ones were worth when earned, USD. */
+  earnedUsd: number;
+  /** Rewards not priced yet, owed by their USD value. */
+  unpricedUsd: number;
+  /** USD per payout token at today's pool price; null when unreadable. */
+  priceUsdNow: number | null;
+  /** What buying all of it would cost today, USD; null when unknown. */
+  costUsdNow: number | null;
+  /** The referral pool's share recorded with these rewards, USD. */
+  poolUsd: number;
+}
+
+/** What is owed across the ledger, and what the payout wallet holds. */
+export interface CashbackAssetOwedView {
+  assets: CashbackAssetOwedAsset[];
+  totalEarnedUsd: number;
+  /** Null when one asset's price could not be read. */
+  totalCostUsdNow: number | null;
+  poolUsd: number;
+  /** The Cashback Asset Payout Wallet on Base; null fields are unknown. */
+  wallet: { address: string | null; usdc: string | null; eth: string | null };
+}
+
+/** One enabled asset's route, checked on chain by the preview. */
+export interface CashbackAssetRouteCheck {
+  asset: CashbackAssetKey;
+  label: string;
+  ok: boolean;
+  problems: string[];
+  /** USD per payout token at the pool; null when it could not be quoted. */
+  poolUsd: number | null;
+  /** USD per payout token at the market price; null with no reference. */
+  referenceUsd: number | null;
+  /** The pool's price against the market's, in percent. */
+  gapPercent: number | null;
+  /** What the example amount is owed as today, in the payout token. */
+  exampleTokenAmount: string | null;
+  /** The stock market is closed now, so the off-hours rule applies. */
+  marketClosed: boolean;
 }
 
 /** What a save answers: the settings as stored now, and its audit trail. */
@@ -2768,6 +2877,8 @@ export interface CashbackAssetPreview {
   exampleSplits: CashbackAssetExampleSplit[];
   /** Users whose pick the change switches off; null when it could not be read. */
   affectedChoices: number | null;
+  /** Every enabled asset's route, checked on chain; absent from an older backend. */
+  routeChecks?: CashbackAssetRouteCheck[];
 }
 
 export type CashbackAssetAccessReason =

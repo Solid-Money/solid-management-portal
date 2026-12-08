@@ -10,8 +10,10 @@ import {
   Coins,
   Eye,
   Loader2,
+  Plus,
   RefreshCw,
   RotateCcw,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -58,21 +60,30 @@ import {
   CASHBACK_ASSET_COPY_FIELDS,
   CASHBACK_ASSET_COPY_GROUPS,
   CASHBACK_ASSET_KEY_NAMES,
+  CASHBACK_ASSET_OFF_HOURS_LABELS,
+  CASHBACK_ASSET_OFF_HOURS_RULES,
+  CASHBACK_ASSET_PAYOUT_LABELS,
   cashbackAssetFieldErrors,
   cashbackAssetPatch,
   cashbackAssetRewardsByAsset,
   describeCashbackAssetField,
+  formatCashbackAssetPrice,
+  formatCashbackAssetTokenAmount,
   formatCashbackAssetUsd,
   formatCashbackAssetValue,
   fromCashbackAssetDraft,
   isCashbackAssetNotDeployed,
   missingPlaceholders,
   moveCashbackAsset,
+  newCashbackAssetHop,
   rebaseCashbackAssetDraft,
+  shortAddress,
   toCashbackAssetDraft,
   type CashbackAssetCopyGroup,
   type CashbackAssetDraft,
   type CashbackAssetEntryDraft,
+  type CashbackAssetPayoutDraft,
+  type CashbackAssetRouteDraft,
 } from "@/lib/cashback-asset";
 import { formatCashbackRate } from "@/lib/cashback-percentage";
 import { statusOf } from "@/lib/referral-v4";
@@ -81,8 +92,11 @@ import type {
   CashbackAssetAudience,
   CashbackAssetConfigPatch,
   CashbackAssetCopyField,
+  CashbackAssetConfig,
   CashbackAssetKey,
+  CashbackAssetOffHoursRule,
   CashbackAssetOverview,
+  CashbackAssetOwedView,
   CashbackAssetPreview,
 } from "@/types";
 
@@ -293,6 +307,27 @@ function CashbackAssetBody({
     }));
   const setCopy = (field: CashbackAssetCopyField, value: string) =>
     update((prev) => ({ ...prev, copy: { ...prev.copy, [field]: value } }));
+  const setPayout = <K extends keyof CashbackAssetPayoutDraft>(
+    field: K,
+    value: CashbackAssetPayoutDraft[K],
+  ) =>
+    update((prev) =>
+      prev.payout
+        ? { ...prev, payout: { ...prev.payout, [field]: value } }
+        : prev,
+    );
+  const setRoute = (
+    key: CashbackAssetKey,
+    change: (route: CashbackAssetRouteDraft) => CashbackAssetRouteDraft,
+  ) =>
+    update((prev) => ({
+      ...prev,
+      assets: prev.assets.map((entry) =>
+        entry.key === key && entry.route
+          ? { ...entry, route: change(entry.route) }
+          : entry,
+      ),
+    }));
   const reset = () => setForm(freshCashbackAssetForm(overview));
 
   const [previewed, setPreviewed] = useState<{
@@ -507,13 +542,15 @@ function CashbackAssetBody({
         ) : (
           rewards && (
             <p className="mt-2 text-xs text-gray-500">
-              No rewards on the ledger yet. Rewards are recorded once the
-              conversion pipeline ships; until then tagged members see the empty
-              rewards screen.
+              {emptyLedgerNote(saved)}
             </p>
           )
         )}
       </div>
+
+      {overview.status.owed !== undefined && (
+        <OwedCard owed={overview.status.owed} />
+      )}
 
       {touched && form.rebased && (
         <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
@@ -608,8 +645,11 @@ function CashbackAssetBody({
                     ? "The picker is released to everyone."
                     : "Saving this shows the picker to every user."}
                 </strong>{" "}
-                Until the conversion pipeline ships, rewards are still paid as
-                they are today (soUSD / soEURC), whatever users pick.
+                {!draft.payout
+                  ? "Until the conversion pipeline ships, rewards are still paid as they are today (soUSD / soEURC), whatever users pick."
+                  : draft.payout.recordRewards
+                    ? "Card cashback and referral rewards of users who pick go to the rewards ledger, priced in their asset when earned, and are claimed through Aero. Check that the payout wallet holds enough USDC and ETH on Base for the amount owed."
+                    : "While “Record rewards in the ledger” is off (under Payouts), rewards are still paid as they are today (soUSD / soEURC), whatever users pick."}
               </p>
             </div>
           )}
@@ -708,11 +748,21 @@ function CashbackAssetBody({
             />
           </div>
           <p className="mt-3 text-xs text-gray-500">
-            Claims pay USD rewards as soUSD and EUR rewards as soEUR from the
-            Cashback Payout Wallet. Other assets show as ready but cannot be
-            claimed until the conversion pipeline adds their transfers.
+            {draft.payout
+              ? "A claim buys the user's asset with USDC on Aero from the Cashback Asset Payout Wallet on Base, deposits it into the asset's vault and sends the shares (FUSE is sent as the token). An asset with no route cannot be claimed. Routes and limits are under Payouts."
+              : "Claims pay USD rewards as soUSD and EUR rewards as soEUR from the Cashback Payout Wallet. Other assets show as ready but cannot be claimed until the conversion pipeline adds their transfers."}
           </p>
         </Group>
+
+        {draft.payout && (
+          <PayoutSection
+            payout={draft.payout}
+            assets={draft.assets}
+            errors={errors}
+            setPayout={setPayout}
+            setRoute={setRoute}
+          />
+        )}
 
         <Group
           title="Assets"
@@ -1097,6 +1147,584 @@ function CashbackAssetBody({
   );
 }
 
+/** What the rewards card says while the ledger is empty. */
+function emptyLedgerNote(saved: CashbackAssetConfig): string {
+  if (!saved.payout) {
+    return "No rewards on the ledger yet. Rewards are recorded once the conversion pipeline ships; until then tagged members see the empty rewards screen.";
+  }
+  return saved.payout.recordRewards
+    ? "No rewards on the ledger yet. Card cashback and referral rewards of users with the picker who picked an asset are recorded as they are paid."
+    : "No rewards on the ledger yet. They are recorded once “Record rewards in the ledger” is switched on under Payouts.";
+}
+
+/**
+ * What is owed per asset across every user, what buying it would cost now,
+ * and what the payout wallet holds to pay it.
+ */
+function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
+  if (!owed) {
+    return (
+      <p className="rounded-md border border-gray-100 bg-gray-50 p-3 text-xs text-gray-500">
+        The amount owed and the payout wallet could not be read just now.
+      </p>
+    );
+  }
+  const usdc = owed.wallet.usdc === null ? null : Number(owed.wallet.usdc);
+  const short =
+    usdc !== null &&
+    owed.totalCostUsdNow !== null &&
+    Number.isFinite(usdc) &&
+    usdc < owed.totalCostUsdNow;
+  return (
+    <div className="rounded-md border border-gray-100 bg-gray-50 p-3">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 md:grid-cols-4">
+        <Stat
+          label="Owed, as earned"
+          value={formatCashbackAssetUsd(owed.totalEarnedUsd)}
+        />
+        <Stat
+          label="Cost to buy now"
+          value={
+            owed.totalCostUsdNow === null ? (
+              figure(null)
+            ) : (
+              <span className={cn(short && "text-amber-700")}>
+                {formatCashbackAssetUsd(owed.totalCostUsdNow)}
+              </span>
+            )
+          }
+        />
+        <Stat
+          label="Referral pool share"
+          value={formatCashbackAssetUsd(owed.poolUsd)}
+        />
+        <Stat
+          label="Payout wallet"
+          value={
+            owed.wallet.address ? (
+              <span className="font-mono text-xs" title={owed.wallet.address}>
+                {shortAddress(owed.wallet.address)}
+              </span>
+            ) : (
+              <span className="font-normal text-gray-400">Not set</span>
+            )
+          }
+        />
+      </dl>
+      <p className="mt-2 text-xs text-gray-500">
+        Holds{" "}
+        {owed.wallet.usdc === null
+          ? "an unknown amount of"
+          : formatCashbackAssetTokenAmount(owed.wallet.usdc, 2)}{" "}
+        USDC and{" "}
+        {owed.wallet.eth === null
+          ? "an unknown amount of"
+          : formatCashbackAssetTokenAmount(owed.wallet.eth, 5)}{" "}
+        ETH on Base. Claims buy each asset with its USDC and pay gas in ETH. The
+        referral pool share is recorded but not bought yet.
+      </p>
+      {short && (
+        <p className="mt-2 flex gap-2 text-xs text-amber-800">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          The wallet holds less USDC than buying everything owed would cost now.
+          Claims beyond it fail until it is topped up.
+        </p>
+      )}
+      {owed.assets.length > 0 && (
+        <div className="mt-3 overflow-x-auto rounded-md border bg-white">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Asset</TableHead>
+                <TableHead className="text-right">Rewards</TableHead>
+                <TableHead className="text-right">Owed</TableHead>
+                <TableHead className="text-right">As earned</TableHead>
+                <TableHead className="text-right">Not priced yet</TableHead>
+                <TableHead className="text-right">Price now</TableHead>
+                <TableHead className="text-right">Cost now</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {owed.assets.map((row) => (
+                <TableRow key={`${row.asset}-${row.payoutToken}`}>
+                  <TableCell className="font-medium">{row.label}</TableCell>
+                  <TableCell className="text-right">
+                    {count(row.count)}
+                  </TableCell>
+                  <TableCell className="text-right whitespace-nowrap">
+                    {formatCashbackAssetTokenAmount(row.tokenAmount)}{" "}
+                    <span className="text-gray-500">{row.payoutToken}</span>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {formatCashbackAssetUsd(row.earnedUsd)}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {formatCashbackAssetUsd(row.unpricedUsd)}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {formatCashbackAssetPrice(row.priceUsdNow)}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {row.costUsdNow === null
+                      ? "—"
+                      : formatCashbackAssetUsd(row.costUsdNow)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The payout settings and each asset's route: how rewards are priced when
+ * earned and how claims are bought on Aero.
+ */
+function PayoutSection({
+  payout,
+  assets,
+  errors,
+  setPayout,
+  setRoute,
+}: {
+  payout: CashbackAssetPayoutDraft;
+  assets: CashbackAssetEntryDraft[];
+  errors: Record<string, string>;
+  setPayout: <K extends keyof CashbackAssetPayoutDraft>(
+    field: K,
+    value: CashbackAssetPayoutDraft[K],
+  ) => void;
+  setRoute: (
+    key: CashbackAssetKey,
+    change: (route: CashbackAssetRouteDraft) => CashbackAssetRouteDraft,
+  ) => void;
+}) {
+  const routed = assets.filter((entry) => entry.route !== null);
+  return (
+    <Group
+      title="Payouts"
+      description="How rewards are priced when they are earned, and how claims are bought on Aero and paid from the Cashback Asset Payout Wallet on Base, which holds only USDC and ETH."
+    >
+      <SwitchRow
+        id="cashback-asset-record-rewards"
+        label={CASHBACK_ASSET_PAYOUT_LABELS.recordRewards}
+        checked={payout.recordRewards}
+        onChange={(value) => setPayout("recordRewards", value)}
+        help="On: card cashback and referral rewards of users who have the picker and picked an asset go to the rewards ledger, priced in their asset when earned, and wait for them to claim. Off: every reward is paid as today. Switch it on once the preview's route checks pass and the wallet is funded."
+      />
+      <div className="mt-4 grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2 xl:grid-cols-4">
+        <NumberBox
+          id="cashback-asset-max-slippage"
+          label={CASHBACK_ASSET_PAYOUT_LABELS.maxSlippagePercent}
+          value={payout.maxSlippagePercent}
+          onChange={(value) => setPayout("maxSlippagePercent", value)}
+          suffix="%"
+          error={errors["payout.maxSlippagePercent"]}
+          help="The most a claim's swap may cost above its quote. A swap that would cost more is refused and nothing is sent."
+        />
+        <NumberBox
+          id="cashback-asset-max-gap"
+          label={CASHBACK_ASSET_PAYOUT_LABELS.maxPriceGapPercent}
+          value={payout.maxPriceGapPercent}
+          onChange={(value) => setPayout("maxPriceGapPercent", value)}
+          suffix="%"
+          error={errors["payout.maxPriceGapPercent"]}
+          help="How far a pool may be from the market price (CoinGecko). Further: new rewards wait to be priced and claims wait to be paid."
+        />
+        <NumberBox
+          id="cashback-asset-fuse-cap"
+          label={CASHBACK_ASSET_PAYOUT_LABELS.fuseMaxClaimUsd}
+          value={payout.fuseMaxClaimUsd}
+          onChange={(value) => setPayout("fuseMaxClaimUsd", value)}
+          suffix="USD"
+          error={errors["payout.fuseMaxClaimUsd"]}
+          help="The most FUSE one claim pays while its pool is thin, oldest rewards first. 0: no cap."
+        />
+        <div className="space-y-1.5">
+          <Label htmlFor="cashback-asset-off-hours">
+            {CASHBACK_ASSET_PAYOUT_LABELS.offHoursRule}
+          </Label>
+          <select
+            id="cashback-asset-off-hours"
+            value={payout.offHoursRule}
+            onChange={(event) =>
+              setPayout(
+                "offHoursRule",
+                event.target.value as CashbackAssetOffHoursRule,
+              )
+            }
+            className={SELECT_CLASS}
+            aria-invalid={errors["payout.offHoursRule"] ? true : undefined}
+          >
+            {CASHBACK_ASSET_OFF_HOURS_RULES.map((rule) => (
+              <option key={rule} value={rule}>
+                {CASHBACK_ASSET_OFF_HOURS_LABELS[rule]}
+              </option>
+            ))}
+          </select>
+          <FieldHelp
+            error={errors["payout.offHoursRule"]}
+            help="How a stock reward earned while the US market is closed is priced. Wait: it shows as pending until the market opens."
+          />
+        </div>
+      </div>
+      <div className="mt-4 grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-3">
+        {(
+          [
+            ["router", "The router claims swap through."],
+            ["quoter", "Prices rewards when earned and quotes each swap."],
+            ["usdc", "What the wallet holds; every route starts from it."],
+          ] as const
+        ).map(([field, help]) => (
+          <div key={field} className="space-y-1.5">
+            <Label htmlFor={`cashback-asset-payout-${field}`}>
+              {CASHBACK_ASSET_PAYOUT_LABELS[field]}
+            </Label>
+            <Input
+              id={`cashback-asset-payout-${field}`}
+              value={payout[field]}
+              onChange={(event) => setPayout(field, event.target.value)}
+              className="font-mono text-xs"
+              aria-invalid={errors[`payout.${field}`] ? true : undefined}
+            />
+            <FieldHelp error={errors[`payout.${field}`]} help={help} />
+          </div>
+        ))}
+      </div>
+
+      {routed.length > 0 && (
+        <div className="mt-5">
+          <h5 className="mb-1 text-xs font-medium text-gray-500 uppercase">
+            Routes
+          </h5>
+          <p className="mb-2 text-xs text-gray-500">
+            How each asset is bought with USDC and paid: the token, the vault
+            and teller its shares come from (both empty for an asset paid as the
+            token, like FUSE), the Aero swaps from USDC, in order (none for
+            USDC), and the CoinGecko id its pool price is checked against. The
+            preview checks every offered asset&apos;s route on chain.
+          </p>
+          <div className="overflow-x-auto rounded-md border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Asset</TableHead>
+                  <TableHead>Token, vault and teller</TableHead>
+                  <TableHead>Swaps from USDC</TableHead>
+                  <TableHead>Price check</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {routed.map((entry) => (
+                  <RouteRow
+                    key={entry.key}
+                    entry={entry}
+                    route={entry.route as CashbackAssetRouteDraft}
+                    errors={errors}
+                    onChange={(change) => setRoute(entry.key, change)}
+                  />
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+      )}
+    </Group>
+  );
+}
+
+function RouteRow({
+  entry,
+  route,
+  errors,
+  onChange,
+}: {
+  entry: CashbackAssetEntryDraft;
+  route: CashbackAssetRouteDraft;
+  errors: Record<string, string>;
+  onChange: (
+    change: (route: CashbackAssetRouteDraft) => CashbackAssetRouteDraft,
+  ) => void;
+}) {
+  const at = `assets.${entry.key}.route`;
+  const name = entry.label || entry.key;
+  const setField = (
+    field: "token" | "vault" | "teller" | "referenceId",
+    value: string,
+  ) => onChange((prev) => ({ ...prev, [field]: value }));
+  const setHop = (
+    index: number,
+    field: "pool" | "tickSpacing" | "tokenOut",
+    value: string,
+  ) =>
+    onChange((prev) => ({
+      ...prev,
+      hops: prev.hops.map((hop, at) =>
+        at === index ? { ...hop, [field]: value } : hop,
+      ),
+    }));
+  const hopErrors = route.hops.map(
+    (_, index) =>
+      errors[`${at}.hops.${index}.pool`] ??
+      errors[`${at}.hops.${index}.tickSpacing`] ??
+      errors[`${at}.hops.${index}.tokenOut`],
+  );
+  return (
+    <TableRow className="align-top">
+      <TableCell>
+        <div className="font-medium">{name}</div>
+        <div className="font-mono text-xs text-gray-500">{entry.key}</div>
+        {!entry.enabled && (
+          <Badge variant="muted" className="mt-1">
+            Not offered
+          </Badge>
+        )}
+      </TableCell>
+      <TableCell className="min-w-64 space-y-1.5">
+        {(
+          [
+            ["token", "Token 0x…"],
+            ["vault", "Vault 0x… (empty: paid as the token)"],
+            ["teller", "Teller 0x… (empty with no vault)"],
+          ] as const
+        ).map(([field, placeholder]) => (
+          <Input
+            key={field}
+            value={route[field]}
+            onChange={(event) => setField(field, event.target.value)}
+            placeholder={placeholder}
+            className="font-mono text-xs"
+            aria-label={`${name} ${field}`}
+            aria-invalid={errors[`${at}.${field}`] ? true : undefined}
+          />
+        ))}
+        <FieldHelp
+          error={
+            errors[`${at}.token`] ??
+            errors[`${at}.vault`] ??
+            errors[`${at}.teller`]
+          }
+        />
+      </TableCell>
+      <TableCell className="min-w-96 space-y-1.5">
+        {route.hops.map((hop, index) => (
+          <div key={index} className="flex items-center gap-1.5">
+            <span className="w-4 text-xs text-gray-500">{index + 1}</span>
+            <Input
+              value={hop.pool}
+              onChange={(event) => setHop(index, "pool", event.target.value)}
+              placeholder="Pool 0x…"
+              className="font-mono text-xs"
+              aria-label={`${name} swap ${index + 1} pool`}
+              aria-invalid={
+                errors[`${at}.hops.${index}.pool`] ? true : undefined
+              }
+            />
+            <Input
+              type="number"
+              inputMode="numeric"
+              min={CASHBACK_ASSET_BOUNDS.tickSpacing[0]}
+              max={CASHBACK_ASSET_BOUNDS.tickSpacing[1]}
+              step={1}
+              value={hop.tickSpacing}
+              onChange={(event) =>
+                setHop(index, "tickSpacing", event.target.value)
+              }
+              placeholder="Tick"
+              className="w-20 shrink-0 text-xs"
+              aria-label={`${name} swap ${index + 1} tick spacing`}
+              aria-invalid={
+                errors[`${at}.hops.${index}.tickSpacing`] ? true : undefined
+              }
+            />
+            <Input
+              value={hop.tokenOut}
+              onChange={(event) =>
+                setHop(index, "tokenOut", event.target.value)
+              }
+              placeholder="Buys 0x…"
+              className="font-mono text-xs"
+              aria-label={`${name} swap ${index + 1} token bought`}
+              aria-invalid={
+                errors[`${at}.hops.${index}.tokenOut`] ? true : undefined
+              }
+            />
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="h-7 w-7 shrink-0 cursor-pointer text-gray-500"
+              aria-label={`Remove ${name} swap ${index + 1}`}
+              onClick={() =>
+                onChange((prev) => ({
+                  ...prev,
+                  hops: prev.hops.filter((_, at) => at !== index),
+                }))
+              }
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        ))}
+        {hopErrors.map((error, index) =>
+          error ? (
+            <p key={index} className="text-xs text-red-600">
+              Swap {index + 1}: {error}
+            </p>
+          ) : null,
+        )}
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          className="cursor-pointer"
+          disabled={route.hops.length >= CASHBACK_ASSET_BOUNDS.maxHops}
+          onClick={() =>
+            onChange((prev) => ({
+              ...prev,
+              hops: [...prev.hops, newCashbackAssetHop(prev)],
+            }))
+          }
+        >
+          <Plus />
+          Add swap
+        </Button>
+        <FieldHelp
+          error={errors[`${at}.hops`]}
+          help={
+            route.hops.length === 0
+              ? "No swaps: paid in USDC as it is."
+              : "The last swap buys the token."
+          }
+        />
+      </TableCell>
+      <TableCell className="min-w-44 space-y-2">
+        <Input
+          value={route.referenceId}
+          onChange={(event) => setField("referenceId", event.target.value)}
+          placeholder="e.g. bitcoin"
+          className="font-mono text-xs"
+          maxLength={CASHBACK_ASSET_BOUNDS.referenceIdMax}
+          aria-label={`${name} CoinGecko id`}
+          aria-invalid={errors[`${at}.referenceId`] ? true : undefined}
+        />
+        <FieldHelp
+          error={errors[`${at}.referenceId`]}
+          help="CoinGecko id. Empty: the pool price is not checked."
+        />
+        <div className="flex items-center gap-2">
+          <Switch
+            id={`cashback-asset-market-hours-${entry.key}`}
+            checked={route.marketHours}
+            onCheckedChange={(value) =>
+              onChange((prev) => ({ ...prev, marketHours: value }))
+            }
+          />
+          <Label
+            htmlFor={`cashback-asset-market-hours-${entry.key}`}
+            className="text-xs"
+          >
+            US market hours
+          </Label>
+        </div>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+/** Each offered asset's route, checked on chain by the server's preview. */
+function RouteChecks({ preview }: { preview: CashbackAssetPreview }) {
+  const checks = preview.routeChecks ?? [];
+  const tokenOf = (key: CashbackAssetKey) =>
+    preview.proposed.assets.find((entry) => entry.key === key)?.payoutToken ??
+    "";
+  const failing = checks.filter((check) => !check.ok);
+  return (
+    <div>
+      <h5 className="mb-1 text-xs font-medium text-gray-500 uppercase">
+        Payout routes, checked on chain now
+      </h5>
+      {failing.length > 0 && (
+        <p className="mb-2 flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            {failing.map((check) => check.label).join(", ")}{" "}
+            {failing.length === 1 ? "fails its check" : "fail their checks"}:
+            new rewards in {failing.length === 1 ? "it" : "them"} wait to be
+            priced and claims wait to be paid until the route passes.
+          </span>
+        </p>
+      )}
+      <div className="overflow-x-auto rounded-md border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Asset</TableHead>
+              <TableHead>Check</TableHead>
+              <TableHead className="text-right">Pool price</TableHead>
+              <TableHead className="text-right">Market price</TableHead>
+              <TableHead className="text-right">Gap</TableHead>
+              <TableHead className="text-right">
+                ${preview.proposed.exampleUsd} is
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {checks.map((check) => (
+              <TableRow key={check.asset} className="align-top">
+                <TableCell className="font-medium">{check.label}</TableCell>
+                <TableCell className="max-w-64">
+                  <div className="flex flex-wrap gap-1">
+                    <Badge variant={check.ok ? "success" : "danger"}>
+                      {check.ok ? "Passes" : "Fails"}
+                    </Badge>
+                    {check.marketClosed && (
+                      <Badge variant="muted">Market closed</Badge>
+                    )}
+                  </div>
+                  {check.problems.length > 0 && (
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs break-words text-red-700">
+                      {check.problems.map((problem, index) => (
+                        <li key={`${index}-${problem}`}>{problem}</li>
+                      ))}
+                    </ul>
+                  )}
+                </TableCell>
+                <TableCell className="text-right">
+                  {formatCashbackAssetPrice(check.poolUsd)}
+                </TableCell>
+                <TableCell className="text-right">
+                  {formatCashbackAssetPrice(check.referenceUsd)}
+                </TableCell>
+                <TableCell className="text-right">
+                  {check.gapPercent === null
+                    ? "—"
+                    : `${formatNumber(check.gapPercent, 2, 0)}%`}
+                </TableCell>
+                <TableCell className="text-right whitespace-nowrap">
+                  {check.exampleTokenAmount === null ? (
+                    "—"
+                  ) : (
+                    <>
+                      {formatCashbackAssetTokenAmount(check.exampleTokenAmount)}{" "}
+                      <span className="text-gray-500">
+                        {tokenOf(check.asset)}
+                      </span>
+                    </>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
+  );
+}
+
 function FieldHelp({
   error,
   warning,
@@ -1322,6 +1950,10 @@ function PreviewDialog({
             </TableBody>
           </Table>
         </div>
+
+        {preview.routeChecks && preview.routeChecks.length > 0 && (
+          <RouteChecks preview={preview} />
+        )}
 
         <div>
           <h5 className="mb-1 text-xs font-medium text-gray-500 uppercase">

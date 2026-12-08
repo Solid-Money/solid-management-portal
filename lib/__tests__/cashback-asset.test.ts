@@ -8,14 +8,18 @@ import {
   describeCashbackAssetField,
   fillCashbackAssetCopy,
   fitCashbackAssetSample,
+  formatCashbackAssetPrice,
+  formatCashbackAssetTokenAmount,
   formatCashbackAssetValue,
   formatResetDate,
   fromCashbackAssetDraft,
   missingPlaceholders,
   moveCashbackAsset,
   isCashbackAssetNotDeployed,
+  newCashbackAssetHop,
   parseCountryList,
   rebaseCashbackAssetDraft,
+  shortAddress,
   toCashbackAssetDraft,
 } from "@/lib/cashback-asset";
 import type { CashbackAssetConfig, CashbackAssetCopy } from "@/types";
@@ -481,5 +485,250 @@ describe("cashback asset helpers", () => {
   it("formats the reset date in UTC", () => {
     expect(formatResetDate("2027-04-01T00:00:00.000Z")).toBe("Apr 1, 2027");
     expect(formatResetDate(null)).toBe("");
+  });
+});
+
+const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+const CBBTC = "0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf";
+const FUSE_TOKEN = "0x" + "f".repeat(40);
+const POOL = "0x" + "2".repeat(40);
+const VAULT = "0x" + "3".repeat(40);
+const TELLER = "0x" + "4".repeat(40);
+
+const routed: CashbackAssetConfig = {
+  ...config,
+  assets: [
+    {
+      ...config.assets[0],
+      route: {
+        token: FUSE_TOKEN,
+        vault: "",
+        teller: "",
+        hops: [{ pool: POOL, tickSpacing: 200, tokenOut: FUSE_TOKEN }],
+        referenceId: "fuse-network-token",
+        marketHours: false,
+      },
+    },
+    {
+      ...config.assets[1],
+      route: {
+        token: CBBTC,
+        vault: VAULT,
+        teller: TELLER,
+        hops: [{ pool: POOL, tickSpacing: 100, tokenOut: CBBTC }],
+        referenceId: "bitcoin",
+        marketHours: false,
+      },
+    },
+    config.assets[2],
+  ],
+  payout: {
+    router: "0x9Ee35Bf1bd69a03c6F0393582030fCe8Bb93D418",
+    quoter: "0x1dDfeC5058180C207F55BB77D95AcDd0d8227868",
+    usdc: USDC,
+    maxSlippagePercent: 0.5,
+    offHoursRule: "hold",
+    maxPriceGapPercent: 3,
+    fuseMaxClaimUsd: 20,
+    recordRewards: false,
+  },
+};
+
+describe("cashback asset payouts and routes", () => {
+  it("round-trips the payout settings and routes with nothing to save", () => {
+    const draft = toCashbackAssetDraft(routed);
+    expect(draft.payout?.maxSlippagePercent).toBe("0.5");
+    expect(draft.payout?.fuseMaxClaimUsd).toBe("20");
+    expect(draft.assets[1].route?.hops[0].tickSpacing).toBe("100");
+    expect(draft.assets[2].route).toBeNull();
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    const next = fromCashbackAssetDraft(draft);
+    expect(next.payout).toEqual(routed.payout);
+    expect(next.assets[1].route).toEqual(routed.assets[1].route);
+    expect("route" in next.assets[2]).toBe(false);
+    expect(cashbackAssetPatch(routed, next)).toEqual({});
+  });
+
+  it("sends only the payout settings that moved", () => {
+    const draft = toCashbackAssetDraft(routed);
+    if (!draft.payout) throw new Error("no payout");
+    draft.payout.recordRewards = true;
+    draft.payout.maxSlippagePercent = "1";
+    draft.payout.offHoursRule = "pool_price";
+    draft.payout.router = `  ${routed.payout?.router}  `;
+    expect(cashbackAssetPatch(routed, fromCashbackAssetDraft(draft))).toEqual({
+      payout: {
+        recordRewards: true,
+        maxSlippagePercent: 1,
+        offHoursRule: "pool_price",
+      },
+    });
+  });
+
+  it("sends the asset list when a route moves, not for a change of case", () => {
+    const draft = toCashbackAssetDraft(routed);
+    const btc = draft.assets[1].route;
+    if (!btc) throw new Error("no route");
+    btc.token = CBBTC.toLowerCase();
+    btc.hops[0].tokenOut = CBBTC.toUpperCase().replace("0X", "0x");
+    expect(cashbackAssetPatch(routed, fromCashbackAssetDraft(draft))).toEqual(
+      {},
+    );
+    btc.hops[0].tickSpacing = "200";
+    const patch = cashbackAssetPatch(routed, fromCashbackAssetDraft(draft));
+    expect(patch.assets?.[1].route?.hops[0].tickSpacing).toBe(200);
+  });
+
+  it("flags payout settings out of range", () => {
+    const draft = toCashbackAssetDraft(routed);
+    if (!draft.payout) throw new Error("no payout");
+    draft.payout.maxSlippagePercent = "6";
+    draft.payout.maxPriceGapPercent = "";
+    draft.payout.fuseMaxClaimUsd = "20.555";
+    draft.payout.quoter = "0x123";
+    const errors = cashbackAssetFieldErrors(draft);
+    expect(errors["payout.maxSlippagePercent"]).toBe("Between 0.05% and 5%.");
+    expect(errors["payout.maxPriceGapPercent"]).toBeDefined();
+    expect(errors["payout.fuseMaxClaimUsd"]).toBe(
+      "In whole cents, like $20.50.",
+    );
+    expect(errors["payout.quoter"]).toBe("A contract address (0x…).");
+    expect(errors["payout.router"]).toBeUndefined();
+  });
+
+  it("flags a route the form can see is wrong", () => {
+    const draft = toCashbackAssetDraft(routed);
+    const btc = draft.assets[1].route;
+    const fuse = draft.assets[0].route;
+    if (!btc || !fuse) throw new Error("no route");
+    btc.teller = "";
+    btc.referenceId = "Bitcoin!";
+    btc.hops[0].tickSpacing = "0";
+    btc.hops[0].tokenOut = FUSE_TOKEN;
+    fuse.hops = [];
+    const errors = cashbackAssetFieldErrors(draft);
+    expect(errors["assets.BTC.route.teller"]).toBe("A vault needs its teller.");
+    expect(errors["assets.BTC.route.referenceId"]).toBeDefined();
+    expect(errors["assets.BTC.route.hops.0.tickSpacing"]).toBe(
+      "A whole number from 1 to 16384.",
+    );
+    expect(errors["assets.BTC.route.hops"]).toBe(
+      "The last swap must buy the route's token.",
+    );
+    expect(errors["assets.FUSE.route.hops"]).toBe(
+      "At least one swap from USDC to the token.",
+    );
+  });
+
+  it("wants no swaps for USDC and at most three for anything else", () => {
+    const draft = toCashbackAssetDraft(routed);
+    const btc = draft.assets[1].route;
+    if (!btc) throw new Error("no route");
+    btc.hops = Array.from({ length: 4 }, () => newCashbackAssetHop(btc));
+    expect(cashbackAssetFieldErrors(draft)["assets.BTC.route.hops"]).toBe(
+      "At most 3 swaps.",
+    );
+    btc.token = USDC.toLowerCase();
+    btc.vault = "";
+    btc.teller = "";
+    btc.hops = [{ pool: POOL, tickSpacing: "1", tokenOut: USDC }];
+    expect(cashbackAssetFieldErrors(draft)["assets.BTC.route.hops"]).toBe(
+      "None: the payout wallet holds USDC.",
+    );
+    btc.hops = [];
+    expect(cashbackAssetFieldErrors(draft)["assets.BTC.route.hops"]).toBe(
+      undefined,
+    );
+  });
+
+  it("sends nothing about payouts to a backend without them", () => {
+    const draft = toCashbackAssetDraft(config);
+    expect(draft.payout).toBeNull();
+    const next = fromCashbackAssetDraft(draft);
+    expect("payout" in next).toBe(false);
+    expect(cashbackAssetPatch(config, next)).toEqual({});
+  });
+
+  it("merges payout settings field by field against another save", () => {
+    const base = toCashbackAssetDraft(routed);
+    if (!base.payout) throw new Error("no payout");
+    const draft = {
+      ...base,
+      payout: { ...base.payout, recordRewards: true, maxSlippagePercent: "1" },
+    };
+    const latest = toCashbackAssetDraft({
+      ...routed,
+      payout: {
+        ...(routed.payout as NonNullable<CashbackAssetConfig["payout"]>),
+        maxSlippagePercent: 0.8,
+        maxPriceGapPercent: 5,
+      },
+    });
+    const merged = rebaseCashbackAssetDraft(base, latest, draft);
+    expect(merged.draft.payout).toMatchObject({
+      recordRewards: true,
+      maxSlippagePercent: "1",
+      maxPriceGapPercent: "5",
+    });
+    expect(merged.conflicts).toEqual(["payout.maxSlippagePercent"]);
+  });
+
+  it("names and shows payout and route changes", () => {
+    expect(describeCashbackAssetField("payout.recordRewards")).toBe(
+      "Record rewards in the ledger",
+    );
+    expect(describeCashbackAssetField("assets.BTC.route.hops")).toBe(
+      "Bitcoin · Route swaps",
+    );
+    expect(describeCashbackAssetField("assets.BTC.route")).toBe(
+      "Bitcoin · Payout route",
+    );
+    expect(formatCashbackAssetValue("payout.maxSlippagePercent", 0.5)).toBe(
+      "0.5%",
+    );
+    expect(formatCashbackAssetValue("payout.fuseMaxClaimUsd", 0)).toBe(
+      "No cap",
+    );
+    expect(formatCashbackAssetValue("payout.fuseMaxClaimUsd", 20)).toBe("$20");
+    expect(formatCashbackAssetValue("payout.offHoursRule", "hold")).toBe(
+      "Wait for the market to open",
+    );
+    expect(formatCashbackAssetValue("payout.recordRewards", true)).toBe("On");
+    expect(formatCashbackAssetValue("assets.BTC.route.vault", "")).toBe("None");
+    expect(formatCashbackAssetValue("assets.USD.route.hops", [])).toBe(
+      "None (paid in USDC)",
+    );
+    expect(
+      formatCashbackAssetValue("assets.BTC.route.hops", [
+        { pool: POOL, tickSpacing: 100, tokenOut: CBBTC },
+      ]),
+    ).toBe("0x2222…2222 (tick 100) → 0xcbB7…33Bf");
+  });
+
+  it("shortens addresses, token amounts and prices to read", () => {
+    expect(shortAddress(` ${CBBTC} `)).toBe("0xcbB7…33Bf");
+    expect(shortAddress("not an address")).toBe("not an address");
+    expect(formatCashbackAssetTokenAmount("1234567.12345678")).toBe(
+      "1,234,567.123456",
+    );
+    expect(formatCashbackAssetTokenAmount("0.000100")).toBe("0.0001");
+    expect(formatCashbackAssetTokenAmount("12.5", 0)).toBe("12");
+    expect(formatCashbackAssetTokenAmount(null)).toBe("—");
+    expect(formatCashbackAssetTokenAmount("-1")).toBe("-1");
+    expect(formatCashbackAssetPrice(104000)).toBe("$104,000.00");
+    expect(formatCashbackAssetPrice(0.0123)).toBe("$0.0123");
+    expect(formatCashbackAssetPrice(0.5)).toBe("$0.500");
+    expect(formatCashbackAssetPrice(0)).toBe("$0.00");
+    expect(formatCashbackAssetPrice(null)).toBe("—");
+  });
+
+  it("starts a new swap buying the route's token", () => {
+    const route = toCashbackAssetDraft(routed).assets[1].route;
+    if (!route) throw new Error("no route");
+    expect(newCashbackAssetHop(route)).toEqual({
+      pool: "",
+      tickSpacing: "",
+      tokenOut: CBBTC,
+    });
   });
 });
