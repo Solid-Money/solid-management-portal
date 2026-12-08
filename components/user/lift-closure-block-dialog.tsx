@@ -99,6 +99,10 @@ export default function LiftClosureBlockDialog({
       void queryClient.invalidateQueries({
         queryKey: ["user-audit-log", userId],
       });
+      // The card panel's own admin-action list shows the lift too.
+      void queryClient.invalidateQueries({
+        queryKey: ["user-card-audit-history", userId],
+      });
       void queryClient.invalidateQueries({ queryKey: ["card-spend-blocks"] });
     },
     onError: () => {
