@@ -28,6 +28,7 @@ import {
   Percent,
   Presentation,
   Receipt,
+  Repeat,
   Share2,
   ShieldAlert,
   ShieldCheck,
@@ -148,6 +149,13 @@ export const NAV_GROUPS: NavGroup[] = [
         label: "Activity Feed",
         description: "Every deposit, withdrawal and transfer across all users",
         icon: Activity,
+      },
+      {
+        href: "/swaps",
+        label: "Swaps",
+        description:
+          "Successful, failed and stuck swaps over time, and why they failed",
+        icon: Repeat,
       },
       {
         href: "/card-transactions",
