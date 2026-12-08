@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Loader2, RefreshCw } from "lucide-react";
+import { Loader2, RefreshCw, ShieldCheck } from "lucide-react";
 
 import { getCardSpendBlocks } from "@/lib/api";
 import {
@@ -49,6 +49,9 @@ import UnblockCardSpendDialog from "@/components/user/unblock-card-spend-dialog"
 
 type KindFilter = SpendBlockKind | "all";
 
+/** The user whose leftover closure block is being lifted. */
+type LiftTarget = { userId: string; username: string };
+
 /**
  * Every card the backend is declining before the chain is read, and what to do
  * about each.
@@ -63,6 +66,9 @@ export default function CardSpendBlocksPanel() {
   const [windowDays, setWindowDays] = useState(DEFAULT_DECLINE_WINDOW_DAYS);
   const [includeClosed, setIncludeClosed] = useState(false);
   const [kind, setKind] = useState<KindFilter>("all");
+  // Owned here, not by the row: a lift refreshes the list, which removes the
+  // row, and the dialog's outcome has to stay up until support presses Done.
+  const [lifting, setLifting] = useState<LiftTarget | null>(null);
 
   const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["card-spend-blocks", { windowDays, includeClosed }],
@@ -78,6 +84,15 @@ export default function CardSpendBlocksPanel() {
 
   return (
     <div className="space-y-4">
+      {lifting && (
+        <LiftClosureBlockDialog
+          userId={lifting.userId}
+          username={lifting.username}
+          open
+          onClose={() => setLifting(null)}
+        />
+      )}
+
       {data && (
         <div className="grid gap-3 sm:grid-cols-4">
           {SPEND_BLOCK_KIND_ORDER.map((key) => (
@@ -226,7 +241,7 @@ export default function CardSpendBlocksPanel() {
               </TableHeader>
               <TableBody>
                 {rows.map((row) => (
-                  <BlockRow key={row.userId} row={row} />
+                  <BlockRow key={row.userId} row={row} onLift={setLifting} />
                 ))}
               </TableBody>
             </Table>
@@ -237,7 +252,13 @@ export default function CardSpendBlocksPanel() {
   );
 }
 
-function BlockRow({ row }: { row: CardSpendBlockRow }) {
+function BlockRow({
+  row,
+  onLift,
+}: {
+  row: CardSpendBlockRow;
+  onLift: (target: LiftTarget) => void;
+}) {
   const kind = SPEND_BLOCK_KINDS[row.kind];
   const name = row.username || row.email || row.userId;
 
@@ -293,16 +314,33 @@ function BlockRow({ row }: { row: CardSpendBlockRow }) {
         {row.updatedAt ? formatDateTime(row.updatedAt) : "—"}
       </TableCell>
       <TableCell className="text-right">
-        <RowAction row={row} name={name} />
+        <RowAction row={row} name={name} onLift={onLift} />
       </TableCell>
     </TableRow>
   );
 }
 
 /** The one action that fits the block, or a link to the user when none does. */
-function RowAction({ row, name }: { row: CardSpendBlockRow; name: string }) {
+function RowAction({
+  row,
+  name,
+  onLift,
+}: {
+  row: CardSpendBlockRow;
+  name: string;
+  onLift: (target: LiftTarget) => void;
+}) {
   if (row.kind === "closure_leftover" && !row.securityHold) {
-    return <LiftClosureBlockDialog userId={row.userId} username={name} />;
+    return (
+      <Button
+        size="sm"
+        onClick={() => onLift({ userId: row.userId, username: name })}
+        className="cursor-pointer"
+      >
+        <ShieldCheck className="h-4 w-4" />
+        Preview lift
+      </Button>
+    );
   }
   if (row.kind === "arrears" && row.safeAddress && !row.accountClosed) {
     // Arrears are collected from the user's card panel first; the unblock

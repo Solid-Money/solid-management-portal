@@ -2716,7 +2716,8 @@ export type CardAuditAction =
   | "card_unfrozen"
   | "card_issued"
   | "card_canceled"
-  | "card_relinked";
+  | "card_relinked"
+  | "card_spend_closure_block_lifted";
 
 /** One entry in the admin audit trail for a card action. */
 export interface CardAuditEntry {

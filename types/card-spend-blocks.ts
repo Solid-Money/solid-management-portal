@@ -91,4 +91,9 @@ export interface LiftClosureBlockResult {
   liftedAt: string;
   adminUsername: string;
   reason: string;
+  /**
+   * Whether the audit row was written. The lift stands either way. Absent from
+   * an older backend, which reads as written.
+   */
+  auditRecorded?: boolean;
 }

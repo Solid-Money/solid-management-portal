@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   Loader2,
   RefreshCw,
-  ShieldCheck,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -45,8 +44,9 @@ import { Textarea } from "@/components/ui/textarea";
 interface LiftClosureBlockDialogProps {
   userId: string;
   username: string;
-  /** The trigger's label. The card panel and the list word it differently. */
-  triggerLabel?: string;
+  open: boolean;
+  /** Called when support closes the dialog, whether or not it lifted. */
+  onClose: () => void;
 }
 
 /**
@@ -55,16 +55,21 @@ interface LiftClosureBlockDialogProps {
  * Two steps. Opening the dialog previews the lift: the server checks that the
  * account is open, was not closed for security, that the block is closure's
  * own and that the Safe owes nothing, and says how often the card has been
- * declined. Confirm only enables when every check passes and a reason is
- * given, and the server runs the checks again before it writes — the preview
- * can be minutes old by then.
+ * declined. Confirm only enables on a preview that loaded and passed every
+ * check, with a reason given, and the server runs the checks again before it
+ * writes — the preview can be minutes old by then.
+ *
+ * Controlled, and owned by a parent that outlives the block: a successful lift
+ * refetches the card and the list, which removes the button that opened this,
+ * and the outcome has to stay up until support presses Done. The same reason
+ * `RecoverAccountDialog` is mounted whether or not the account is closed.
  */
 export default function LiftClosureBlockDialog({
   userId,
   username,
-  triggerLabel = "Preview lift",
+  open,
+  onClose,
 }: LiftClosureBlockDialogProps) {
-  const [open, setOpen] = useState(false);
   const [windowDays, setWindowDays] = useState(DEFAULT_DECLINE_WINDOW_DAYS);
   const [reason, setReason] = useState("");
   const [result, setResult] = useState<LiftClosureBlockResult | null>(null);
@@ -105,34 +110,25 @@ export default function LiftClosureBlockDialog({
 
   const close = () => {
     if (mutation.isPending) return;
-    setOpen(false);
     setResult(null);
     setReason("");
+    onClose();
   };
 
   const data = preview.data;
   const reasonMaxLength = data?.limits.reasonMaxLength;
+  // Only on a preview that loaded: after a failed refresh Query keeps the last
+  // data, which must not re-enable a confirm support can no longer check.
+  const previewOk = preview.isSuccess && data?.eligible === true;
   const canConfirm =
-    data?.eligible === true &&
+    previewOk &&
     trimmedReason.length > 0 &&
     !preview.isFetching &&
     !mutation.isPending;
 
   return (
     <>
-      <Button
-        size="sm"
-        onClick={() => setOpen(true)}
-        className="cursor-pointer"
-      >
-        <ShieldCheck className="h-4 w-4" />
-        {triggerLabel}
-      </Button>
-
-      <Dialog
-        open={open}
-        onOpenChange={(next) => (next ? setOpen(true) : close())}
-      >
+      <Dialog open={open} onOpenChange={(next) => (next ? undefined : close())}>
         <DialogContent className="sm:max-w-lg">
           {result ? (
             <LiftOutcome result={result} username={username} onDone={close} />
@@ -175,7 +171,7 @@ export default function LiftClosureBlockDialog({
                 />
               )}
 
-              {data?.eligible && (
+              {previewOk && (
                 <div className="space-y-2">
                   <Label htmlFor="lift-closure-block-reason">Reason</Label>
                   <Textarea
@@ -384,9 +380,19 @@ function LiftOutcome({
         </DialogDescription>
       </DialogHeader>
 
+      {result.auditRecorded === false && (
+        <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            The block is lifted, but the audit trail could not be written.
+            Note who lifted it, when and why on the support task.
+          </span>
+        </div>
+      )}
+
       <p className="text-xs text-gray-500">
-        Lifted “{result.previousReason}” · recorded by {result.adminUsername}{" "}
-        · {formatDateTime(result.liftedAt)}
+        Lifted “{result.previousReason}” · by {result.adminUsername} ·{" "}
+        {formatDateTime(result.liftedAt)}
       </p>
 
       <DialogFooter>
