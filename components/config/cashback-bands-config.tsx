@@ -562,12 +562,13 @@ function CashbackBandsBody({
   // What saving the form now would release, judged at this minute: every
   // effect, since one save can release more than one way.
   const proposed = { ...saved, ...changes };
+  const judgedAt = clock === null ? null : new Date(clock);
   const releases =
-    clock === null ? [] : cashbackBandsReleases(saved, proposed, new Date(clock));
+    judgedAt === null ? [] : cashbackBandsReleases(saved, proposed, judgedAt);
   const limitReleases =
-    clock === null || !limitSupported
+    judgedAt === null || !limitSupported
       ? []
-      : purchaseLimitReleases(saved, proposed, new Date(clock));
+      : purchaseLimitReleases(saved, proposed, judgedAt);
   const limitStartIso = errors.purchaseLimitStartsAt
     ? null
     : utcInputToIso(form.purchaseLimitStartsAt);
@@ -703,7 +704,11 @@ function CashbackBandsBody({
                           Saving this takes grandfathered members off their
                           capped terms.
                         </strong>{" "}
-                        {describeGrandfatherRelease(saved, proposed)}
+                        {describeGrandfatherRelease(
+                          saved,
+                          proposed,
+                          judgedAt ?? undefined,
+                        )}
                       </>
                     )}
                   </>
@@ -734,7 +739,11 @@ function CashbackBandsBody({
                           Saving this takes grandfathered members off their
                           capped terms.
                         </strong>{" "}
-                        {describeGrandfatherRelease(saved, proposed)}
+                        {describeGrandfatherRelease(
+                          saved,
+                          proposed,
+                          judgedAt ?? undefined,
+                        )}
                       </>
                     )}
                   </>
@@ -1016,7 +1025,10 @@ function CashbackBandsBody({
                                 ? "Saving this narrows the exemption of paid members."
                                 : "Saving this ends the exemption of paid members."}
                             </strong>{" "}
-                            {describeExemptionRelease(proposed)}
+                            {describeExemptionRelease(
+                              proposed,
+                              judgedAt ?? undefined,
+                            )}
                           </>
                         )}
                       </>
@@ -1045,7 +1057,10 @@ function CashbackBandsBody({
                                 ? "Saving this narrows the exemption of paid members."
                                 : "Saving this ends the exemption of paid members."}
                             </strong>{" "}
-                            {describeExemptionRelease(proposed)}
+                            {describeExemptionRelease(
+                              proposed,
+                              judgedAt ?? undefined,
+                            )}
                           </>
                         )}
                       </>
@@ -1490,7 +1505,11 @@ function ConfigPreviewDialog({
                 <strong>
                   This takes grandfathered members off their capped terms.
                 </strong>{" "}
-                {describeGrandfatherRelease(preview.current, preview.proposed)}
+                {describeGrandfatherRelease(
+                  preview.current,
+                  preview.proposed,
+                  new Date(saveAt),
+                )}
               </p>
             )}
             <div className="flex items-center gap-2">
@@ -1552,7 +1571,10 @@ function ConfigPreviewDialog({
                     ? "This narrows the exemption of paid members."
                     : "This ends the exemption of paid members."}
                 </strong>{" "}
-                {describeExemptionRelease(preview.proposed)}
+                {describeExemptionRelease(
+                  preview.proposed,
+                  new Date(saveAt),
+                )}
               </p>
             )}
             <div className="flex items-center gap-2">

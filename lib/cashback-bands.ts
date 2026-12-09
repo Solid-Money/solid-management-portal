@@ -635,6 +635,18 @@ function instant(value: string | null | undefined): number | null {
 }
 
 /**
+ * When a release saved at `at` reaches purchases, as the warnings say it:
+ * "from" a start still ahead, since nothing is on the bands or the limit
+ * before it, else "from now on".
+ */
+function releaseFrom(startsAt: string | null | undefined, at: Date): string {
+  const start = instant(startsAt);
+  return start !== null && start > at.getTime()
+    ? `from ${formatUtc(new Date(start).toISOString())}`
+    : "from now on";
+}
+
+/**
  * Who counts as holding their tier before the change: the cutoff, else the
  * start — and nobody when neither paid tier is grandfathered.
  */
@@ -754,12 +766,15 @@ const joinTiers = (tiers: string[]) => tiers.join(" and ");
  * everyone kept there, only the tier switched off ("Ultra members kept on the
  * caps earn on the bands from now on. Prime members keep their capped
  * terms."), or, with the cutoff moved earlier, only those who did not hold
- * their tier before the new one.
+ * their tier before the new one. `at` is the instant of the save: with the
+ * bands' start still ahead of it, they move at the start, not now.
  */
 export function describeGrandfatherRelease(
   current: CashbackBandsReach,
   proposed: CashbackBandsReach,
+  at: Date = new Date(),
 ): string {
+  const from = releaseFrom(proposed.startsAt, at);
   const lost = [
     current.grandfatherPaidPrime && !proposed.grandfatherPaidPrime && "Prime",
     current.grandfatherPaidUltra && !proposed.grandfatherPaidUltra && "Ultra",
@@ -771,19 +786,19 @@ export function describeGrandfatherRelease(
   const cutoffBefore = grandfatherCutoff(current);
   const cutoffAfter = grandfatherCutoff(proposed);
   if (cutoffAfter === null || kept.length === 0) {
-    return "Members who were kept on the caps for the tier they held before the bands earn on the bands from now on.";
+    return `Members who were kept on the caps for the tier they held before the bands earn on the bands ${from}.`;
   }
   const sentences: string[] = [];
   if (lost.length > 0) {
     sentences.push(
-      `${joinTiers(lost)} members who were kept on the caps earn on the bands from now on.`,
+      `${joinTiers(lost)} members who were kept on the caps earn on the bands ${from}.`,
     );
   }
   if (cutoffBefore !== null && cutoffAfter < cutoffBefore) {
     sentences.push(
       `Of the ${joinTiers(kept)} members, only those who held their tier before ${formatUtc(
         new Date(cutoffAfter).toISOString(),
-      )} stay on the caps; the others earn on the bands from now on.`,
+      )} stay on the caps; the others earn on the bands ${from}.`,
     );
   } else if (lost.length > 0) {
     sentences.push(`${joinTiers(kept)} members keep their capped terms.`);
@@ -959,18 +974,22 @@ export function describePurchaseLimitExceptions(
 /**
  * Who an `exemption` release limits, as the warnings say it: every paid
  * member exempt until now, or, with the cutoff moved earlier, only those who
- * did not hold their tier before the new one.
+ * did not hold their tier before the new one. `at` is the instant of the
+ * save: with the limit's start still ahead of it, they are limited from the
+ * start, not now.
  */
 export function describeExemptionRelease(
   proposed: CashbackPurchaseLimitReach,
+  at: Date = new Date(),
 ): string {
+  const from = releaseFrom(proposed.purchaseLimitStartsAt, at);
   const cutoff = exemptionCutoff(proposed);
   if (cutoff === null) {
-    return "Prime and Ultra members who were earning on the whole purchase earn on its first part only from now on.";
+    return `Prime and Ultra members who were earning on the whole purchase earn on its first part only ${from}.`;
   }
   return `Only Prime and Ultra members who held their tier before ${formatUtc(
     new Date(cutoff).toISOString(),
-  )} stay exempt; the others earn on the first part of each purchase only from now on.`;
+  )} stay exempt; the others earn on the first part of each purchase only ${from}.`;
 }
 
 /**

@@ -481,6 +481,25 @@ describe("cashback bands release", () => {
     ).toMatch(/^Of the Prime and Ultra members, only those who held their tier before .+ stay on the caps/);
   });
 
+  it("says grandfathered members move at a start still ahead, not now", () => {
+    // Widening team bands that start on January 1 and dropping Ultra's
+    // grandfathering on December 10: nobody is on the bands before the start.
+    const team = config({ grandfatherSubscribedBefore: "2026-12-01T00:00:00.000Z" });
+    const proposed = open({
+      startsAt: "2027-01-01T00:00:00.000Z",
+      grandfatherSubscribedBefore: "2026-12-01T00:00:00.000Z",
+      grandfatherPaidUltra: false,
+    });
+    expect(cashbackBandsReleases(team, proposed, at)).toEqual(["audience", "grandfather"]);
+    const ahead = describeGrandfatherRelease(team, proposed, at);
+    expect(ahead).toMatch(/^Ultra members who were kept on the caps earn on the bands from .*2027/);
+    expect(ahead).not.toMatch(/from now on/);
+    // Once the start has passed, they move now.
+    expect(
+      describeGrandfatherRelease(team, proposed, new Date("2027-01-02T00:00:00.000Z")),
+    ).toMatch(/earn on the bands from now on\./);
+  });
+
   it("is not a release for the team, bands still off, or open bands that change nothing of the kind", () => {
     expect(releasesCashbackBandsToEveryone(config({ enabled: false }), config(), at)).toBe(false);
     expect(
@@ -955,6 +974,27 @@ describe("releasing the per-purchase limit in more than one way", () => {
         at,
       ),
     ).toEqual(["audience"]);
+  });
+
+  it("says paid members are limited from a start still ahead, not now", () => {
+    const team = config({
+      purchaseLimitStartsAt: "2027-01-01T00:00:00.000Z",
+      purchaseLimitExemptPaid: true,
+      purchaseLimitExemptBefore: "2026-12-01T00:00:00.000Z",
+    });
+    const proposed = config({
+      ...open,
+      purchaseLimitStartsAt: "2027-01-01T00:00:00.000Z",
+      purchaseLimitExemptPaid: false,
+    });
+    const at = new Date("2026-12-10T12:00:00.000Z");
+    expect(purchaseLimitReleases(team, proposed, at)).toEqual(["audience", "exemption"]);
+    const ahead = describeExemptionRelease(proposed, at);
+    expect(ahead).toMatch(/earn on its first part only from .*2027/);
+    expect(ahead).not.toMatch(/from now on/);
+    expect(describeExemptionRelease(proposed, new Date("2027-01-02T00:00:00.000Z"))).toMatch(
+      /only from now on\.$/,
+    );
   });
 
   it("asks again once the save instant passes a moved start", () => {
