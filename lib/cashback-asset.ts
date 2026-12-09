@@ -1,0 +1,1393 @@
+import {
+  formatCashbackRate,
+  fromPercentInput,
+  toPercentInput,
+} from "@/lib/cashback-percentage";
+import { statusOf } from "@/lib/referral-v4";
+import type {
+  CashbackAssetAccessReason,
+  CashbackAssetAudience,
+  CashbackAssetConfig,
+  CashbackAssetConfigPatch,
+  CashbackAssetCopy,
+  CashbackAssetCopyField,
+  CashbackAssetEntry,
+  CashbackAssetKey,
+  CashbackAssetRewardItem,
+  CashbackAssetRewardSource,
+  CashbackAssetRewardTotals,
+} from "@/types";
+
+/**
+ * The cashback asset section's form rules and labels (T-505, T-506), kept free of
+ * React so they are tested once. Every value the picker runs on is admin
+ * config read from the API: nothing here is a business value, only how the
+ * form reads and checks what the admin types (against the ranges the backend
+ * accepts, which stays the authority).
+ */
+
+export const CASHBACK_ASSET_KEYS: readonly CashbackAssetKey[] = [
+  "FUSE",
+  "USD",
+  "EUR",
+  "BTC",
+  "ANT",
+  "SPCX",
+  "AAPL",
+  "NVDA",
+];
+
+/** What each key is, for an admin reading a change ("ANT" alone says little). */
+export const CASHBACK_ASSET_KEY_NAMES: Record<CashbackAssetKey, string> = {
+  FUSE: "FUSE",
+  USD: "US dollar",
+  EUR: "Euro",
+  BTC: "Bitcoin",
+  ANT: "Anthropic stock",
+  SPCX: "SpaceX stock",
+  AAPL: "Apple stock",
+  NVDA: "NVIDIA stock",
+};
+
+export const CASHBACK_ASSET_AUDIENCE_LABELS: Record<
+  CashbackAssetAudience,
+  string
+> = {
+  team: "Tagged team members",
+  everyone: "Everyone",
+};
+
+export const CASHBACK_ASSET_ACCESS_LABELS: Record<
+  CashbackAssetAccessReason,
+  string
+> = {
+  team: "Has the picker (tagged team member)",
+  everyone: "Has the picker (released to everyone)",
+  "not-tagged": "No picker: not tagged on Internal team",
+  disabled: "No picker: switched off",
+};
+
+/** The ranges the backend accepts, mirrored so a bad value shows before a 400. */
+export const CASHBACK_ASSET_BOUNDS = {
+  /** Percent, as the box takes it. */
+  fuseSharePercent: [0, 50] as const,
+  maxChangesPerMonth: [0, 31] as const,
+  labelMax: 24,
+  descriptionMax: 80,
+  payoutTokenMax: 16,
+  copyMax: 280,
+  countriesMax: 250,
+  apyPercent: [0, 100] as const,
+  exampleUsd: [1, 1000] as const,
+  minClaimUsd: [0, 1000] as const,
+  maxClaimUsd: [0, 100000] as const,
+};
+
+/** The screens the copy is grouped by, in the order the editor shows them. */
+export const CASHBACK_ASSET_COPY_GROUPS = [
+  {
+    key: "picker",
+    label: "Picker",
+    help: "The asset cards, from Settings or the Rewards screen's Change button.",
+  },
+  {
+    key: "onboarding",
+    label: "Card onboarding",
+    help: "The same cards, shown once while a user sets up their card.",
+  },
+  {
+    key: "unavailable",
+    label: "Not available",
+    help: "An asset blocked in the user's country: its card is dimmed.",
+  },
+  {
+    key: "entry",
+    label: "Rewards tab card",
+    help: "The card on the Rewards tab that opens Your rewards.",
+  },
+  {
+    key: "settings",
+    label: "Settings row",
+    help: "The row in Settings that opens the picker, showing the user's current asset.",
+  },
+  {
+    key: "rewards",
+    label: "Your rewards",
+    help: "What is ready to claim, per asset, and what is pending.",
+  },
+  {
+    key: "empty",
+    label: "No rewards yet",
+    help: "Your rewards before anything was earned.",
+  },
+  {
+    key: "history",
+    label: "Rewards history",
+    help: "Every reward: source, date, amount and status.",
+  },
+  {
+    key: "claim",
+    label: "Claim sheet",
+    help: "Confirming a claim of one asset or all of them.",
+  },
+  { key: "success", label: "Claimed", help: "After a claim went through." },
+  {
+    key: "failure",
+    label: "Claim failed",
+    help: "When nothing could be claimed.",
+  },
+  {
+    key: "pendingSheet",
+    label: "Pending sheet",
+    help: "Why a pending reward waits, from its row.",
+  },
+] as const;
+
+export type CashbackAssetCopyGroup =
+  (typeof CASHBACK_ASSET_COPY_GROUPS)[number]["key"];
+
+/**
+ * Each line of copy: the screen it is on, where, and the placeholders it must
+ * carry (the backend warns on the same ones, `CASHBACK_ASSET_COPY_PLACEHOLDERS`).
+ * The help names every placeholder the app fills in on that line.
+ */
+export const CASHBACK_ASSET_COPY_FIELDS: ReadonlyArray<{
+  field: CashbackAssetCopyField;
+  group: CashbackAssetCopyGroup;
+  label: string;
+  help: string;
+  /** Placeholders the line is expected to carry. */
+  expects: readonly string[];
+  multiline?: boolean;
+}> = [
+  {
+    field: "pickerTitle",
+    group: "picker",
+    label: "Title",
+    help: "Above the cards.",
+    expects: [],
+  },
+  {
+    field: "exampleLead",
+    group: "picker",
+    label: "Example, first line",
+    help: "Under the card. {example} is the example purchase's cashback (Example amount below).",
+    expects: ["{example}"],
+  },
+  {
+    field: "exampleResult",
+    group: "picker",
+    label: "Example, second line",
+    help: "{amount} is what the user gets and {asset} the card's asset.",
+    expects: ["{amount}", "{asset}"],
+  },
+  {
+    field: "feeFreeNote",
+    group: "picker",
+    label: "FUSE card: note",
+    help: "Under the example on the FUSE card. {asset} is FUSE's name.",
+    expects: [],
+  },
+  {
+    field: "poolNote",
+    group: "picker",
+    label: "Other cards: pool note",
+    help: "Under the example on every other card. {percent} is the FUSE share.",
+    expects: ["{percent}"],
+    multiline: true,
+  },
+  {
+    field: "feeFreeBadge",
+    group: "picker",
+    label: "FUSE card: badge",
+    help: "The tag on the FUSE card.",
+    expects: [],
+  },
+  {
+    field: "confirmLabel",
+    group: "picker",
+    label: "Confirm button",
+    help: "{asset} is the card in view.",
+    expects: ["{asset}"],
+  },
+  {
+    field: "selectedLabel",
+    group: "picker",
+    label: "Current asset button",
+    help: "Dimmed, when the card in view is the user's asset. {asset} is its name.",
+    expects: ["{asset}"],
+  },
+  {
+    field: "limitReachedLabel",
+    group: "picker",
+    label: "Limit reached button",
+    help: "Dimmed, once the month's changes are used. {date} is when they reset.",
+    expects: ["{date}"],
+  },
+  {
+    field: "pickerFootnote",
+    group: "picker",
+    label: "Footnote",
+    help: "Under the button.",
+    expects: [],
+    multiline: true,
+  },
+  {
+    field: "changedToast",
+    group: "picker",
+    label: "Changed toast",
+    help: "Shown after a change. {asset} is the new asset.",
+    expects: [],
+  },
+  {
+    field: "onboardingTitle",
+    group: "onboarding",
+    label: "Title",
+    help: "Above the cards.",
+    expects: [],
+  },
+  {
+    field: "onboardingConfirmLabel",
+    group: "onboarding",
+    label: "Continue button",
+    help: "Takes the card in view and carries on with onboarding.",
+    expects: [],
+  },
+  {
+    field: "onboardingFootnote",
+    group: "onboarding",
+    label: "Footnote",
+    help: "Under the button.",
+    expects: [],
+    multiline: true,
+  },
+  {
+    field: "unavailableBadge",
+    group: "unavailable",
+    label: "Badge",
+    help: "The tag on the dimmed card.",
+    expects: [],
+  },
+  {
+    field: "unavailableReason",
+    group: "unavailable",
+    label: "Reason",
+    help: "Under the asset's name.",
+    expects: [],
+  },
+  {
+    field: "unavailableTitle",
+    group: "unavailable",
+    label: "Headline",
+    help: "In place of the example, above the dimmed button.",
+    expects: [],
+  },
+  {
+    field: "unavailableNote",
+    group: "unavailable",
+    label: "Note",
+    help: "Under the button. {assets} lists what the user can pick.",
+    expects: ["{assets}"],
+  },
+  {
+    field: "entryTitle",
+    group: "entry",
+    label: "Title",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "entrySubtitle",
+    group: "entry",
+    label: "Subtitle",
+    help: "{ready} is what is ready to claim and {pending} what is pending.",
+    expects: ["{ready}"],
+  },
+  {
+    field: "entryButton",
+    group: "entry",
+    label: "Button",
+    help: "Opens Your rewards.",
+    expects: [],
+  },
+  {
+    field: "settingsRowTitle",
+    group: "settings",
+    label: "Title",
+    help: "The row's name. Its value is the user's current asset.",
+    expects: [],
+  },
+  {
+    field: "rewardsTitle",
+    group: "rewards",
+    label: "Title",
+    help: "The screen's header.",
+    expects: [],
+  },
+  {
+    field: "readyLabel",
+    group: "rewards",
+    label: "Ready label",
+    help: "Above the total ready to claim.",
+    expects: [],
+  },
+  {
+    field: "pendingPill",
+    group: "rewards",
+    label: "Pending pill",
+    help: "Next to the total. {amount} is what is pending.",
+    expects: ["{amount}"],
+  },
+  {
+    field: "claimAllLabel",
+    group: "rewards",
+    label: "Claim all button",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "minClaimNote",
+    group: "rewards",
+    label: "Under the minimum",
+    help: "Instead of Claim all, below the minimum. {min} is the minimum and {amount} what is ready.",
+    expects: ["{min}"],
+    multiline: true,
+  },
+  {
+    field: "assetRowTitle",
+    group: "rewards",
+    label: "Asset row: title",
+    help: "{asset} is the user's asset.",
+    expects: ["{asset}"],
+  },
+  {
+    field: "assetRowFeeFree",
+    group: "rewards",
+    label: "Asset row: FUSE",
+    help: "Under the title when the asset is FUSE.",
+    expects: [],
+  },
+  {
+    field: "assetRowPartial",
+    group: "rewards",
+    label: "Asset row: other assets",
+    help: "Under the title for any other asset. {percent} is the user's share.",
+    expects: ["{percent}"],
+  },
+  {
+    field: "changeLabel",
+    group: "rewards",
+    label: "Change button",
+    help: "Opens the picker.",
+    expects: [],
+  },
+  {
+    field: "pendingSection",
+    group: "rewards",
+    label: "Pending heading",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "claimLabel",
+    group: "rewards",
+    label: "Claim button",
+    help: "On each asset's row.",
+    expects: [],
+  },
+  {
+    field: "pendingStatus",
+    group: "rewards",
+    label: "Pending status",
+    help: "On a pending row, in place of Claim.",
+    expects: [],
+  },
+  {
+    field: "apyTag",
+    group: "rewards",
+    label: "APY tag",
+    help: "{apy} is the asset's APY.",
+    expects: ["{apy}"],
+  },
+  {
+    field: "marketClosedTag",
+    group: "rewards",
+    label: "Market closed tag",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "convertingTag",
+    group: "rewards",
+    label: "Converting tag",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "marketClosedNote",
+    group: "rewards",
+    label: "Market closed note",
+    help: "Under a pending stock row. {asset} is its name.",
+    expects: [],
+    multiline: true,
+  },
+  {
+    field: "convertingNote",
+    group: "rewards",
+    label: "Converting note",
+    help: "Under any other pending row. {asset} is its name.",
+    expects: [],
+    multiline: true,
+  },
+  {
+    field: "historyLink",
+    group: "rewards",
+    label: "History link",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "rewardsFootnote",
+    group: "rewards",
+    label: "Footnote",
+    help: "At the bottom of the screen.",
+    expects: [],
+    multiline: true,
+  },
+  {
+    field: "emptyTitle",
+    group: "empty",
+    label: "Title",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "emptyBody",
+    group: "empty",
+    label: "Body",
+    help: "",
+    expects: [],
+    multiline: true,
+  },
+  {
+    field: "emptyPickButton",
+    group: "empty",
+    label: "Pick button",
+    help: "Opens the picker.",
+    expects: [],
+  },
+  {
+    field: "emptyInviteButton",
+    group: "empty",
+    label: "Invite button",
+    help: "Opens Invite friends.",
+    expects: [],
+  },
+  {
+    field: "historyTitle",
+    group: "history",
+    label: "Title",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "filterAll",
+    group: "history",
+    label: "Filter: all",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "filterCard",
+    group: "history",
+    label: "Filter: card",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "filterReferral",
+    group: "history",
+    label: "Filter: referrals",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "sourceCard",
+    group: "history",
+    label: "Source: card",
+    help: "On a card cashback row.",
+    expects: [],
+  },
+  {
+    field: "sourceReferral",
+    group: "history",
+    label: "Source: referral",
+    help: "On a referral reward row.",
+    expects: [],
+  },
+  {
+    field: "statusReady",
+    group: "history",
+    label: "Status: ready",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "statusClaimed",
+    group: "history",
+    label: "Status: claimed",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "statusProcessing",
+    group: "history",
+    label: "Status: processing",
+    help: "A claim sent but not confirmed yet. Also the tag on its row in Your rewards.",
+    expects: [],
+  },
+  {
+    field: "historyEmpty",
+    group: "history",
+    label: "Empty",
+    help: "When a filter has nothing.",
+    expects: [],
+  },
+  {
+    field: "claimTitle",
+    group: "claim",
+    label: "Title",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "claimAllSubtitle",
+    group: "claim",
+    label: "Subtitle: all",
+    help: "When claiming everything.",
+    expects: [],
+  },
+  {
+    field: "claimOneSubtitle",
+    group: "claim",
+    label: "Subtitle: one asset",
+    help: "{asset} is the asset claimed.",
+    expects: [],
+  },
+  {
+    field: "totalLabel",
+    group: "claim",
+    label: "Total label",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "claimNote",
+    group: "claim",
+    label: "Note",
+    help: "Under the total.",
+    expects: [],
+    multiline: true,
+  },
+  {
+    field: "claimPendingNote",
+    group: "claim",
+    label: "Note, with pending",
+    help: "Instead, when something is still pending. {pending} is how much.",
+    expects: [],
+    multiline: true,
+  },
+  {
+    field: "claimChangedNote",
+    group: "claim",
+    label: "Note, total changed",
+    help: "Instead, when the claim is shown again because more turned ready after it was opened; the claim was not sent.",
+    expects: [],
+    multiline: true,
+  },
+  {
+    field: "claimConfirmLabel",
+    group: "claim",
+    label: "Confirm button",
+    help: "{amount} is the total.",
+    expects: ["{amount}"],
+  },
+  {
+    field: "cancelLabel",
+    group: "claim",
+    label: "Cancel button",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "successTitle",
+    group: "success",
+    label: "Title",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "successSubtitle",
+    group: "success",
+    label: "Subtitle",
+    help: "{amount} is what was claimed.",
+    expects: ["{amount}"],
+  },
+  {
+    field: "viewTransactionLabel",
+    group: "success",
+    label: "Transaction link",
+    help: "Opens the transfer in the explorer.",
+    expects: [],
+  },
+  {
+    field: "successButton",
+    group: "success",
+    label: "Button",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "processingNote",
+    group: "success",
+    label: "Still confirming",
+    help: "When part of the claim is still being confirmed.",
+    expects: [],
+    multiline: true,
+  },
+  {
+    field: "claimPartialNote",
+    group: "success",
+    label: "Partly not sent",
+    help: "When part of the claim could not be sent and is claimable again. {amount} is what was not sent, {assets} which assets.",
+    expects: ["{amount}"],
+    multiline: true,
+  },
+  {
+    field: "failureTitle",
+    group: "failure",
+    label: "Title",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "failureBody",
+    group: "failure",
+    label: "Body",
+    help: "",
+    expects: [],
+    multiline: true,
+  },
+  {
+    field: "retryLabel",
+    group: "failure",
+    label: "Retry button",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "closeLabel",
+    group: "failure",
+    label: "Close button",
+    help: "",
+    expects: [],
+  },
+  {
+    field: "pendingSheetTitle",
+    group: "pendingSheet",
+    label: "Title",
+    help: "{asset} is the asset.",
+    expects: ["{asset}"],
+  },
+  {
+    field: "marketClosedBody",
+    group: "pendingSheet",
+    label: "Market closed",
+    help: "{amount} is the pending amount and {asset} the asset.",
+    expects: [],
+    multiline: true,
+  },
+  {
+    field: "convertingBody",
+    group: "pendingSheet",
+    label: "Converting",
+    help: "{amount} is the pending amount and {asset} the asset.",
+    expects: [],
+    multiline: true,
+  },
+  {
+    field: "gotItLabel",
+    group: "pendingSheet",
+    label: "Button",
+    help: "",
+    expects: [],
+  },
+];
+
+export const CASHBACK_ASSET_SCALAR_LABELS: Record<string, string> = {
+  enabled: "Picker on",
+  audience: "Audience",
+  defaultAsset: "Default asset",
+  fuseShare: "Referral pool FUSE share",
+  maxChangesPerMonth: "Changes per month",
+  teamUnlimitedChanges: "Team changes without limit",
+  exampleUsd: "Example amount",
+  claimEnabled: "Claims on",
+  minClaimUsd: "Minimum claim",
+  maxClaimUsd: "Maximum claim",
+};
+
+const ENTRY_FIELD_LABELS: Record<string, string> = {
+  enabled: "Offered",
+  label: "Name",
+  description: "Description",
+  payoutToken: "Payout token",
+  color: "Colour",
+  apyPercent: "APY tag",
+  blockedCountries: "Blocked countries",
+};
+
+const COLOR = /^#[0-9A-Fa-f]{6}$/;
+const COUNTRY = /^[A-Z]{2}$/;
+
+/**
+ * An asset as the form edits it: countries as typed ("US, CA"), the APY as
+ * typed ("" for no tag).
+ */
+export type CashbackAssetEntryDraft = Omit<
+  CashbackAssetEntry,
+  "blockedCountries" | "apyPercent"
+> & { blockedCountries: string; apyPercent: string };
+
+/**
+ * The form as the admin edits it: the FUSE share as a percent ("10" for 0.1),
+ * the monthly limit as typed, countries as text.
+ */
+export interface CashbackAssetDraft {
+  enabled: boolean;
+  audience: CashbackAssetAudience;
+  defaultAsset: CashbackAssetKey;
+  fuseShare: string;
+  maxChangesPerMonth: string;
+  teamUnlimitedChanges: boolean;
+  exampleUsd: string;
+  claimEnabled: boolean;
+  minClaimUsd: string;
+  maxClaimUsd: string;
+  assets: CashbackAssetEntryDraft[];
+  copy: CashbackAssetCopy;
+}
+
+export function toCashbackAssetDraft(
+  config: CashbackAssetConfig,
+): CashbackAssetDraft {
+  return {
+    enabled: config.enabled,
+    audience: config.audience,
+    defaultAsset: config.defaultAsset,
+    fuseShare: toPercentInput(config.fuseShare),
+    maxChangesPerMonth: String(config.maxChangesPerMonth),
+    teamUnlimitedChanges: config.teamUnlimitedChanges,
+    exampleUsd: String(config.exampleUsd),
+    claimEnabled: config.claimEnabled,
+    minClaimUsd: String(config.minClaimUsd),
+    maxClaimUsd: String(config.maxClaimUsd),
+    assets: config.assets.map((entry) => ({
+      ...entry,
+      apyPercent: entry.apyPercent === null ? "" : String(entry.apyPercent),
+      // An entry stored without countries opens with none, not a broken form.
+      blockedCountries: (entry.blockedCountries ?? []).join(", "),
+    })),
+    // A line an older backend does not send yet arrives as nothing: the form
+    // still opens, with that line empty and flagged until it is filled in.
+    copy: Object.fromEntries(
+      CASHBACK_ASSET_COPY_FIELDS.map(({ field }) => {
+        const line: unknown = config.copy?.[field];
+        return [field, typeof line === "string" ? line : ""];
+      }),
+    ) as unknown as CashbackAssetCopy,
+  };
+}
+
+/**
+ * Whether a failed cashback asset read means the backend does not serve it
+ * yet (no such route) rather than that it broke. A 502 or 503 is an outage
+ * and is shown as an error with a retry, not as "not available yet".
+ */
+export function isCashbackAssetNotDeployed(error: unknown): boolean {
+  const status = statusOf(error);
+  return status === 404 || status === 405 || status === 501;
+}
+
+/** What the admin changed in the form, against what it was opened on. */
+const formChanged = (a: unknown, b: unknown) =>
+  JSON.stringify(a) !== JSON.stringify(b);
+
+/**
+ * A touched form moved onto newer saved settings (another admin saved while
+ * this one was editing): what this admin changed since `base` is kept, and
+ * every other field takes `latest`, so a preview never undoes the other save.
+ * Assets merge by key, field by field; the admin's order wins only if they
+ * reordered. `conflicts` names the fields both admins changed differently,
+ * where this admin's value was kept.
+ */
+export function rebaseCashbackAssetDraft(
+  base: CashbackAssetDraft,
+  latest: CashbackAssetDraft,
+  draft: CashbackAssetDraft,
+): { draft: CashbackAssetDraft; conflicts: string[] } {
+  const conflicts: string[] = [];
+  const pick = <T>(path: string, b: T, l: T, d: T): T => {
+    if (!formChanged(d, b)) return l;
+    if (formChanged(l, b) && formChanged(l, d)) conflicts.push(path);
+    return d;
+  };
+
+  const next = { ...latest };
+  for (const key of Object.keys(latest) as (keyof CashbackAssetDraft)[]) {
+    if (key === "assets" || key === "copy") continue;
+    (next as Record<string, unknown>)[key] = pick(
+      key,
+      base[key],
+      latest[key],
+      draft[key],
+    );
+  }
+
+  const copy = { ...latest.copy };
+  for (const { field } of CASHBACK_ASSET_COPY_FIELDS) {
+    copy[field] = pick(
+      `copy.${field}`,
+      base.copy[field],
+      latest.copy[field],
+      draft.copy[field],
+    );
+  }
+  next.copy = copy;
+
+  const byKey = <E extends { key: CashbackAssetKey }>(list: E[]) =>
+    new Map(list.map((entry) => [entry.key, entry]));
+  const baseAssets = byKey(base.assets);
+  const draftAssets = byKey(draft.assets);
+  const merged = latest.assets.map((entry) => {
+    const was = baseAssets.get(entry.key);
+    const now = draftAssets.get(entry.key);
+    if (!was || !now) return entry;
+    const out = { ...entry };
+    for (const field of Object.keys(
+      entry,
+    ) as (keyof CashbackAssetEntryDraft)[]) {
+      if (field === "key") continue;
+      (out as Record<string, unknown>)[field] = pick(
+        `assets.${entry.key}.${field}`,
+        was[field],
+        entry[field],
+        now[field],
+      );
+    }
+    return out;
+  });
+  const keysOf = (list: { key: CashbackAssetKey }[]) => list.map((e) => e.key);
+  const reordered = formChanged(keysOf(draft.assets), keysOf(base.assets));
+  if (reordered) {
+    // The other admin reordered too, differently: this admin's order is kept,
+    // and named so they check it before they preview.
+    if (
+      formChanged(keysOf(latest.assets), keysOf(base.assets)) &&
+      formChanged(keysOf(latest.assets), keysOf(draft.assets))
+    ) {
+      conflicts.push("assets.order");
+    }
+    const rank = new Map(
+      keysOf(draft.assets).map((key, index) => [key, index]),
+    );
+    merged.sort(
+      (a, b) =>
+        (rank.get(a.key) ?? Number.MAX_SAFE_INTEGER) -
+        (rank.get(b.key) ?? Number.MAX_SAFE_INTEGER),
+    );
+  }
+  next.assets = merged;
+  return { draft: next, conflicts };
+}
+
+/**
+ * Country codes typed as text: split on commas, spaces or new lines,
+ * upper-cased, de-duplicated in order. Anything not two letters is returned
+ * in `invalid`.
+ */
+export function parseCountryList(text: string): {
+  codes: string[];
+  invalid: string[];
+} {
+  const codes: string[] = [];
+  const invalid: string[] = [];
+  for (const raw of text.split(/[\s,;]+/)) {
+    const code = raw.trim().toUpperCase();
+    if (!code) continue;
+    if (!COUNTRY.test(code)) {
+      if (!invalid.includes(raw.trim())) invalid.push(raw.trim());
+      continue;
+    }
+    if (!codes.includes(code)) codes.push(code);
+  }
+  return { codes, invalid };
+}
+
+/**
+ * Every problem in the form, by path (`fuseShare`, `assets.BTC.label`,
+ * `copy.pickerTitle`, `defaultAsset`, `assets`). Empty: the form can be
+ * previewed.
+ */
+export function cashbackAssetFieldErrors(
+  draft: CashbackAssetDraft,
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const [shareMin, shareMax] = CASHBACK_ASSET_BOUNDS.fuseSharePercent;
+  const share = Number(draft.fuseShare.trim());
+  if (
+    draft.fuseShare.trim() === "" ||
+    !Number.isFinite(share) ||
+    share < shareMin ||
+    share > shareMax
+  ) {
+    errors.fuseShare = `Between ${shareMin}% and ${shareMax}%.`;
+  }
+  const [limitMin, limitMax] = CASHBACK_ASSET_BOUNDS.maxChangesPerMonth;
+  const limit = Number(draft.maxChangesPerMonth.trim());
+  if (
+    draft.maxChangesPerMonth.trim() === "" ||
+    !Number.isInteger(limit) ||
+    limit < limitMin ||
+    limit > limitMax
+  ) {
+    errors.maxChangesPerMonth = `A whole number from ${limitMin} to ${limitMax}.`;
+  }
+  const usd = (field: "exampleUsd" | "minClaimUsd" | "maxClaimUsd") => {
+    const [min, max] = CASHBACK_ASSET_BOUNDS[field];
+    const value = Number(draft[field].trim());
+    if (
+      draft[field].trim() === "" ||
+      !Number.isFinite(value) ||
+      value < min ||
+      value > max
+    ) {
+      errors[field] = `Between $${min} and $${formatUsdBound(max)}.`;
+      return null;
+    }
+    return value;
+  };
+  usd("exampleUsd");
+  // Claims are whole cents, so are their limits: one between two cents could
+  // leave a range no claim fits (both at 100.005). Written plainly, with at
+  // most two decimals: no fractions of a cent however small, no exponents.
+  const cents = (field: "minClaimUsd" | "maxClaimUsd") => {
+    const value = usd(field);
+    if (value !== null && !/^\d+(\.\d{1,2})?$/.test(draft[field].trim())) {
+      errors[field] = "In whole cents, like $1.50.";
+      return null;
+    }
+    return value;
+  };
+  const minClaim = cents("minClaimUsd");
+  const maxClaim = cents("maxClaimUsd");
+  if (
+    minClaim !== null &&
+    maxClaim !== null &&
+    maxClaim > 0 &&
+    maxClaim < minClaim
+  ) {
+    errors.maxClaimUsd = "At least the minimum, or 0 for no maximum.";
+  }
+
+  for (const entry of draft.assets) {
+    const at = `assets.${entry.key}`;
+    const label = entry.label.trim();
+    if (!label || label.length > CASHBACK_ASSET_BOUNDS.labelMax) {
+      errors[`${at}.label`] =
+        `1 to ${CASHBACK_ASSET_BOUNDS.labelMax} characters.`;
+    }
+    if (
+      entry.description.trim().length > CASHBACK_ASSET_BOUNDS.descriptionMax
+    ) {
+      errors[`${at}.description`] =
+        `Up to ${CASHBACK_ASSET_BOUNDS.descriptionMax} characters.`;
+    }
+    const token = entry.payoutToken.trim();
+    if (!token || token.length > CASHBACK_ASSET_BOUNDS.payoutTokenMax) {
+      errors[`${at}.payoutToken`] =
+        `1 to ${CASHBACK_ASSET_BOUNDS.payoutTokenMax} characters.`;
+    }
+    if (!COLOR.test(entry.color.trim())) {
+      errors[`${at}.color`] = "A colour like #94F27F.";
+    }
+    if (entry.apyPercent.trim() !== "") {
+      const [apyMin, apyMax] = CASHBACK_ASSET_BOUNDS.apyPercent;
+      const apy = Number(entry.apyPercent.trim());
+      if (!Number.isFinite(apy) || apy < apyMin || apy > apyMax) {
+        errors[`${at}.apyPercent`] =
+          `Between ${apyMin}% and ${apyMax}%, or empty for no tag.`;
+      }
+    }
+    const countries = parseCountryList(entry.blockedCountries);
+    if (countries.invalid.length > 0) {
+      errors[`${at}.blockedCountries`] =
+        `Not two-letter country codes: ${countries.invalid.join(", ")}.`;
+    } else if (countries.codes.length > CASHBACK_ASSET_BOUNDS.countriesMax) {
+      errors[`${at}.blockedCountries`] =
+        `At most ${CASHBACK_ASSET_BOUNDS.countriesMax} countries.`;
+    }
+  }
+
+  if (!draft.assets.some((entry) => entry.enabled)) {
+    errors.assets = "Offer at least one asset.";
+  }
+  const fallback = draft.assets.find(
+    (entry) => entry.key === draft.defaultAsset,
+  );
+  if (!fallback?.enabled) {
+    errors.defaultAsset = "The default asset must be offered.";
+  } else if (parseCountryList(fallback.blockedCountries).codes.length > 0) {
+    errors.defaultAsset =
+      "The default asset must be blocked nowhere: it is what everyone falls back to.";
+  }
+
+  for (const { field } of CASHBACK_ASSET_COPY_FIELDS) {
+    const line = (draft.copy[field] ?? "").trim();
+    if (!line || line.length > CASHBACK_ASSET_BOUNDS.copyMax) {
+      errors[`copy.${field}`] =
+        `1 to ${CASHBACK_ASSET_BOUNDS.copyMax} characters.`;
+    }
+  }
+  return errors;
+}
+
+/** The form as settings; call only when {@link cashbackAssetFieldErrors} is empty. */
+export function fromCashbackAssetDraft(
+  draft: CashbackAssetDraft,
+): CashbackAssetConfig {
+  const copy = {} as CashbackAssetCopy;
+  for (const { field } of CASHBACK_ASSET_COPY_FIELDS) {
+    copy[field] = draft.copy[field].trim();
+  }
+  return {
+    enabled: draft.enabled,
+    audience: draft.audience,
+    defaultAsset: draft.defaultAsset,
+    fuseShare: fromPercentInput(draft.fuseShare) ?? 0,
+    maxChangesPerMonth: Number(draft.maxChangesPerMonth.trim()),
+    teamUnlimitedChanges: draft.teamUnlimitedChanges,
+    exampleUsd: Number(draft.exampleUsd.trim()),
+    claimEnabled: draft.claimEnabled,
+    minClaimUsd: Number(draft.minClaimUsd.trim()),
+    maxClaimUsd: Number(draft.maxClaimUsd.trim()),
+    assets: draft.assets.map((entry) => ({
+      key: entry.key,
+      enabled: entry.enabled,
+      label: entry.label.trim(),
+      description: entry.description.trim(),
+      payoutToken: entry.payoutToken.trim(),
+      color: entry.color.trim().toUpperCase(),
+      apyPercent:
+        entry.apyPercent.trim() === "" ? null : Number(entry.apyPercent.trim()),
+      blockedCountries: parseCountryList(entry.blockedCountries).codes,
+    })),
+    copy,
+  };
+}
+
+function sameEntry(a: CashbackAssetEntry, b: CashbackAssetEntry): boolean {
+  // An entry stored without countries compares as one with none.
+  const saved = b.blockedCountries ?? [];
+  return (
+    a.key === b.key &&
+    a.enabled === b.enabled &&
+    a.label === b.label &&
+    a.description === b.description &&
+    a.payoutToken === b.payoutToken &&
+    a.color.toUpperCase() === b.color.toUpperCase() &&
+    a.apyPercent === b.apyPercent &&
+    a.blockedCountries.length === saved.length &&
+    a.blockedCountries.every((code, index) => saved[index] === code)
+  );
+}
+
+/**
+ * Only what moved between the saved settings and the form: scalars that
+ * differ, the whole asset list if any asset or the order moved (the server
+ * replaces the list), and only the copy lines that differ (the server merges
+ * them). Empty: nothing to save.
+ */
+export function cashbackAssetPatch(
+  saved: CashbackAssetConfig,
+  next: CashbackAssetConfig,
+): CashbackAssetConfigPatch {
+  const patch: CashbackAssetConfigPatch = {};
+  if (next.enabled !== saved.enabled) patch.enabled = next.enabled;
+  if (next.audience !== saved.audience) patch.audience = next.audience;
+  if (next.defaultAsset !== saved.defaultAsset) {
+    patch.defaultAsset = next.defaultAsset;
+  }
+  if (next.fuseShare !== saved.fuseShare) patch.fuseShare = next.fuseShare;
+  if (next.maxChangesPerMonth !== saved.maxChangesPerMonth) {
+    patch.maxChangesPerMonth = next.maxChangesPerMonth;
+  }
+  if (next.teamUnlimitedChanges !== saved.teamUnlimitedChanges) {
+    patch.teamUnlimitedChanges = next.teamUnlimitedChanges;
+  }
+  if (next.exampleUsd !== saved.exampleUsd) patch.exampleUsd = next.exampleUsd;
+  if (next.claimEnabled !== saved.claimEnabled) {
+    patch.claimEnabled = next.claimEnabled;
+  }
+  if (next.minClaimUsd !== saved.minClaimUsd) {
+    patch.minClaimUsd = next.minClaimUsd;
+  }
+  if (next.maxClaimUsd !== saved.maxClaimUsd) {
+    patch.maxClaimUsd = next.maxClaimUsd;
+  }
+  const assetsMoved =
+    next.assets.length !== saved.assets.length ||
+    next.assets.some((entry, index) => !sameEntry(entry, saved.assets[index]));
+  if (assetsMoved) patch.assets = next.assets;
+  // A stored config without copy counts as having no saved lines.
+  const savedCopy: Partial<CashbackAssetCopy> = saved.copy ?? {};
+  const copy: Partial<CashbackAssetCopy> = {};
+  for (const { field } of CASHBACK_ASSET_COPY_FIELDS) {
+    if (next.copy[field] !== savedCopy[field]) copy[field] = next.copy[field];
+  }
+  if (Object.keys(copy).length > 0) patch.copy = copy;
+  return patch;
+}
+
+/** The asset list with the one at `index` moved by `delta` places (clamped). */
+export function moveCashbackAsset<T>(
+  list: T[],
+  index: number,
+  delta: number,
+): T[] {
+  const target = Math.min(Math.max(index + delta, 0), list.length - 1);
+  if (target === index || index < 0 || index >= list.length) return list;
+  const next = [...list];
+  const [moved] = next.splice(index, 1);
+  next.splice(target, 0, moved);
+  return next;
+}
+
+/**
+ * A line of copy with its placeholders filled in, as the app shows it. A
+ * placeholder with no value given is left as typed, so the preview shows it.
+ */
+export function fillCashbackAssetCopy(
+  template: string,
+  values: Record<string, string | undefined>,
+): string {
+  return template.replace(/\{(\w+)\}/g, (token, name: string) => {
+    const value = values[name];
+    return value === undefined ? token : value;
+  });
+}
+
+/** The placeholders a line is expected to carry but does not. */
+export function missingPlaceholders(
+  field: CashbackAssetCopyField,
+  line: string,
+): string[] {
+  const spec = CASHBACK_ASSET_COPY_FIELDS.find(
+    (entry) => entry.field === field,
+  );
+  return (spec?.expects ?? []).filter((token) => !line.includes(token));
+}
+
+/** A change's field path as an admin reads it: "assets.BTC.color" → "Bitcoin · Colour". */
+export function describeCashbackAssetField(field: string): string {
+  if (field in CASHBACK_ASSET_SCALAR_LABELS) {
+    return CASHBACK_ASSET_SCALAR_LABELS[field];
+  }
+  if (field === "assets.order") return "Asset order";
+  const asset = /^assets\.([A-Z]+)\.(\w+)$/.exec(field);
+  if (asset) {
+    const name =
+      CASHBACK_ASSET_KEY_NAMES[asset[1] as CashbackAssetKey] ?? asset[1];
+    return `${name} · ${ENTRY_FIELD_LABELS[asset[2]] ?? asset[2]}`;
+  }
+  const copy = /^copy\.(\w+)$/.exec(field);
+  if (copy) {
+    return (
+      CASHBACK_ASSET_COPY_FIELDS.find((entry) => entry.field === copy[1])
+        ?.label ?? field
+    );
+  }
+  return field;
+}
+
+/** A change's value as text. */
+export function formatCashbackAssetValue(
+  field: string,
+  value: unknown,
+): string {
+  if (/^assets\.[A-Z]+\.apyPercent$/.test(field)) {
+    return typeof value === "number" ? `${value}%` : "No tag";
+  }
+  if (value === null || value === undefined) return "—";
+  if (field === "fuseShare" && typeof value === "number") {
+    return formatCashbackRate(value);
+  }
+  if (
+    (field === "exampleUsd" || field === "minClaimUsd") &&
+    typeof value === "number"
+  ) {
+    return `$${formatUsdBound(value)}`;
+  }
+  if (field === "maxClaimUsd" && typeof value === "number") {
+    return value === 0 ? "No maximum" : `$${formatUsdBound(value)}`;
+  }
+  if (field === "audience" && typeof value === "string") {
+    return (
+      CASHBACK_ASSET_AUDIENCE_LABELS[value as CashbackAssetAudience] ?? value
+    );
+  }
+  if (typeof value === "boolean") return value ? "On" : "Off";
+  if (Array.isArray(value)) return value.length ? value.join(", ") : "None";
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+/** "Mar 1, 2027" for a reset instant, in UTC (the month boundary is UTC). */
+export function formatResetDate(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+/** "1,000" or "2.5": a dollar figure without trailing zeros. */
+function formatUsdBound(value: number): string {
+  return value.toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+
+/** "$47.32": a USD amount to the cent. */
+/**
+ * Sample amounts in USD fitted between a minimum and a maximum claim (0 for
+ * either means none): returned as they are when their total already fits,
+ * otherwise scaled to the limit they cross, in whole cents that add up to
+ * that limit exactly (largest remainders take the leftover cents), so the
+ * total is never under the minimum nor over the maximum.
+ */
+export function fitCashbackAssetSample(
+  sample: readonly number[],
+  minUsd: number,
+  maxUsd: number,
+): number[] {
+  const cents = sample.map((value) => Math.round(value * 100));
+  const total = cents.reduce((sum, value) => sum + value, 0);
+  if (total <= 0) return [...sample];
+  // Limits in cents, rounded inward so the fitted total stays within them.
+  const min =
+    Number.isFinite(minUsd) && minUsd > 0 ? Math.ceil(minUsd * 100 - 1e-6) : 0;
+  const max =
+    Number.isFinite(maxUsd) && maxUsd > 0
+      ? Math.floor(maxUsd * 100 + 1e-6)
+      : Infinity;
+  const target = total < min ? Math.min(min, max) : total > max ? max : total;
+  if (target === total) return [...sample];
+  const shares = cents.map((value) => (value * target) / total);
+  const fitted = shares.map(Math.floor);
+  let left = target - fitted.reduce((sum, value) => sum + value, 0);
+  const order = shares
+    .map((share, index) => ({ index, remainder: share - fitted[index] }))
+    .sort((a, b) => b.remainder - a.remainder || a.index - b.index);
+  for (const { index } of order) {
+    if (left <= 0) break;
+    fitted[index] += 1;
+    left -= 1;
+  }
+  return fitted.map((value) => value / 100);
+}
+
+export function formatCashbackAssetUsd(value: number): string {
+  return value.toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+export const CASHBACK_ASSET_REWARD_STATUS_LABELS: Record<
+  CashbackAssetRewardItem["status"],
+  string
+> = {
+  pending: "Pending",
+  ready: "Ready to claim",
+  processing: "Processing",
+  claimed: "Claimed",
+};
+
+export const CASHBACK_ASSET_REWARD_SOURCE_LABELS: Record<
+  CashbackAssetRewardSource,
+  string
+> = {
+  card_cashback: "Card cashback",
+  referral: "Referral reward",
+};
+
+/**
+ * The ledger's totals per asset, one row each, in the settings' order: what
+ * is pending, ready, processing and claimed. Assets with no rewards are left
+ * out.
+ */
+export function cashbackAssetRewardsByAsset(
+  totals: Pick<CashbackAssetRewardTotals, "byAsset">,
+  order: readonly CashbackAssetKey[] = CASHBACK_ASSET_KEYS,
+): Array<{
+  asset: CashbackAssetKey;
+  pendingUsd: number;
+  readyUsd: number;
+  processingUsd: number;
+  claimedUsd: number;
+  count: number;
+}> {
+  const rows = new Map<
+    CashbackAssetKey,
+    {
+      asset: CashbackAssetKey;
+      pendingUsd: number;
+      readyUsd: number;
+      processingUsd: number;
+      claimedUsd: number;
+      count: number;
+    }
+  >();
+  for (const entry of totals.byAsset) {
+    if (entry.status === "refunded") continue;
+    const row = rows.get(entry.asset) ?? {
+      asset: entry.asset,
+      pendingUsd: 0,
+      readyUsd: 0,
+      processingUsd: 0,
+      claimedUsd: 0,
+      count: 0,
+    };
+    const field =
+      entry.status === "pending"
+        ? "pendingUsd"
+        : entry.status === "claimable"
+          ? "readyUsd"
+          : entry.status === "claiming"
+            ? "processingUsd"
+            : "claimedUsd";
+    row[field] = Math.round((row[field] + entry.rewardUsd) * 100) / 100;
+    row.count += entry.count;
+    rows.set(entry.asset, row);
+  }
+  const rank = (asset: CashbackAssetKey) => {
+    const index = order.indexOf(asset);
+    return index === -1 ? order.length : index;
+  };
+  return [...rows.values()].sort((a, b) => rank(a.asset) - rank(b.asset));
+}

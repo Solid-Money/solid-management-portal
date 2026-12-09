@@ -123,6 +123,13 @@ export const patchTask = async (id: string, input: TaskPatchInput) =>
 export const deleteTask = async (id: string) =>
   (await api.delete<{ deleted: true }>(`${base}/${id}`)).data;
 
+/**
+ * Moves a support chat (its link, its customer's, its open cases) from this
+ * task to another open one; `to` is "T-473" or an id. Returns this task.
+ */
+export const moveTaskChat = async (id: string, input: { conversationId: string; to: string }) =>
+  (await api.post<TaskDetail>(`${base}/${id}/move-chat`, input)).data;
+
 export const followTask = async (id: string, follow: boolean) =>
   (await api.post<{ following: boolean }>(`${base}/${id}/follow`, { follow })).data;
 

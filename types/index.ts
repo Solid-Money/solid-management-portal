@@ -692,57 +692,70 @@ export const ACTIVITY_STATUSES = [
   { value: TransactionStatus.REFUNDED, label: "Refunded" },
 ] as const;
 
+export type BalanceStatusValue = "OK" | "LOW" | "CRITICAL" | "N/A";
+
+/**
+ * One wallet's balances on one chain, each against its full amount.
+ *
+ * `*Threshold` is the token's full amount (100%): red at or below the red
+ * line, yellow at or below the yellow line, both Treasury settings.
+ */
 export interface ChainBalance {
   chainId: number;
   chainName: string;
   gasBalance: string;
   gasThreshold: string;
-  gasStatus: "OK" | "LOW" | "CRITICAL" | "N/A";
+  gasStatus: BalanceStatusValue;
   gasTokenSymbol: string;
   usdcBalance: string;
   usdcThreshold: string;
-  usdcStatus: "OK" | "LOW" | "CRITICAL" | "N/A";
+  usdcStatus: BalanceStatusValue;
   usdcAddress: string;
   usdtBalance?: string;
   usdtThreshold?: string;
-  usdtStatus?: "OK" | "LOW" | "CRITICAL" | "N/A";
+  usdtStatus?: BalanceStatusValue;
   usdtAddress?: string;
   // soUSD is the reward payout asset (cashback, bonuses) on Fuse. Referral
   // cashback pays in soFUSE instead, so on the referral payout wallet the
   // soUSD balance only covers rewards earned before that switch.
   soUsdBalance?: string;
   soUsdThreshold?: string;
-  soUsdStatus?: "OK" | "LOW" | "CRITICAL" | "N/A";
+  soUsdStatus?: BalanceStatusValue;
   soUsdAddress?: string;
   // soFUSE, the FUSE vault share: the referral cashback payout float. Top it up
   // by depositing FUSE to the soFUSE vault from the payout wallet — the gas
   // balance above is only the transfers' gas.
   soFuseBalance?: string;
   soFuseThreshold?: string;
-  soFuseStatus?: "OK" | "LOW" | "CRITICAL" | "N/A";
+  soFuseStatus?: BalanceStatusValue;
   soFuseAddress?: string;
   // EURC on Base: the float the Wirex bank deposit payout wallet pays SEPA
   // deposits out of, and the euro refund float of the Card Refund Payout
   // Wallet. Both refilled from the Wirex Master Account; gas is ETH.
   eurcBalance?: string;
   eurcThreshold?: string;
-  eurcStatus?: "OK" | "LOW" | "CRITICAL" | "N/A";
+  eurcStatus?: BalanceStatusValue;
   eurcAddress?: string;
   // soEUR (the soEURC vault share) on Base: the euro cashback payout float of
   // the Cashback Payout Wallet, which pays euro cardholders. Kept apart from
   // soUSD on Fuse — the two are never added together. Gas is ETH.
   soEurBalance?: string;
   soEurThreshold?: string;
-  soEurStatus?: "OK" | "LOW" | "CRITICAL" | "N/A";
+  soEurStatus?: BalanceStatusValue;
   soEurAddress?: string;
+  /** Each monitored asset's balance as a percent of its full amount. */
+  percents?: Partial<Record<WalletAsset, number>>;
+  /** Assets whose full amount an admin set, and who and when. */
+  overrides?: Partial<
+    Record<WalletAsset, { updatedBy: string; updatedAt: string }>
+  >;
   needsTopUp: boolean;
   topUpRecommendation?: string;
 }
 
 /**
  * What a wallet is for. The Treasury page groups by this rather than by chain:
- * a paymaster out of gas breaks the same user journey on every chain, and the
- * person funding at 2am is looking for the journey, not the RPC.
+ * a paymaster out of gas breaks the same user journey on every chain.
  */
 export type WalletRole =
   | "User deposits"
@@ -754,12 +767,7 @@ export type WalletRole =
   | "AI API"
   | "Unclassified";
 
-/**
- * The order roles are listed in: widest blast radius first.
- *
- * A paymaster stops every user at once; a strategist wallet degrades yield.
- * Both matter, and only one of them is worth waking someone up for.
- */
+/** The order roles are listed in: widest blast radius first. */
 export const WALLET_ROLE_ORDER: WalletRole[] = [
   "Gas sponsorship",
   "User deposits",
@@ -781,12 +789,6 @@ export type WalletFailureSource =
   // waiting on the wallet, retrying, or handed to an operator.
   | "bank_deposit_payout";
 
-export type WalletForecastSource =
-  | "cashback"
-  | "referral"
-  // The Card Refund Payout Wallet: its forecast is the unpaid refund queue.
-  | "card_refund";
-
 /** The seven assets the page tracks, as the backend names them. */
 export type WalletAsset =
   | "gas"
@@ -806,49 +808,13 @@ export interface WalletInfo {
   /** Why an inactive wallet is inactive; absent on active wallets. */
   inactiveReason?: string;
   role?: WalletRole;
-  /** What this wallet pays for, in product terms. */
+  /** What this wallet pays for, in one line. */
   funds?: string;
-  /** What breaks for users when it is empty — the line that decides urgency. */
-  impactWhenEmpty?: string;
-  /** How to top it up, when sending the token to the address is not the whole story. */
+  /** How to top it up by hand, when sending the token is not the whole story. */
   topUpHint?: string;
-  /** Whether any failure signal is wired to this wallet at all. */
+  /** Whether any waiting-payout signal is wired to this wallet. */
   hasFailureSources?: boolean;
-  forecastSource?: WalletForecastSource;
   chains: ChainBalance[];
-}
-
-export interface WalletTransfer {
-  hash: string;
-  timestamp: string;
-  chainId: number;
-  chainName: string;
-  /** Who sent it (incoming) or where it went (outgoing). */
-  counterparty: string;
-  direction: "incoming" | "outgoing";
-  amount: string;
-  symbol: string;
-  asset?: WalletAsset;
-  isNative: boolean;
-  tokenAddress?: string;
-  explorerUrl: string;
-  /** Set when the counterparty is another wallet we operate. */
-  counterpartyWalletName?: string;
-}
-
-export interface WalletTransfersResponse {
-  walletName: string;
-  address: string;
-  transfers: WalletTransfer[];
-  /** Which chains could be queried for transfer history, and which could not. */
-  coverage: Array<{
-    chainId: number;
-    chainName: string;
-    supported: boolean;
-    reason?: string;
-  }>;
-  counterpartyFilter?: string;
-  generatedAt: string;
 }
 
 export interface WalletFailureEvent {
@@ -859,7 +825,6 @@ export interface WalletFailureEvent {
   action: string;
   /** What the record says went wrong. */
   internalCause: string;
-  /** What the user actually saw — often nothing, which is the point. */
   userMessage?: string;
   amountUsd?: number;
   chainId?: number;
@@ -885,239 +850,14 @@ export interface WalletFailuresResponse {
   generatedAt: string;
 }
 
-/** What to send and when, in days of cover rather than a fixed amount. */
-export interface WalletRefillPlan {
-  floorDays: number;
-  targetDays: number;
-  /** Days of cover at the measured cost, or the threshold override where higher. */
-  floorAmount: number;
-  /**
-   * Which of the two set `floorAmount`. Absent from a backend that predates
-   * overrides being minimums, which only ever used days.
-   */
-  floorBasis?: "days" | "minimum";
-  targetAmount: number;
-  /**
-   * What to actually send now. Zero when the balance already covers it.
-   * Counts `owedAmount` first: money already owed out is not cover.
-   */
-  refillAmount: number;
-  /** Payouts already queued against this balance, reserved before cover. */
-  owedAmount?: number;
-  belowFloor: boolean;
-}
-
-/**
- * A transfer the daily rate leaves out as a one-off — one 2,900 USDC credit
- * among dozens of ordinary refunds is not what the wallet spends each day.
- */
-export interface WalletExcludedOneOff {
-  amount: number;
-  /** Its share of everything that left in the window, 0–1. */
-  share: number;
-  timestamp: string;
-  hash: string;
-  explorerUrl: string;
-}
-
-/**
- * Payouts already queued behind this balance — card refunds waiting on a
- * top-up. `clearAmount` is the least that gets them paid.
- */
-export interface WalletOwedNow {
-  kind: "card-refunds";
-  count: number;
-  amount: number;
-  oldestAt?: string;
-  clearAmount: number;
-  /** Stopped retrying and waiting on an operator; not in `amount`. */
-  failedCount: number;
-  /** Queued but not convertible to this asset right now; not in `amount`. */
-  unpricedCount: number;
-}
-
-/** One card refund, chargeback or credit adjustment not yet paid out. */
-export interface RefundQueueItem {
-  uniqueOperationId: string;
-  transactionId?: string;
-  userId?: string;
-  status: "PENDING" | "APPROVED" | "PAYING" | "FAILED";
-  /** Wirex's reason — Refund, Reversal, OriginalCredit, … */
-  reason?: string;
-  amountUsd: number;
-  currency: "USD" | "EUR";
-  symbol: "USDC" | "EURC";
-  /** Roughly what will be sent in `symbol`; absent when it could not be priced. */
-  tokenAmount?: number;
-  createdAt?: string;
-  attempts: number;
-  nextAttemptAt?: string;
-  lastError?: string;
-  attributedToBalance: boolean;
-  /** False when it waits on an operator rather than on a top-up. */
-  autoPayable: boolean;
-}
-
-export interface RefundQueueCurrencyTotals {
-  count: number;
-  usd: number;
-  tokenAmount: number;
-  unpricedCount: number;
-}
-
-export interface RefundQueueResponse {
-  items: RefundQueueItem[];
-  owed: {
-    count: number;
-    usd: number;
-    byCurrency: Record<"USD" | "EUR", RefundQueueCurrencyTotals>;
-    oldestAt?: string;
-  };
-  failed: { count: number; usd: number };
-  /** More rows than the list carries; the totals still cover every one. */
-  truncated: boolean;
-  /** More payable refunds than could be read: `owed` is a floor. */
-  owedIncomplete?: boolean;
-  generatedAt: string;
-}
-
-/** The verdict to render: one rule, computed server-side. */
-export type WalletVerdict = "OK" | "LOW" | "CRITICAL" | "N/A";
-
-/**
- * What the verdict was derived from.
- *
- * Carried alongside the verdict rather than inferred, because "CRITICAL
- * because it has four hours of cover" and "CRITICAL because it is under a
- * fixed number somebody typed in 2024" deserve different responses, and the
- * reader cannot tell them apart from the colour.
- */
-export type WalletVerdictBasis =
-  | "measured"
-  | "estimated"
-  | "configured"
-  | "residue"
-  | "warming-up"
-  // Payouts are queued against this balance and it cannot pay them.
-  | "queued";
-
-/**
- * One asset's verdict and refill plan, for every wallet at once.
- *
- * The cheap half of `WalletAssetFlow`: enough to colour a card and count a
- * header without the per-wallet transfer history an opened card asks for.
- * Fetched alongside the status so the board settles its colours once rather
- * than showing a threshold reading it is about to contradict.
- */
-export interface WalletAssetPlan {
-  walletName: string;
-  address: string;
-  chainId: number;
-  chainName: string;
-  asset: WalletAsset;
-  symbol: string;
-  balance: string;
-  threshold: string;
-  /** What the fixed configured threshold says, kept so the two can be compared. */
-  configuredStatus: WalletVerdict;
-  isFloat: boolean;
-  /** True for a router that should settle empty — a balance here is a fault. */
-  isResidue: boolean;
-  realCostPerDay?: number;
-  daysOfRunway?: number;
-  runwayBasis?: "measured" | "outflow";
-  snapshotCount: number;
-  plan?: WalletRefillPlan;
-  /** Payouts already queued behind this balance, when there are any. */
-  owedNow?: WalletOwedNow;
-  /** A transfer left out of the daily rate as a one-off. */
-  excludedOneOff?: WalletExcludedOneOff;
-  verdict: WalletVerdict;
-  verdictBasis: WalletVerdictBasis;
-  verdictReason: string;
-  /** What this needs from a person. Only `critical` reaches Slack. */
-  urgency: WalletUrgency;
-  /** Whether the threshold in force is the registry's or an operator's. */
-  thresholdSource: "registry" | "override";
-  thresholdUpdatedBy?: string;
-  thresholdUpdatedAt?: string;
-  /** The ERC-20 the balance is read from; absent for the native gas token. */
-  tokenAddress?: string;
-  /** The explorer page for the contract, or for the wallet when native. */
-  explorerUrl?: string;
-  /** This row's DOM id, so a Slack link can land on it. */
-  anchorId: string;
-  /** Why the balance fell, when the history says so without guessing. */
-  cause?: WalletBalanceCause;
-  /** When it runs out at the current measured rate. */
-  forecast?: WalletBalanceForecast;
-  /** The last time an operator said they had funded this, if still pending. */
-  acknowledgedAt?: string;
-  acknowledgedBy?: string;
-  /** How much of the transfer history the figures rest on. */
-  transferHistory?: WalletTransferHistory;
-  /**
-   * How often this asset is touched relative to the wallet's others — the
-   * tiebreak the asset order uses, carried here so a collapsed card can sort
-   * its chips without opening.
-   */
-  activityScore: number;
-}
-
-/**
- * How much of an asset's transfer history its figures rest on.
- *
- * The cost per day adds back every top-up between two balance snapshots, so a
- * top-up missing from the history reads as money spent. Where the stored
- * history does not reach back over the whole stretch, the backend does not
- * measure a cost from it at all, and `note` says why.
- */
-export interface WalletTransferHistory {
-  /** Every top-up since this time is on record. */
-  incomingSince?: string;
-  /** Every transfer out since this time is on record. */
-  outgoingSince?: string;
-  /** When the history was last brought up to date. */
-  updatedAt?: string;
-  /** Whether it covers the whole stretch the figures are taken over. */
-  complete: boolean;
-  /** Why not, in a sentence, when it does not. */
-  note?: string;
-}
-
-/**
- * What an asset needs from a person, which is not the same as how far below a
- * line it is. Only `critical` reaches Slack.
- */
-export type WalletUrgency = "none" | "info" | "warning" | "critical";
-
-/** Why a balance fell, where the transfer history says so without guessing. */
-export interface WalletBalanceCause {
-  kind:
-    | "single-large-transfer"
-    | "volume-increase"
-    | "gas-cost-increase"
-    | "treasury-transfer"
-    | "steady-spend";
-  summary: string;
-}
-
-/** When this asset runs out, at the rate it is currently going. */
-export interface WalletBalanceForecast {
-  daysToFloor: number;
-  floorAt: string;
-  daysToEmpty: number;
-  emptyAt: string;
-  confidence: "high" | "medium";
-}
-
-/** One entry in the Treasury page's audit trail. */
 export interface WalletTreasuryAuditEntry {
   action:
     | "threshold_changed"
     | "threshold_reset"
     | "refill_acknowledged"
-    | "setting_changed";
+    | "setting_changed"
+    | "auto_refill_asset_changed"
+    | "auto_refill_run";
   walletName?: string;
   chainId?: number;
   asset?: WalletAsset;
@@ -1129,235 +869,38 @@ export interface WalletTreasuryAuditEntry {
   details?: Record<string, unknown>;
 }
 
-/** Account-wide switches for the Treasury page and its alerting. */
+/** Every number the page colours by, Slack alerts on and auto-refill spends against. */
 export interface WalletTreasurySettings {
   pingOnUrgent: boolean;
-  /** Days of cover at or below which an asset is urgent. */
-  criticalDays: number;
-  /** Days of cover at or below which it wants funding this week. */
-  lowDays: number;
-  /**
-   * Days of measured cost every wallet should hold at least — what "send at
-   * least" is sized from. A per-asset minimum (the pencil) can only raise it.
-   */
-  floorDays: number;
-  /** Days of measured cost a refill brings a wallet back up to. */
-  targetDays: number;
-  /**
-   * For a token with no measured cost yet, the share of its fixed threshold,
-   * in percent, below which it is critical rather than low.
-   */
-  configuredCriticalPercent: number;
-  /** Days ahead a healthy token is flagged as heading for its floor. */
-  headsUpDays: number;
-  /** The shortest gap between two Slack digests, in minutes. */
   alertIntervalMinutes: number;
+  redPercent: number;
+  yellowPercent: number;
+  autoRefillEnabled: boolean;
+  refillBelowPercent: number;
+  maxPerRunUsd: number;
+  maxPerDayUsd: number;
+  maxPerAssetPerDay: number;
+  minLegUsd: number;
+  maxSlippagePercent: number;
+  masterGasReserve: number;
+  /** Per-token switches, keyed `walletName:chainId:asset`; missing means on. */
+  autoRefillAssets: Record<string, boolean>;
   updatedBy?: string;
   updatedAt?: string;
-}
-
-export interface WalletPlansResponse {
-  /**
-   * Set when the backend could not read the Treasury settings and judged this
-   * against their starting values instead of the saved ones.
-   */
-  settingsUnavailable?: boolean;
-  windowDays: number;
-  assets: WalletAssetPlan[];
-  /**
-   * Wallets judged on their configured thresholds alone, and why. `chainId`
-   * is set when only one chain's history is missing or incomplete.
-   */
-  gaps: Array<{ walletName: string; chainId?: number; reason: string }>;
-  generatedAt: string;
-}
-
-export interface WalletAssetFlow {
-  chainId: number;
-  chainName: string;
-  asset: WalletAsset;
-  symbol: string;
-  balance: string;
-  threshold: string;
-  status: string;
-  /** Whether this asset is a user's money passing through this wallet. */
-  isFloat: boolean;
-  outflowCount: number;
-  outflowTotal: number;
-  outflowPerDay: number;
-  inflowCount: number;
-  inflowTotal: number;
-  /** Of the inflow, what we sent — the top-ups. */
-  fundingCount: number;
-  fundingTotal: number;
-  /** Of the inflow, what a user sent to pass through. Never charged as cost. */
-  turnoverCount: number;
-  turnoverTotal: number;
-  turnoverPerDay: number;
-  /**
-   * Money that left and is not coming back: gas burned as fees, payouts owed,
-   * a float that did not balance. Net of funding, so a user's money passing
-   * through nets to zero rather than reading as spend.
-   */
-  realCostPerDay?: number;
-  snapshotCount: number;
-  daysOfRunway?: number;
-  /** Which figure the runway was computed from. */
-  runwayBasis?: "measured" | "outflow";
-  plan?: WalletRefillPlan;
-  /** Payouts already queued behind this balance, when there are any. */
-  owedNow?: WalletOwedNow;
-  /** A transfer left out of the daily rate as a one-off. */
-  excludedOneOff?: WalletExcludedOneOff;
-  /**
-   * Days of history the rates were taken over: the window, or less when the
-   * wallet has not been watched that long.
-   */
-  observedDays?: number;
-  /**
-   * The verdict to render. Optional only so a page deployed ahead of the
-   * backend keeps working — it falls back to `status`, which is what it
-   * showed before.
-   */
-  verdict?: WalletVerdict;
-  verdictBasis?: WalletVerdictBasis;
-  verdictReason?: string;
-  /** How much of the transfer history the figures above rest on. */
-  transferHistory?: WalletTransferHistory;
-  activityScore: number;
-}
-
-export interface WalletFlowResponse {
-  /**
-   * Set when the backend could not read the Treasury settings and judged this
-   * against their starting values instead of the saved ones.
-   */
-  settingsUnavailable?: boolean;
-  walletName: string;
-  address: string;
-  windowDays: number;
-  /** Hottest first — what this wallet actually consumes. */
-  assets: WalletAssetFlow[];
-  degraded: boolean;
-  generatedAt: string;
-}
-
-export interface WalletForecastResponse {
-  walletName: string;
-  source?: WalletForecastSource;
-  /** False when this wallet has no dated obligations to forecast. */
-  available: boolean;
-  overdue: { count: number; usd: number };
-  next10Days: { count: number; usd: number };
-  next30Days: { count: number; usd: number };
-  byDueDate: Array<{ date: string; count: number; usd: number }>;
-  coverage?: {
-    asset: WalletAsset;
-    symbol: string;
-    balance: string;
-    balanceUsd?: number;
-    shortfallUsd?: number;
-    coversUntil?: string;
-  };
-  /** The unpaid refunds themselves, on the Card Refund Payout Wallet. */
-  refundQueue?: RefundQueueResponse;
-  note?: string;
-  generatedAt: string;
-}
-
-/** One top-up: someone sending money to one of our wallets. */
-export interface FundingLedgerEntry {
-  walletName: string;
-  from: string;
-  /** Set when the sender is another wallet of ours, or a known funder. */
-  fromWalletName?: string;
-  chainId: number;
-  chainName: string;
-  asset?: WalletAsset;
-  symbol: string;
-  amount: string;
-  /** Absent rather than guessed when the asset cannot be priced. */
-  amountUsd?: number;
-  timestamp: string;
-  hash: string;
-  explorerUrl: string;
-}
-
-export interface FundingLedgerBucket {
-  /** `YYYY-MM-DD`; for a week, the Monday. */
-  date: string;
-  count: number;
-  usd: number;
-  /** Rows with no price, so the total reads as a floor rather than a fact. */
-  unpricedCount: number;
-}
-
-export interface FundingLedgerResponse {
-  windowDays: number;
-  entries: FundingLedgerEntry[];
-  byDay: FundingLedgerBucket[];
-  byWeek: FundingLedgerBucket[];
-  totals: {
-    count: number;
-    usd: number;
-    unpricedCount: number;
-    walletsFunded: number;
-  };
-  byWallet: Array<{
-    walletName: string;
-    count: number;
-    usd: number;
-    unpricedCount: number;
-  }>;
-  /** Wallets or chains that could not be read, so a zero is not read as none. */
-  gaps: Array<{ walletName: string; chainId?: number; reason: string }>;
-  generatedAt: string;
-}
-
-/** A prepaid balance held with a third party, as last recorded by a person. */
-export interface ExternalAccountStatus {
-  /**
-   * Set when the backend could not read the Treasury settings and judged this
-   * against their starting values instead of the saved ones.
-   */
-  settingsUnavailable?: boolean;
-  name: string;
-  provider: string;
-  role: WalletRole | "Unclassified";
-  funds: string;
-  impactWhenEmpty: string;
-  dashboardUrl: string;
-  /** Why the figure has to be recorded by hand rather than fetched. */
-  readNote: string;
-  chainIds: number[];
-  currency: string;
-  latest?: {
-    balance: number;
-    recordedAt: string;
-    recordedBy: string;
-    note?: string;
-    ageHours: number;
-    stale: boolean;
-  };
-  drawPerDay?: number;
-  daysOfRunway?: number;
-  plan?: WalletRefillPlan;
-  history: Array<{ balance: number; recordedAt: string; recordedBy: string }>;
-}
-
-export interface ExternalAccountsResponse {
-  accounts: ExternalAccountStatus[];
-  generatedAt: string;
 }
 
 export interface WalletStatusResponse {
   wallets: WalletInfo[];
   lastUpdated: string;
+  /** The red and yellow lines the statuses were judged against. */
+  bands?: { redPercent: number; yellowPercent: number };
+  /** The Treasury settings could not be read: `bands` are the defaults. */
+  settingsUnavailable?: true;
   /**
-   * Set when the backend could not read the Treasury settings and judged this
-   * against their starting values instead of the saved ones.
+   * The saved full amounts could not be read: every full amount shown is
+   * the configured default, and auto-refill refuses to plan until they can.
    */
-  settingsUnavailable?: boolean;
+  overridesUnavailable?: true;
 }
 
 export type WalletFilter = "active" | "inactive" | "all";
@@ -1367,6 +910,116 @@ export const WALLET_FILTERS = [
   { value: "inactive", label: "Inactive" },
   { value: "all", label: "All" },
 ] as const;
+
+export type AutoRefillRoute = "transfer" | "swap" | "bridge" | "vault";
+
+/**
+ * `failed`: nothing left the master wallet. `check`: money may have left
+ * but the leg did not finish as planned; its token is not auto-refilled
+ * again for a day.
+ */
+export type AutoRefillLegStatus =
+  | "planned"
+  | "submitted"
+  | "bridging"
+  | "done"
+  | "skipped"
+  | "failed"
+  | "check";
+
+export interface AutoRefillLeg {
+  key: string;
+  walletName: string;
+  address: string;
+  chainId: number;
+  chainName: string;
+  asset: WalletAsset;
+  symbol: string;
+  route: AutoRefillRoute;
+  balanceBefore: string;
+  fullAmount: string;
+  percentBefore: number;
+  usdcAmount: string;
+  expectedAmount: string;
+  percentAfter: number;
+  status: AutoRefillLegStatus;
+  txHashes: string[];
+  feeUsd?: number;
+  error?: string;
+  balanceAfter?: string;
+  percentAfterActual?: number;
+  finishedAt?: string;
+}
+
+export interface AutoRefillSkippedAsset {
+  key: string;
+  walletName: string;
+  chainId: number;
+  chainName: string;
+  asset: WalletAsset;
+  symbol: string;
+  percent?: number;
+  reason: string;
+}
+
+export type AutoRefillRunStatus =
+  | "preview"
+  | "running"
+  | "done"
+  | "partial"
+  | "failed"
+  | "expired";
+
+export interface AutoRefillRun {
+  id: string;
+  status: AutoRefillRunStatus;
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string;
+  confirmedBy?: string;
+  confirmedAt?: string;
+  finishedAt?: string;
+  master: {
+    address: string;
+    usdcBefore: string;
+    gasBefore: string;
+    usdcAfter?: string;
+    gasAfter?: string;
+  };
+  budgetUsdc: string;
+  totalUsdc: string;
+  spentLast24hUsd: number;
+  legs: AutoRefillLeg[];
+  skipped: AutoRefillSkippedAsset[];
+  warnings: string[];
+}
+
+export interface AutoRefillAssetOption {
+  key: string;
+  walletName: string;
+  chainId: number;
+  chainName: string;
+  asset: WalletAsset;
+  symbol: string;
+  route: AutoRefillRoute;
+  enabled: boolean;
+}
+
+export interface AutoRefillOverview {
+  configured: boolean;
+  enabled: boolean;
+  master?: {
+    address: string;
+    chainId: number;
+    chainName: string;
+    usdcBalance: string;
+    gasBalance: string;
+    gasSymbol: string;
+  };
+  spentLast24hUsd: number;
+  assets: AutoRefillAssetOption[];
+  blockedReason?: string;
+}
 
 /**
  * The currency a cashback row is earned, capped and paid in. EUR rows belong
@@ -2483,7 +2136,11 @@ export type TierBalanceConfigUpdate = Partial<TierBalanceConfig> & {
 
 export type TierBalanceRunKind = "full" | "watch" | "users";
 export type TierBalanceRunTrigger = "cron" | "admin" | "transfer";
-export type TierBalanceRunStatus = "running" | "completed" | "partial" | "failed";
+export type TierBalanceRunStatus =
+  | "running"
+  | "completed"
+  | "partial"
+  | "failed";
 
 /** One measurement run. */
 export interface TierBalanceRunView {
@@ -2871,6 +2528,313 @@ export interface CashbackBandsUserView {
   currentRate: number;
   /** This month's counted purchases, newest first. */
   purchases: CashbackBandsUserPurchase[];
+}
+
+// --- Cashback asset (T-505) -------------------------------------------------
+
+/**
+ * The asset a user takes their cashback and referral rewards in, picked from
+ * the app's Rewards tab. Staged to internal team members tagged
+ * `cashback_asset` until the audience is switched to `everyone`.
+ */
+export type CashbackAssetKey =
+  | "FUSE"
+  | "USD"
+  | "EUR"
+  | "BTC"
+  | "ANT"
+  | "SPCX"
+  | "AAPL"
+  | "NVDA";
+
+/** `team` = only members tagged `cashback_asset` on Config → Internal team. */
+export type CashbackAssetAudience = "team" | "everyone";
+
+/** One asset in the picker, in the order the app shows them. */
+export interface CashbackAssetEntry {
+  key: CashbackAssetKey;
+  /** Off: not offered to anyone; users who picked it are paid in the default. */
+  enabled: boolean;
+  /** The name on the card (1–24 characters). */
+  label: string;
+  /** One line under the name (up to 80 characters). */
+  description: string;
+  /** The yield-bearing token paid out, e.g. soBTC (1–16 characters). */
+  payoutToken: string;
+  /** The card's tint, `#RRGGBB`. */
+  color: string;
+  /** The yield shown on the card and the rewards screen, in percent; null shows none. */
+  apyPercent: number | null;
+  /** ISO alpha-2 codes where it is not offered. */
+  blockedCountries: string[];
+}
+
+/**
+ * Every line of text the app's picker, rewards, history and claim screens
+ * show (T-505, T-506). Placeholders such as `{asset}` and `{amount}` are
+ * filled in by the app; see `CASHBACK_ASSET_COPY_FIELDS` for each line's.
+ */
+export interface CashbackAssetCopy {
+  pickerTitle: string;
+  onboardingTitle: string;
+  exampleLead: string;
+  exampleResult: string;
+  feeFreeNote: string;
+  poolNote: string;
+  feeFreeBadge: string;
+  confirmLabel: string;
+  onboardingConfirmLabel: string;
+  selectedLabel: string;
+  limitReachedLabel: string;
+  pickerFootnote: string;
+  onboardingFootnote: string;
+  unavailableBadge: string;
+  unavailableReason: string;
+  unavailableTitle: string;
+  unavailableNote: string;
+  changedToast: string;
+  entryTitle: string;
+  entrySubtitle: string;
+  entryButton: string;
+  settingsRowTitle: string;
+  rewardsTitle: string;
+  readyLabel: string;
+  pendingPill: string;
+  claimAllLabel: string;
+  minClaimNote: string;
+  assetRowTitle: string;
+  assetRowFeeFree: string;
+  assetRowPartial: string;
+  changeLabel: string;
+  pendingSection: string;
+  claimLabel: string;
+  pendingStatus: string;
+  apyTag: string;
+  marketClosedTag: string;
+  convertingTag: string;
+  marketClosedNote: string;
+  convertingNote: string;
+  historyLink: string;
+  rewardsFootnote: string;
+  emptyTitle: string;
+  emptyBody: string;
+  emptyPickButton: string;
+  emptyInviteButton: string;
+  historyTitle: string;
+  filterAll: string;
+  filterCard: string;
+  filterReferral: string;
+  sourceCard: string;
+  sourceReferral: string;
+  statusReady: string;
+  statusClaimed: string;
+  statusProcessing: string;
+  historyEmpty: string;
+  claimTitle: string;
+  claimAllSubtitle: string;
+  claimOneSubtitle: string;
+  totalLabel: string;
+  claimNote: string;
+  claimPendingNote: string;
+  claimChangedNote: string;
+  claimConfirmLabel: string;
+  cancelLabel: string;
+  successTitle: string;
+  successSubtitle: string;
+  viewTransactionLabel: string;
+  successButton: string;
+  processingNote: string;
+  claimPartialNote: string;
+  failureTitle: string;
+  failureBody: string;
+  retryLabel: string;
+  closeLabel: string;
+  pendingSheetTitle: string;
+  marketClosedBody: string;
+  convertingBody: string;
+  gotItLabel: string;
+}
+
+export type CashbackAssetCopyField = keyof CashbackAssetCopy;
+
+/** `GET/PATCH /admin/v1/cashback-asset`: the settings. */
+export interface CashbackAssetConfig {
+  /** Master switch: off hides the picker from everyone. */
+  enabled: boolean;
+  audience: CashbackAssetAudience;
+  /** Paid to users who never picked, or whose pick is no longer offered to them. */
+  defaultAsset: CashbackAssetKey;
+  /** The share of a non-FUSE reward that buys FUSE for the referral pool, as a fraction (0–0.5). */
+  fuseShare: number;
+  /** Changes a user may make each calendar month (UTC), after their first pick; 0 is no limit. */
+  maxChangesPerMonth: number;
+  /** Tagged team members change without the monthly limit, for testing. */
+  teamUnlimitedChanges: boolean;
+  /** The purchase the picker's example and the preview's splits use, USD. */
+  exampleUsd: number;
+  /** Off: users see their rewards but cannot claim them. */
+  claimEnabled: boolean;
+  /** The least a claim may be, USD. */
+  minClaimUsd: number;
+  /** The most one claim may be, USD; 0 is no maximum. */
+  maxClaimUsd: number;
+  assets: CashbackAssetEntry[];
+  copy: CashbackAssetCopy;
+}
+
+/** A save or preview: the fields that change. `assets` replaces the list; `copy` merges. */
+export type CashbackAssetConfigPatch = Partial<
+  Omit<CashbackAssetConfig, "copy">
+> & {
+  copy?: Partial<CashbackAssetCopy>;
+};
+
+export type CashbackAssetConfigUpdate = CashbackAssetConfigPatch & {
+  expectedRevision: string;
+  confirmation: string;
+  reason?: string;
+};
+
+export interface CashbackAssetOverview {
+  config: CashbackAssetConfig;
+  /** Passed back as `expectedRevision` when saving. */
+  revision: string;
+  updatedAt: string | null;
+  /** The stored settings could not be read; shown as the defaults, switched off. */
+  unreadable: boolean;
+  /** A count that could not be read is null. */
+  status: {
+    /** Users who picked each asset; assets nobody picked are left out. */
+    choices: Partial<Record<CashbackAssetKey, number>> | null;
+    /** Changes counted this UTC month, across every user. */
+    changesThisMonth: number | null;
+    /** Internal team members tagged `cashback_asset`. */
+    taggedMembers: number | null;
+    /** The rewards ledger by state (T-506). */
+    rewards: CashbackAssetRewardTotals | null;
+  };
+}
+
+/** What a save answers: the settings as stored now, and its audit trail. */
+export interface CashbackAssetSaveResult extends CashbackAssetOverview {
+  /**
+   * The save stands, but its admin audit log row (written before the save,
+   * with who saved, why and what moved) could not be marked applied yet. A
+   * periodic server check settles it from the save's write id; it runs on no
+   * set time.
+   */
+  auditMissing?: boolean;
+}
+
+/** A rewards ledger row's state. */
+export type CashbackAssetRewardStatus =
+  | "pending"
+  | "claimable"
+  | "claiming"
+  | "claimed"
+  | "refunded";
+
+export type CashbackAssetRewardSource = "card_cashback" | "referral";
+
+/** The rewards ledger added up, everyone's or one user's (T-506). */
+export interface CashbackAssetRewardTotals {
+  /** Waiting to be converted, or for the market to open. */
+  pendingUsd: number;
+  /** Converted, waiting for the user to claim. */
+  readyUsd: number;
+  /** Claimed, transfer not confirmed: an operator checks these. */
+  processingUsd: number;
+  claimedUsd: number;
+  byAsset: Array<{
+    status: CashbackAssetRewardStatus;
+    asset: CashbackAssetKey;
+    count: number;
+    rewardUsd: number;
+  }>;
+}
+
+/** One reward as the app's history shows it. */
+export interface CashbackAssetRewardItem {
+  id: string;
+  source: CashbackAssetRewardSource;
+  asset: CashbackAssetKey;
+  label: string;
+  payoutToken: string;
+  usd: number;
+  /** The token amount, a decimal string; null until converted. */
+  tokenAmount: string | null;
+  status: "pending" | "ready" | "processing" | "claimed";
+  pendingReason: "converting" | "market_closed" | null;
+  earnedAt: string;
+  claimedAt: string | null;
+  txHash: string | null;
+  chainId: number | null;
+}
+
+/** How a reward is split, for an example amount, under the proposed share. */
+export interface CashbackAssetExampleSplit {
+  asset: CashbackAssetKey;
+  amountUsd: number;
+  /** Buys FUSE for the referral pool. */
+  poolFuseUsd: number;
+  /** Goes to the user, in their asset. */
+  userUsd: number;
+  route: "deposit" | "buy_fuse" | "swap" | null;
+}
+
+export interface CashbackAssetPreview {
+  current: CashbackAssetConfig;
+  proposed: CashbackAssetConfig;
+  /** Field paths such as `fuseShare`, `assets.BTC.color`, `assets.order`, `copy.pickerTitle`. */
+  changes: Array<{ field: string; from: unknown; to: unknown }>;
+  warnings: string[];
+  revision: string;
+  confirmation: string;
+  exampleSplits: CashbackAssetExampleSplit[];
+  /** Users whose pick the change switches off; null when it could not be read. */
+  affectedChoices: number | null;
+}
+
+export type CashbackAssetAccessReason =
+  | "team"
+  | "everyone"
+  | "not-tagged"
+  | "disabled";
+
+/** `GET /admin/v1/cashback-asset/users/:userId`. */
+export interface CashbackAssetUserView {
+  userId: string;
+  country: string | null;
+  access: { allowed: boolean; reason: CashbackAssetAccessReason };
+  /** What their rewards are paid in now. */
+  effectiveAsset: CashbackAssetKey;
+  isDefault: boolean;
+  /** Their pick, when it is no longer offered to them. */
+  unavailablePick: CashbackAssetKey | null;
+  choice: {
+    asset: CashbackAssetKey;
+    chosenAt: string;
+    month: string;
+    changesInMonth: number;
+    /** Newest first. */
+    history: Array<{
+      asset: CashbackAssetKey;
+      from: CashbackAssetKey | null;
+      at: string;
+      counted: boolean;
+    }>;
+  } | null;
+  offered: CashbackAssetKey[];
+  change: {
+    allowed: boolean;
+    remaining: number | null;
+    limit: number;
+    resetsAt: string | null;
+  };
+  /** Their rewards (T-506); null when they could not be read. */
+  rewards:
+    | (CashbackAssetRewardTotals & { recent: CashbackAssetRewardItem[] })
+    | null;
 }
 
 /**
@@ -5036,7 +5000,8 @@ export type InternalTeamFeatureKey =
   | "referral_v4"
   | "wallet_topup"
   | "tier_balance_route"
-  | "cashback_bands";
+  | "cashback_bands"
+  | "cashback_asset";
 
 export interface InternalTeamFeature {
   key: InternalTeamFeatureKey;
