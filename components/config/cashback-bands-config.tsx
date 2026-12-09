@@ -75,17 +75,22 @@ import {
   cashbackBandsChanges,
   cashbackBandsFieldErrors,
   cashbackBandsPreviewBody,
-  cashbackBandsRelease,
+  cashbackBandsReleases,
   describeBandsDifference,
   describeCapsUnderBands,
+  describeExemptionRelease,
+  describeGrandfatherRelease,
   describePurchaseLimit,
+  exemptsPaidMembers,
   formatBandsMonth,
   formatCashbackBandsValue,
   formatLimitEur,
   formatSignedUsd,
+  keepsMembersOnCaps,
   pendingCashbackBandsEdits,
-  purchaseLimitRelease,
+  purchaseLimitReleases,
   rebaseCashbackBandsEdits,
+  releaseKey,
   settleCashbackBandsEdit,
   supportsPurchaseLimit,
   utcMonth,
@@ -136,11 +141,6 @@ function figure(
     </span>
   );
 }
-
-/** How a save releases the bands, as the form and the preview say it. */
-type ReleaseKind = ReturnType<typeof cashbackBandsRelease>;
-/** How a save releases the per-purchase limit (T-553). */
-type LimitReleaseKind = ReturnType<typeof purchaseLimitRelease>;
 
 /**
  * After a refused save (409): the server's reason, and how reloading the
@@ -558,15 +558,15 @@ function CashbackBandsBody({
   };
   const baseText = rateText("baseRate", "the base rate");
   const startsAtIso = errors.startsAt ? null : utcInputToIso(form.startsAt);
-  // What saving the form now would release, judged at this minute.
-  const release: ReleaseKind =
-    clock === null
-      ? null
-      : cashbackBandsRelease(saved, { ...saved, ...changes }, new Date(clock));
-  const limitRelease: LimitReleaseKind =
+  // What saving the form now would release, judged at this minute: every
+  // effect, since one save can release more than one way.
+  const proposed = { ...saved, ...changes };
+  const releases =
+    clock === null ? [] : cashbackBandsReleases(saved, proposed, new Date(clock));
+  const limitReleases =
     clock === null || !limitSupported
-      ? null
-      : purchaseLimitRelease(saved, { ...saved, ...changes }, new Date(clock));
+      ? []
+      : purchaseLimitReleases(saved, proposed, new Date(clock));
   const limitStartIso = errors.purchaseLimitStartsAt
     ? null
     : utcInputToIso(form.purchaseLimitStartsAt);
@@ -683,7 +683,7 @@ function CashbackBandsBody({
             <div className="mt-4 flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <p>
-                {release === "audience" ? (
+                {releases.includes("audience") ? (
                   <>
                     <strong>Saving this puts every cardholder on the bands.</strong>{" "}
                     Once saved, their purchases earn on the bands instead of
@@ -691,26 +691,36 @@ function CashbackBandsBody({
                     members — except those kept on the caps below. The preview
                     shows what last month would have cost.
                   </>
-                ) : release === "start" ? (
+                ) : releases.length > 0 ? (
                   <>
-                    <strong>
-                      Saving this puts purchases held to the caps until the
-                      start on the bands now.
-                    </strong>{" "}
-                    The bands are released to everyone, and the start is{" "}
-                    {startsAtIso ? "moved to a time already passed" : "cleared"}
-                    : every cardholder&apos;s purchases from now on earn on the
-                    bands instead of the monthly caps.
-                  </>
-                ) : release === "grandfather" ? (
-                  <>
-                    <strong>
-                      Saving this takes grandfathered members off their capped
-                      terms.
-                    </strong>{" "}
-                    The bands are released to everyone: members who were kept
-                    on the caps for the tier they held before the bands earn
-                    on the bands from now on.
+                    {releases.includes("start") && (
+                      <>
+                        <strong>
+                          Saving this puts purchases held to the caps until the
+                          start on the bands now.
+                        </strong>{" "}
+                        The bands are released to everyone, and the start is{" "}
+                        {startsAtIso
+                          ? "moved to a time already passed"
+                          : "cleared"}
+                        : every cardholder&apos;s purchases from now on earn on
+                        the bands instead of the monthly caps
+                        {keepsMembersOnCaps(proposed)
+                          ? ", except those still kept on the caps"
+                          : ""}
+                        .
+                      </>
+                    )}
+                    {releases.includes("grandfather") && (
+                      <>
+                        {releases.includes("start") && " "}
+                        <strong>
+                          Saving this takes grandfathered members off their
+                          capped terms.
+                        </strong>{" "}
+                        {describeGrandfatherRelease(saved, proposed)}
+                      </>
+                    )}
                   </>
                 ) : form.enabled ? (
                   <>
@@ -967,7 +977,7 @@ function CashbackBandsBody({
                 <div className="mt-4 flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                   <p>
-                    {limitRelease === "audience" ? (
+                    {limitReleases.includes("audience") ? (
                       <>
                         <strong>
                           Saving this limits every cardholder&apos;s cashback.
@@ -982,24 +992,37 @@ function CashbackBandsBody({
                         at the same time. The preview shows what it would have
                         saved last month.
                       </>
-                    ) : limitRelease === "start" ? (
+                    ) : limitReleases.length > 0 ? (
                       <>
-                        <strong>
-                          Saving this limits purchases that were to earn on the
-                          whole purchase until the start.
-                        </strong>{" "}
-                        The start is{" "}
-                        {limitStartIso ? "moved to a time already passed" : "cleared"}
-                        : every cardholder&apos;s purchases from now on are
-                        limited.
-                      </>
-                    ) : limitRelease === "exemption" ? (
-                      <>
-                        <strong>
-                          Saving this ends the exemption of paid members.
-                        </strong>{" "}
-                        Their purchases from now on earn on the first part
-                        only.
+                        {limitReleases.includes("start") && (
+                          <>
+                            <strong>
+                              Saving this limits purchases that were to earn on
+                              the whole purchase until the start.
+                            </strong>{" "}
+                            The start is{" "}
+                            {limitStartIso
+                              ? "moved to a time already passed"
+                              : "cleared"}
+                            : every cardholder&apos;s purchases from now on are
+                            limited
+                            {exemptsPaidMembers(proposed)
+                              ? ", except exempt paid members'"
+                              : ""}
+                            .
+                          </>
+                        )}
+                        {limitReleases.includes("exemption") && (
+                          <>
+                            {limitReleases.includes("start") && " "}
+                            <strong>
+                              {exemptsPaidMembers(proposed)
+                                ? "Saving this narrows the exemption of paid members."
+                                : "Saving this ends the exemption of paid members."}
+                            </strong>{" "}
+                            {describeExemptionRelease(proposed)}
+                          </>
+                        )}
                       </>
                     ) : (
                       <>
@@ -1281,10 +1304,14 @@ function ConfigPreviewDialog({
   onStale: (message: string) => void;
 }) {
   const [reason, setReason] = useState("");
-  const [acknowledged, setAcknowledged] = useState(false);
+  // Each acknowledgement holds the release effects it was given (see
+  // `releaseKey`): it counts only while the save still causes exactly those.
   // The per-purchase limit's release is acknowledged on its own: one save
   // can release the bands, the limit, or both.
-  const [limitAcknowledged, setLimitAcknowledged] = useState(false);
+  const [acknowledged, setAcknowledged] = useState<string | null>(null);
+  const [limitAcknowledged, setLimitAcknowledged] = useState<string | null>(
+    null,
+  );
   // The last time Confirm was pressed: a start that has passed since the
   // minute clock last ticked still asks for the acknowledgement.
   const [confirmedAt, setConfirmedAt] = useState<number | null>(null);
@@ -1295,22 +1322,28 @@ function ConfigPreviewDialog({
   // are on, bands set to everyone switched on, a start cleared or moved to
   // now or earlier, or paid Prime taken off the caps.
   const saveAt = Math.max(clock ?? 0, confirmedAt ?? 0, previewedAt);
-  const release: ReleaseKind = cashbackBandsRelease(
+  const releases = cashbackBandsReleases(
     preview.current,
     preview.proposed,
     new Date(saveAt),
   );
-  const limitRelease: LimitReleaseKind = purchaseLimitRelease(
+  const limitReleases = purchaseLimitReleases(
     preview.current,
     preview.proposed,
     new Date(saveAt),
   );
-  const bandsReleasing = release !== null;
-  const limitReleasing = limitRelease !== null;
+  const bandsKey = releaseKey(releases);
+  const limitKey = releaseKey(limitReleases);
+  const bandsReleasing = releases.length > 0;
+  const limitReleasing = limitReleases.length > 0;
   const releasing = bandsReleasing || limitReleasing;
+  // An acknowledgement given for other effects (a start passed since) shows
+  // unticked and does not count.
+  const bandsAcknowledged = bandsReleasing && acknowledged === bandsKey;
+  const limitAcknowledgedNow = limitReleasing && limitAcknowledged === limitKey;
   const needsAcknowledgement =
-    (bandsReleasing && !acknowledged) ||
-    (limitReleasing && !limitAcknowledged);
+    (bandsReleasing && !bandsAcknowledged) ||
+    (limitReleasing && !limitAcknowledgedNow);
   const limitImpact = impact.purchaseLimit;
   const hasChanges =
     preview.changes.length > 0 && Object.keys(changes).length > 0;
@@ -1344,11 +1377,16 @@ function ConfigPreviewDialog({
     // Judged at the save instant, not only at the last clock tick.
     const now = Date.now();
     setConfirmedAt(now);
+    const bandsNow = releaseKey(
+      cashbackBandsReleases(preview.current, preview.proposed, new Date(now)),
+    );
+    const limitNow = releaseKey(
+      purchaseLimitReleases(preview.current, preview.proposed, new Date(now)),
+    );
+    // Each release must have been acknowledged for exactly what it does now.
     if (
-      (cashbackBandsRelease(preview.current, preview.proposed, new Date(now)) &&
-        !acknowledged) ||
-      (purchaseLimitRelease(preview.current, preview.proposed, new Date(now)) &&
-        !limitAcknowledged)
+      (bandsNow !== "" && acknowledged !== bandsNow) ||
+      (limitNow !== "" && limitAcknowledged !== limitNow)
     ) {
       return;
     }
@@ -1390,47 +1428,50 @@ function ConfigPreviewDialog({
 
         {bandsReleasing && (
           <div className="space-y-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-900">
-            <p>
-              {release === "start" ? (
-                <>
-                  <strong>
-                    This puts purchases held to the caps until the start on the
-                    bands now.
-                  </strong>{" "}
-                  The bands are released to everyone and the start is{" "}
-                  {preview.proposed.startsAt
-                    ? `moved to ${formatUtc(preview.proposed.startsAt)}`
-                    : "cleared"}
-                  : every cardholder&apos;s purchases from now on earn on the
-                  bands instead of the monthly caps, except those still kept
-                  on the caps.
-                </>
-              ) : release === "grandfather" ? (
-                <>
-                  <strong>
-                    This takes grandfathered members off their capped terms.
-                  </strong>{" "}
-                  The bands are released to everyone: members who were kept
-                  on the caps for the tier they held before the bands earn on
-                  the bands from now on.
-                </>
-              ) : (
-                <>
-                  <strong>This puts every cardholder on the bands.</strong>{" "}
-                  Their purchases earn on the bands instead of being held to
-                  the monthly caps — not only tagged team members — except
-                  those kept on the caps.
-                </>
-              )}
-            </p>
+            {releases.includes("start") && (
+              <p>
+                <strong>
+                  This puts purchases held to the caps until the start on the
+                  bands now.
+                </strong>{" "}
+                The bands are released to everyone and the start is{" "}
+                {preview.proposed.startsAt
+                  ? `moved to ${formatUtc(preview.proposed.startsAt)}`
+                  : "cleared"}
+                : every cardholder&apos;s purchases from now on earn on the
+                bands instead of the monthly caps
+                {keepsMembersOnCaps(preview.proposed)
+                  ? ", except those still kept on the caps"
+                  : ""}
+                .
+              </p>
+            )}
+            {releases.includes("grandfather") && (
+              <p>
+                <strong>
+                  This takes grandfathered members off their capped terms.
+                </strong>{" "}
+                {describeGrandfatherRelease(preview.current, preview.proposed)}
+              </p>
+            )}
+            {releases.includes("audience") && (
+              <p>
+                <strong>This puts every cardholder on the bands.</strong>{" "}
+                Their purchases earn on the bands instead of being held to the
+                monthly caps — not only tagged team members — except those
+                kept on the caps.
+              </p>
+            )}
             <div className="flex items-center gap-2">
               <Checkbox
                 id="cashback-bands-release-ack"
-                checked={acknowledged}
-                onCheckedChange={(checked) => setAcknowledged(checked === true)}
+                checked={bandsAcknowledged}
+                onCheckedChange={(checked) =>
+                  setAcknowledged(checked === true ? bandsKey : null)
+                }
               />
               <Label htmlFor="cashback-bands-release-ack" className="text-xs">
-                {release === "audience"
+                {releases.includes("audience")
                   ? "I understand this releases the bands to all cardholders."
                   : "I understand this puts these purchases on the bands from now on."}
               </Label>
@@ -1440,58 +1481,63 @@ function ConfigPreviewDialog({
 
         {limitReleasing && (
           <div className="space-y-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-900">
-            <p>
-              {limitRelease === "start" ? (
-                <>
-                  <strong>
-                    This limits purchases that were to earn on the whole
-                    purchase until the start.
-                  </strong>{" "}
-                  The per-purchase limit is released to everyone and its start
-                  is{" "}
-                  {preview.proposed.purchaseLimitStartsAt
-                    ? `moved to ${formatUtc(preview.proposed.purchaseLimitStartsAt)}`
-                    : "cleared"}
-                  : every cardholder&apos;s purchases from now on earn on their
-                  first part only, except exempt members&apos;.
-                </>
-              ) : limitRelease === "exemption" ? (
-                <>
-                  <strong>This ends the exemption of paid members.</strong>{" "}
-                  Prime and Ultra members who were earning on the whole
-                  purchase earn on its first part only from now on.
-                </>
-              ) : (
-                <>
-                  <strong>
-                    This limits every cardholder&apos;s cashback per purchase.
-                  </strong>{" "}
-                  {preview.proposed.purchaseLimitStartsAt
-                    ? `From ${formatUtc(preview.proposed.purchaseLimitStartsAt)}`
-                    : "From now on"}
-                  , only the first{" "}
-                  {formatBandUsd(preview.proposed.purchaseLimitUsd)} of each
-                  purchase ({formatLimitEur(preview.proposed.purchaseLimitEur)}{" "}
-                  on a euro card) earns cashback, for every cardholder and
-                  not only tagged team members. Make sure members were told,
-                  and the help
-                  center, Solid AI and the app copy say so.
-                </>
-              )}
-            </p>
+            {limitReleases.includes("start") && (
+              <p>
+                <strong>
+                  This limits purchases that were to earn on the whole purchase
+                  until the start.
+                </strong>{" "}
+                The per-purchase limit is released to everyone and its start is{" "}
+                {preview.proposed.purchaseLimitStartsAt
+                  ? `moved to ${formatUtc(preview.proposed.purchaseLimitStartsAt)}`
+                  : "cleared"}
+                : every cardholder&apos;s purchases from now on earn on their
+                first part only
+                {exemptsPaidMembers(preview.proposed)
+                  ? ", except exempt paid members'"
+                  : ""}
+                .
+              </p>
+            )}
+            {limitReleases.includes("exemption") && (
+              <p>
+                <strong>
+                  {exemptsPaidMembers(preview.proposed)
+                    ? "This narrows the exemption of paid members."
+                    : "This ends the exemption of paid members."}
+                </strong>{" "}
+                {describeExemptionRelease(preview.proposed)}
+              </p>
+            )}
+            {limitReleases.includes("audience") && (
+              <p>
+                <strong>
+                  This limits every cardholder&apos;s cashback per purchase.
+                </strong>{" "}
+                {preview.proposed.purchaseLimitStartsAt
+                  ? `From ${formatUtc(preview.proposed.purchaseLimitStartsAt)}`
+                  : "From now on"}
+                , only the first{" "}
+                {formatBandUsd(preview.proposed.purchaseLimitUsd)} of each
+                purchase ({formatLimitEur(preview.proposed.purchaseLimitEur)}{" "}
+                on a euro card) earns cashback, for every cardholder and not
+                only tagged team members. Make sure members were told, and the
+                help center, Solid AI and the app copy say so.
+              </p>
+            )}
             <div className="flex items-center gap-2">
               <Checkbox
                 id="cashback-purchase-limit-release-ack"
-                checked={limitAcknowledged}
+                checked={limitAcknowledgedNow}
                 onCheckedChange={(checked) =>
-                  setLimitAcknowledged(checked === true)
+                  setLimitAcknowledged(checked === true ? limitKey : null)
                 }
               />
               <Label
                 htmlFor="cashback-purchase-limit-release-ack"
                 className="text-xs"
               >
-                {limitRelease === "audience"
+                {limitReleases.includes("audience")
                   ? "I understand this limits cashback for all cardholders."
                   : "I understand this limits these purchases from now on."}
               </Label>

@@ -7,8 +7,11 @@ import {
   cashbackBandsFieldErrors,
   cashbackBandsPreviewBody,
   cashbackBandsRelease,
+  cashbackBandsReleases,
   describeBandsDifference,
   describeCapsUnderBands,
+  describeExemptionRelease,
+  describeGrandfatherRelease,
   describeGrandfathering,
   describePurchaseLimit,
   describeRewardsBand,
@@ -21,7 +24,9 @@ import {
   isBandsMonth,
   pendingCashbackBandsEdits,
   purchaseLimitRelease,
+  purchaseLimitReleases,
   rebaseCashbackBandsEdits,
+  releaseKey,
   releasesCashbackBandsToEveryone,
   settleCashbackBandsEdit,
   supportsPurchaseLimit,
@@ -390,6 +395,41 @@ describe("cashback bands release", () => {
     ).toBe("grandfather");
   });
 
+  it("names every way one save releases the bands", () => {
+    const kept = open({
+      startsAt: "2027-01-01T00:00:00.000Z",
+      grandfatherSubscribedBefore: "2026-12-01T00:00:00.000Z",
+    });
+    const proposed = open({
+      startsAt: null,
+      grandfatherSubscribedBefore: "2026-12-01T00:00:00.000Z",
+      grandfatherPaidUltra: false,
+    });
+    expect(cashbackBandsReleases(kept, proposed, at)).toEqual(["start", "grandfather"]);
+    expect(cashbackBandsRelease(kept, proposed, at)).toBe("start");
+    expect(cashbackBandsReleases(config(), open(), at)).toEqual(["audience"]);
+    expect(cashbackBandsReleases(open(), open(), at)).toEqual([]);
+  });
+
+  it("says which grandfathered members lose their capped terms", () => {
+    const kept = open({ grandfatherSubscribedBefore: "2026-12-01T00:00:00.000Z" });
+    expect(describeGrandfatherRelease(kept, open({ ...kept, grandfatherPaidUltra: false }))).toBe(
+      "Ultra members who were kept on the caps earn on the bands from now on. Prime members keep their capped terms.",
+    );
+    expect(
+      describeGrandfatherRelease(
+        kept,
+        open({ ...kept, grandfatherPaidPrime: false, grandfatherPaidUltra: false }),
+      ),
+    ).toMatch(/^Members who were kept on the caps/);
+    expect(
+      describeGrandfatherRelease(
+        kept,
+        open({ grandfatherSubscribedBefore: "2026-11-01T00:00:00.000Z" }),
+      ),
+    ).toMatch(/^Of the Prime and Ultra members, only those who held their tier before .+ stay on the caps/);
+  });
+
   it("is not a release for the team, bands still off, or open bands that change nothing of the kind", () => {
     expect(releasesCashbackBandsToEveryone(config({ enabled: false }), config(), at)).toBe(false);
     expect(
@@ -646,6 +686,42 @@ describe("the per-purchase limit settings", () => {
     expect(errors.purchaseLimitExemptBefore).toBe("Not a valid date.");
   });
 
+  it("sends nothing for an untouched form on a server that predates Ultra grandfathering and the limit", () => {
+    const older = config();
+    for (const field of [
+      "grandfatherPaidUltra",
+      "purchaseLimitEnabled",
+      "purchaseLimitAudience",
+      "purchaseLimitStartsAt",
+      "purchaseLimitUsd",
+      "purchaseLimitEur",
+      "purchaseLimitCampaigns",
+      "purchaseLimitCategory",
+      "purchaseLimitCustomRates",
+      "purchaseLimitExemptPaid",
+      "purchaseLimitExemptBefore",
+    ] as const) {
+      delete (older as Partial<CashbackBandsConfig>)[field];
+    }
+    const draft = toCashbackBandsDraft(older);
+    expect(draft.grandfatherPaidUltra).toBe(false);
+    expect(cashbackBandsChanges(draft, older)).toEqual({});
+    // A base-rate edit sends the base rate alone.
+    expect(
+      cashbackBandsChanges(
+        applyCashbackBandsEdits(older, typed({ baseRate: "2" }, older)),
+        older,
+      ),
+    ).toEqual({ baseRate: 0.02 });
+    // Switching Ultra grandfathering on is still a change.
+    expect(
+      cashbackBandsChanges(
+        applyCashbackBandsEdits(older, typed({ grandfatherPaidUltra: true }, older)),
+        older,
+      ),
+    ).toEqual({ grandfatherPaidUltra: true });
+  });
+
   it("leaves the limit out entirely for a server that predates it", () => {
     const older = config();
     for (const field of [
@@ -771,6 +847,62 @@ describe("releasing the per-purchase limit", () => {
   });
 });
 
+describe("releasing the per-purchase limit in more than one way", () => {
+  const open = { purchaseLimitAudience: "everyone" as const };
+  // An enabled limit open to everyone, starting 12:02 with paid members
+  // exempt until then.
+  const current = config({
+    ...open,
+    purchaseLimitStartsAt: "2027-01-10T12:02:00.000Z",
+    purchaseLimitExemptPaid: true,
+    purchaseLimitExemptBefore: "2027-01-01T00:00:00.000Z",
+  });
+
+  it("names the exemption ending when the same save moves the start", () => {
+    const proposed = config({
+      ...open,
+      purchaseLimitStartsAt: "2027-01-10T11:00:00.000Z",
+      purchaseLimitExemptPaid: false,
+    });
+    expect(
+      purchaseLimitReleases(current, proposed, new Date("2027-01-10T12:00:00.000Z")),
+    ).toEqual(["start", "exemption"]);
+    expect(describeExemptionRelease(proposed)).toMatch(
+      /^Prime and Ultra members who were earning on the whole purchase/,
+    );
+  });
+
+  it("asks again once the save instant passes a moved start", () => {
+    const proposed = config({
+      ...open,
+      purchaseLimitStartsAt: "2027-01-10T12:01:00.000Z",
+      purchaseLimitExemptPaid: false,
+    });
+    const before = releaseKey(
+      purchaseLimitReleases(current, proposed, new Date("2027-01-10T12:00:50.000Z")),
+    );
+    const after = releaseKey(
+      purchaseLimitReleases(current, proposed, new Date("2027-01-10T12:01:05.000Z")),
+    );
+    expect(before).toBe("exemption");
+    expect(after).toBe("start+exemption");
+    expect(after).not.toBe(before);
+    expect(releaseKey([])).toBe("");
+  });
+
+  it("says who stays exempt when the cutoff moves earlier", () => {
+    expect(
+      describeExemptionRelease(
+        config({
+          ...open,
+          purchaseLimitExemptPaid: true,
+          purchaseLimitExemptBefore: "2026-12-01T00:00:00.000Z",
+        }),
+      ),
+    ).toMatch(/^Only Prime and Ultra members who held their tier before .+ stay exempt/);
+  });
+});
+
 describe("a user on the per-purchase limit", () => {
   const view = {
     limited: true,
@@ -784,7 +916,7 @@ describe("a user on the per-purchase limit", () => {
 
   it("says what part of each purchase earns", () => {
     expect(describeUserPurchaseLimit(view)).toMatch(
-      /^Cashback on the first \$500 \(€\s?450 on a euro card\) of each purchase\.$/,
+      /^Cashback on the first \$500 \(€\s?450 on a euro card\) of each purchase the limit covers\.$/,
     );
   });
 
@@ -797,7 +929,9 @@ describe("a user on the per-purchase limit", () => {
         exemptRoute: "lock",
         exemptUntil: "2027-10-01T00:00:00.000Z",
       }),
-    ).toMatch(/^Earns on the whole purchase by their FUSE lock, until .+; then on the first \$500/);
+    ).toMatch(
+      /^Earns on the whole purchase by their FUSE lock, until .+; then on the first \$500 .+ of each purchase the limit covers\.$/,
+    );
     expect(
       describeUserPurchaseLimit({ ...view, limited: false, reason: "disabled" }),
     ).toBe("Earns on the whole purchase.");

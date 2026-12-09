@@ -429,11 +429,14 @@ export function cashbackBandsChanges(
   saved: CashbackBandsConfig,
 ): Partial<CashbackBandsConfig> {
   const changes: Partial<CashbackBandsConfig> = {};
+  // Compared with what the form shows: a switch or audience the server does
+  // not send (one that predates it) shows its fallback, which is not a change.
+  const shown = toCashbackBandsDraft(saved);
   for (const field of CASHBACK_BANDS_BOOLEAN_FIELDS) {
-    if (draft[field] !== saved[field]) changes[field] = draft[field];
+    if (draft[field] !== shown[field]) changes[field] = draft[field];
   }
   for (const field of CASHBACK_BANDS_AUDIENCE_FIELDS) {
-    if (draft[field] !== saved[field]) changes[field] = draft[field];
+    if (draft[field] !== shown[field]) changes[field] = draft[field];
   }
 
   for (const field of CASHBACK_BANDS_RATE_FIELDS) {
@@ -659,12 +662,16 @@ export type CashbackBandsReach = Pick<
   | "grandfatherSubscribedBefore"
 >;
 
+/** One way a save releases the bands to the general audience. */
+export type CashbackBandsReleaseEffect = "audience" | "start" | "grandfather";
+
 /**
- * How a save releases the bands to the general audience, if it does — puts
- * purchases on the bands that were held to the caps before the save:
+ * Every way a save releases the bands to the general audience — puts
+ * purchases on the bands that were held to the caps before the save — or an
+ * empty list when it does not:
  *
  * - `audience`: the audience widens to everyone while the bands are on, or
- *   bands already set to everyone are switched on;
+ *   bands already set to everyone are switched on (alone: it covers the rest);
  * - `start`: on bands open to everyone, the start is cleared, or moved earlier
  *   to the save instant or before it (a start moved earlier but still in the
  *   future only reschedules a release that was already coming);
@@ -673,16 +680,18 @@ export type CashbackBandsReach = Pick<
  *   instant or before (a hold that began exactly at the new cutoff is no
  *   longer before it).
  *
- * `at` is the instant of the save.
+ * `at` is the instant of the save. One save can do both `start` and
+ * `grandfather`, and each needs saying.
  */
-export function cashbackBandsRelease(
+export function cashbackBandsReleases(
   current: CashbackBandsReach,
   proposed: CashbackBandsReach,
   at: Date,
-): "audience" | "start" | "grandfather" | null {
-  if (!openToEveryone(proposed)) return null;
-  if (!openToEveryone(current)) return "audience";
+): CashbackBandsReleaseEffect[] {
+  if (!openToEveryone(proposed)) return [];
+  if (!openToEveryone(current)) return ["audience"];
 
+  const effects: CashbackBandsReleaseEffect[] = [];
   const now = at.getTime();
   const startBefore = instant(current.startsAt);
   const startAfter = instant(proposed.startsAt);
@@ -690,26 +699,92 @@ export function cashbackBandsRelease(
     startBefore !== null &&
     (startAfter === null || (startAfter < startBefore && startAfter <= now))
   ) {
-    return "start";
+    effects.push("start");
   }
 
   const cutoffBefore = grandfatherCutoff(current);
   const cutoffAfter = grandfatherCutoff(proposed);
   if (
     cutoffBefore !== null &&
-    (cutoffAfter === null || (cutoffAfter < cutoffBefore && cutoffAfter <= now))
-  ) {
-    return "grandfather";
-  }
-  // One tier's grandfathering switched off while the other's stays on.
-  if (
-    cutoffBefore !== null &&
-    ((current.grandfatherPaidPrime && !proposed.grandfatherPaidPrime) ||
+    (cutoffAfter === null ||
+      (cutoffAfter < cutoffBefore && cutoffAfter <= now) ||
+      // One tier's grandfathering switched off while the other's stays on.
+      (current.grandfatherPaidPrime && !proposed.grandfatherPaidPrime) ||
       (current.grandfatherPaidUltra && !proposed.grandfatherPaidUltra))
   ) {
-    return "grandfather";
+    effects.push("grandfather");
   }
-  return null;
+  return effects;
+}
+
+/**
+ * The first way a save releases the bands (see {@link cashbackBandsReleases}),
+ * or null when it does not.
+ */
+export function cashbackBandsRelease(
+  current: CashbackBandsReach,
+  proposed: CashbackBandsReach,
+  at: Date,
+): CashbackBandsReleaseEffect | null {
+  return cashbackBandsReleases(current, proposed, at)[0] ?? null;
+}
+
+/**
+ * The release effects as one key, "" for none. An acknowledgement is given
+ * for one key: when the effects a save causes change (the save instant passes
+ * a start), the key changes and the admin is asked again.
+ */
+export function releaseKey(effects: readonly string[]): string {
+  return effects.join("+");
+}
+
+/** Whether a config still keeps any paid member on the caps. */
+export function keepsMembersOnCaps(config: CashbackBandsReach): boolean {
+  return grandfatherCutoff(config) !== null;
+}
+
+const joinTiers = (tiers: string[]) => tiers.join(" and ");
+
+/**
+ * Who a `grandfather` release takes off the caps, as the warnings say it:
+ * everyone kept there, only the tier switched off ("Ultra members kept on the
+ * caps earn on the bands from now on. Prime members keep their capped
+ * terms."), or, with the cutoff moved earlier, only those who did not hold
+ * their tier before the new one.
+ */
+export function describeGrandfatherRelease(
+  current: CashbackBandsReach,
+  proposed: CashbackBandsReach,
+): string {
+  const lost = [
+    current.grandfatherPaidPrime && !proposed.grandfatherPaidPrime && "Prime",
+    current.grandfatherPaidUltra && !proposed.grandfatherPaidUltra && "Ultra",
+  ].filter((tier): tier is string => typeof tier === "string");
+  const kept = [
+    proposed.grandfatherPaidPrime && "Prime",
+    proposed.grandfatherPaidUltra && "Ultra",
+  ].filter((tier): tier is string => typeof tier === "string");
+  const cutoffBefore = grandfatherCutoff(current);
+  const cutoffAfter = grandfatherCutoff(proposed);
+  if (cutoffAfter === null || kept.length === 0) {
+    return "Members who were kept on the caps for the tier they held before the bands earn on the bands from now on.";
+  }
+  const sentences: string[] = [];
+  if (lost.length > 0) {
+    sentences.push(
+      `${joinTiers(lost)} members who were kept on the caps earn on the bands from now on.`,
+    );
+  }
+  if (cutoffBefore !== null && cutoffAfter < cutoffBefore) {
+    sentences.push(
+      `Of the ${joinTiers(kept)} members, only those who held their tier before ${formatUtc(
+        new Date(cutoffAfter).toISOString(),
+      )} stay on the caps; the others earn on the bands from now on.`,
+    );
+  } else if (lost.length > 0) {
+    sentences.push(`${joinTiers(kept)} members keep their capped terms.`);
+  }
+  return sentences.join(" ");
 }
 
 /**
@@ -766,28 +841,33 @@ export type CashbackPurchaseLimitReach = Partial<
   >
 >;
 
+/** One way a save releases the per-purchase limit to the general audience. */
+export type PurchaseLimitReleaseEffect = "audience" | "start" | "exemption";
+
 /**
- * How a save releases the per-purchase limit to the general audience, if it
- * does — cuts purchases it did not cut before the save. The same shape as
- * {@link cashbackBandsRelease}:
+ * Every way a save releases the per-purchase limit to the general audience —
+ * cuts purchases it did not cut before the save — or an empty list. The same
+ * shape as {@link cashbackBandsReleases}:
  *
  * - `audience`: the limit reaches everyone while on, or a limit already set
- *   to everyone is switched on;
+ *   to everyone is switched on (alone: it covers the rest);
  * - `start`: on a limit open to everyone, its start is cleared, or moved
  *   earlier to the save instant or before;
  * - `exemption`: paid members exempt from it lose that — the exemption
  *   switched off, or its cutoff moved earlier, to the save instant or before.
  *
- * `at` is the instant of the save.
+ * `at` is the instant of the save. One save can do both `start` and
+ * `exemption`, and each needs saying.
  */
-export function purchaseLimitRelease(
+export function purchaseLimitReleases(
   current: CashbackPurchaseLimitReach,
   proposed: CashbackPurchaseLimitReach,
   at: Date,
-): "audience" | "start" | "exemption" | null {
-  if (!limitOpenToEveryone(proposed)) return null;
-  if (!limitOpenToEveryone(current)) return "audience";
+): PurchaseLimitReleaseEffect[] {
+  if (!limitOpenToEveryone(proposed)) return [];
+  if (!limitOpenToEveryone(current)) return ["audience"];
 
+  const effects: PurchaseLimitReleaseEffect[] = [];
   const now = at.getTime();
   const startBefore = instant(current.purchaseLimitStartsAt ?? null);
   const startAfter = instant(proposed.purchaseLimitStartsAt ?? null);
@@ -795,7 +875,7 @@ export function purchaseLimitRelease(
     startBefore !== null &&
     (startAfter === null || (startAfter < startBefore && startAfter <= now))
   ) {
-    return "start";
+    effects.push("start");
   }
 
   const cutoffBefore = exemptionCutoff(current);
@@ -804,9 +884,43 @@ export function purchaseLimitRelease(
     cutoffBefore !== null &&
     (cutoffAfter === null || (cutoffAfter < cutoffBefore && cutoffAfter <= now))
   ) {
-    return "exemption";
+    effects.push("exemption");
   }
-  return null;
+  return effects;
+}
+
+/**
+ * The first way a save releases the per-purchase limit (see
+ * {@link purchaseLimitReleases}), or null when it does not.
+ */
+export function purchaseLimitRelease(
+  current: CashbackPurchaseLimitReach,
+  proposed: CashbackPurchaseLimitReach,
+  at: Date,
+): PurchaseLimitReleaseEffect | null {
+  return purchaseLimitReleases(current, proposed, at)[0] ?? null;
+}
+
+/** Whether a config still exempts any paid member from the limit. */
+export function exemptsPaidMembers(config: CashbackPurchaseLimitReach): boolean {
+  return exemptionCutoff(config) !== null;
+}
+
+/**
+ * Who an `exemption` release limits, as the warnings say it: every paid
+ * member exempt until now, or, with the cutoff moved earlier, only those who
+ * did not hold their tier before the new one.
+ */
+export function describeExemptionRelease(
+  proposed: CashbackPurchaseLimitReach,
+): string {
+  const cutoff = exemptionCutoff(proposed);
+  if (cutoff === null) {
+    return "Prime and Ultra members who were earning on the whole purchase earn on its first part only from now on.";
+  }
+  return `Only Prime and Ultra members who held their tier before ${formatUtc(
+    new Date(cutoff).toISOString(),
+  )} stay exempt; the others earn on the first part of each purchase only from now on.`;
 }
 
 /**
@@ -1092,8 +1206,8 @@ export const CASHBACK_PURCHASE_LIMIT_REASON: Record<
 
 /**
  * A user's per-purchase limit as the user card says it: "Cashback on the
- * first $500 (€500 on a euro card) of each purchase", or, exempt, how and
- * until when.
+ * first $500 (€500 on a euro card) of each purchase the limit covers", or,
+ * exempt, how and until when.
  */
 export function describeUserPurchaseLimit(
   view: CashbackPurchaseLimitUserView,
@@ -1101,8 +1215,10 @@ export function describeUserPurchaseLimit(
   const amounts = `${formatBandUsd(view.limitUsd)} (${formatLimitEur(
     view.limitEur,
   )} on a euro card)`;
+  // Not every purchase: the limit's settings decide whether campaign,
+  // category and pinned rates are cut too.
   if (view.limited) {
-    return `Cashback on the first ${amounts} of each purchase.`;
+    return `Cashback on the first ${amounts} of each purchase the limit covers.`;
   }
   if (view.reason === "exempt") {
     const route = view.exemptRoute
@@ -1112,7 +1228,7 @@ export function describeUserPurchaseLimit(
       ? `until ${formatUtc(view.exemptUntil)}`
       : null;
     const how = [route, until].filter(Boolean).join(", ");
-    return `Earns on the whole purchase${how ? ` ${how}` : ""}; then on the first ${amounts}.`;
+    return `Earns on the whole purchase${how ? ` ${how}` : ""}; then on the first ${amounts} of each purchase the limit covers.`;
   }
   return "Earns on the whole purchase.";
 }
