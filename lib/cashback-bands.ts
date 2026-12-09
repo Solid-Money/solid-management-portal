@@ -6,7 +6,7 @@ import {
 } from "@/lib/cashback-percentage";
 import { formatUtc, isoToUtcInput, utcInputToIso } from "@/lib/referral-v4";
 import { TIER_BALANCE_TIER_LABELS, type BadgeVariant } from "@/lib/tier-balance";
-import { formatDateTime, formatUsd } from "@/lib/utils";
+import { formatDateTime, formatEur, formatUsd } from "@/lib/utils";
 import type {
   CashbackBandsAudience,
   CashbackBandsConfig,
@@ -15,6 +15,8 @@ import type {
   CashbackBandsRewards,
   CashbackBandsTier,
   CashbackBandsUserReason,
+  CashbackPurchaseLimitReason,
+  CashbackPurchaseLimitUserView,
 } from "@/types";
 
 /**
@@ -39,19 +41,55 @@ export const CASHBACK_BANDS_RATE_FIELDS = [
   "baseRate",
 ] as const;
 
+/** The per-purchase limit's amounts (T-553): USD, and EUR on a euro card. */
+export const CASHBACK_PURCHASE_LIMIT_AMOUNT_FIELDS = [
+  "purchaseLimitUsd",
+  "purchaseLimitEur",
+] as const;
+
 export const CASHBACK_BANDS_BOOLEAN_FIELDS = [
   "enabled",
   "countCategorySpend",
   "countCampaignSpend",
   "grandfatherPaidPrime",
   "grandfatherPaidUltra",
+  "purchaseLimitEnabled",
+  "purchaseLimitCampaigns",
+  "purchaseLimitCategory",
+  "purchaseLimitCustomRates",
+  "purchaseLimitExemptPaid",
 ] as const;
 
 /** ISO instants on the API, edited as UTC `datetime-local` text; null = not set. */
 export const CASHBACK_BANDS_DATE_FIELDS = [
   "startsAt",
   "grandfatherSubscribedBefore",
+  "purchaseLimitStartsAt",
+  "purchaseLimitExemptBefore",
 ] as const;
+
+/** The audience selects: the bands' and the per-purchase limit's. */
+export const CASHBACK_BANDS_AUDIENCE_FIELDS = [
+  "audience",
+  "purchaseLimitAudience",
+] as const;
+
+/**
+ * The per-purchase limit's settings (T-553). A server that predates the limit
+ * sends none of them, and the form leaves them out of every change.
+ */
+export const CASHBACK_PURCHASE_LIMIT_FIELDS = [
+  "purchaseLimitEnabled",
+  "purchaseLimitAudience",
+  "purchaseLimitStartsAt",
+  "purchaseLimitUsd",
+  "purchaseLimitEur",
+  "purchaseLimitCampaigns",
+  "purchaseLimitCategory",
+  "purchaseLimitCustomRates",
+  "purchaseLimitExemptPaid",
+  "purchaseLimitExemptBefore",
+] as const satisfies ReadonlyArray<CashbackBandsConfigField>;
 
 export type CashbackBandsLimitField =
   (typeof CASHBACK_BANDS_LIMIT_FIELDS)[number];
@@ -59,10 +97,15 @@ export type CashbackBandsRateField = (typeof CASHBACK_BANDS_RATE_FIELDS)[number]
 export type CashbackBandsBooleanField =
   (typeof CASHBACK_BANDS_BOOLEAN_FIELDS)[number];
 export type CashbackBandsDateField = (typeof CASHBACK_BANDS_DATE_FIELDS)[number];
+export type CashbackPurchaseLimitAmountField =
+  (typeof CASHBACK_PURCHASE_LIMIT_AMOUNT_FIELDS)[number];
+export type CashbackBandsAudienceField =
+  (typeof CASHBACK_BANDS_AUDIENCE_FIELDS)[number];
 /** The boxes that can hold a value the API would refuse. */
 export type CashbackBandsTextField =
   | CashbackBandsRateField
   | CashbackBandsLimitField
+  | CashbackPurchaseLimitAmountField
   | CashbackBandsDateField;
 
 /**
@@ -74,7 +117,7 @@ export type CashbackBandsTextField =
 export type CashbackBandsDraft = {
   [K in CashbackBandsConfigField]: CashbackBandsConfig[K] extends boolean
     ? boolean
-    : K extends "audience"
+    : K extends CashbackBandsAudienceField
       ? CashbackBandsAudience
       : string;
 };
@@ -119,7 +162,9 @@ export const CASHBACK_BANDS_TIER_LABELS: Record<CashbackBandsTier, string> =
  * The backend's validation is the authority.
  */
 export const CASHBACK_BANDS_BOUNDS: Record<
-  CashbackBandsRateField | CashbackBandsLimitField,
+  | CashbackBandsRateField
+  | CashbackBandsLimitField
+  | CashbackPurchaseLimitAmountField,
   { min: number; max: number }
 > = {
   tier1Rate: { min: 0, max: 50 },
@@ -129,6 +174,10 @@ export const CASHBACK_BANDS_BOUNDS: Record<
   tier1LimitUsd: { min: 0, max: 10_000_000 },
   tier2LimitUsd: { min: 0, max: 10_000_000 },
   tier3LimitUsd: { min: 0, max: 10_000_000 },
+  // A purchase earns on at least its first unit: switching cashback off is
+  // the limit's own switch.
+  purchaseLimitUsd: { min: 1, max: 10_000_000 },
+  purchaseLimitEur: { min: 1, max: 10_000_000 },
 };
 
 /** What each field is called in the form and in a preview's change list. */
@@ -151,6 +200,16 @@ export const CASHBACK_BANDS_FIELD_LABELS: Record<
   grandfatherPaidPrime: "Keep Prime on caps",
   grandfatherPaidUltra: "Keep Ultra on caps",
   grandfatherSubscribedBefore: "Tier held since before (UTC)",
+  purchaseLimitEnabled: "Per-purchase limit on",
+  purchaseLimitAudience: "Per-purchase limit audience",
+  purchaseLimitStartsAt: "Per-purchase limit start (UTC)",
+  purchaseLimitUsd: "Cashback on the first (USD)",
+  purchaseLimitEur: "Cashback on the first (EUR card)",
+  purchaseLimitCampaigns: "Limit campaign cashback",
+  purchaseLimitCategory: "Limit category cashback",
+  purchaseLimitCustomRates: "Limit pinned rates",
+  purchaseLimitExemptPaid: "Exempt paid Prime and Ultra",
+  purchaseLimitExemptBefore: "Paid since before (UTC)",
 };
 
 export const CASHBACK_BANDS_AUDIENCE_LABELS: Record<
@@ -160,6 +219,37 @@ export const CASHBACK_BANDS_AUDIENCE_LABELS: Record<
   team: "Internal team (members tagged “Cashback bands”)",
   everyone: "Everyone",
 };
+
+/** The per-purchase limit's audience, named for its own team tag. */
+export const CASHBACK_PURCHASE_LIMIT_AUDIENCE_LABELS: Record<
+  CashbackBandsAudience,
+  string
+> = {
+  team: "Internal team (members tagged “Per-purchase cashback limit”)",
+  everyone: "Everyone",
+};
+
+/**
+ * The per-purchase limit's settings as a server that predates them sends
+ * them: none at all. Only the form's draft uses these, so a box always has
+ * something to show; {@link supportsPurchaseLimit} keeps them out of every
+ * change sent to such a server.
+ */
+const PURCHASE_LIMIT_DRAFT_FALLBACK = {
+  purchaseLimitEnabled: false,
+  purchaseLimitAudience: "team",
+  purchaseLimitCampaigns: false,
+  purchaseLimitCategory: false,
+  purchaseLimitCustomRates: false,
+  purchaseLimitExemptPaid: false,
+} as const;
+
+/** Whether the server sends the per-purchase limit's settings (T-553). */
+export function supportsPurchaseLimit(
+  config: Partial<CashbackBandsConfig>,
+): boolean {
+  return typeof config.purchaseLimitEnabled === "boolean";
+}
 
 export function toCashbackBandsDraft(
   config: CashbackBandsConfig,
@@ -182,6 +272,36 @@ export function toCashbackBandsDraft(
     grandfatherPaidUltra: config.grandfatherPaidUltra ?? false,
     grandfatherSubscribedBefore: isoToUtcInput(
       config.grandfatherSubscribedBefore,
+    ),
+    purchaseLimitEnabled:
+      config.purchaseLimitEnabled ??
+      PURCHASE_LIMIT_DRAFT_FALLBACK.purchaseLimitEnabled,
+    purchaseLimitAudience:
+      config.purchaseLimitAudience ??
+      PURCHASE_LIMIT_DRAFT_FALLBACK.purchaseLimitAudience,
+    purchaseLimitStartsAt: isoToUtcInput(config.purchaseLimitStartsAt ?? null),
+    purchaseLimitUsd:
+      config.purchaseLimitUsd === undefined
+        ? ""
+        : String(config.purchaseLimitUsd),
+    purchaseLimitEur:
+      config.purchaseLimitEur === undefined
+        ? ""
+        : String(config.purchaseLimitEur),
+    purchaseLimitCampaigns:
+      config.purchaseLimitCampaigns ??
+      PURCHASE_LIMIT_DRAFT_FALLBACK.purchaseLimitCampaigns,
+    purchaseLimitCategory:
+      config.purchaseLimitCategory ??
+      PURCHASE_LIMIT_DRAFT_FALLBACK.purchaseLimitCategory,
+    purchaseLimitCustomRates:
+      config.purchaseLimitCustomRates ??
+      PURCHASE_LIMIT_DRAFT_FALLBACK.purchaseLimitCustomRates,
+    purchaseLimitExemptPaid:
+      config.purchaseLimitExemptPaid ??
+      PURCHASE_LIMIT_DRAFT_FALLBACK.purchaseLimitExemptPaid,
+    purchaseLimitExemptBefore: isoToUtcInput(
+      config.purchaseLimitExemptBefore ?? null,
     ),
   };
 }
@@ -210,6 +330,12 @@ function parsed(value: string): number | null {
 
 const isLimit = (field: CashbackBandsConfigField) =>
   (CASHBACK_BANDS_LIMIT_FIELDS as readonly string[]).includes(field);
+const isPurchaseLimitAmount = (field: CashbackBandsConfigField) =>
+  (CASHBACK_PURCHASE_LIMIT_AMOUNT_FIELDS as readonly string[]).includes(field);
+const isAudience = (field: CashbackBandsConfigField) =>
+  (CASHBACK_BANDS_AUDIENCE_FIELDS as readonly string[]).includes(field);
+const isPurchaseLimitField = (field: CashbackBandsConfigField) =>
+  (CASHBACK_PURCHASE_LIMIT_FIELDS as readonly string[]).includes(field);
 const isRate = (field: CashbackBandsConfigField) =>
   (CASHBACK_BANDS_RATE_FIELDS as readonly string[]).includes(field);
 const isDate = (field: CashbackBandsConfigField) =>
@@ -236,8 +362,11 @@ const formRate = (rate: number) => fromPercentInput(toPercentInput(rate));
  */
 export function cashbackBandsFieldErrors(
   draft: CashbackBandsDraft,
+  options: { purchaseLimit?: boolean } = {},
 ): Partial<Record<CashbackBandsTextField, string>> {
   const errors: Partial<Record<CashbackBandsTextField, string>> = {};
+  // Left out for a server that predates the limit: its boxes are not shown.
+  const purchaseLimit = options.purchaseLimit ?? true;
 
   for (const field of CASHBACK_BANDS_RATE_FIELDS) {
     const text = draft[field].trim();
@@ -260,7 +389,21 @@ export function cashbackBandsFieldErrors(
     }
   }
 
+  if (purchaseLimit) {
+    for (const field of CASHBACK_PURCHASE_LIMIT_AMOUNT_FIELDS) {
+      const value = parsed(draft[field]);
+      const { min, max } = CASHBACK_BANDS_BOUNDS[field];
+      const format = field === "purchaseLimitEur" ? formatLimitEur : formatBandUsd;
+      if (draft[field].trim() === "") errors[field] = "Required.";
+      else if (value === null) errors[field] = "Must be a number.";
+      else if (value < min || value > max) {
+        errors[field] = `Must be between ${format(min)} and ${format(max)}.`;
+      }
+    }
+  }
+
   for (const field of CASHBACK_BANDS_DATE_FIELDS) {
+    if (!purchaseLimit && isPurchaseLimitField(field)) continue;
     const value = draft[field].trim();
     if (value !== "" && utcInputAsIso(value) === null) {
       errors[field] = "Not a valid date.";
@@ -268,6 +411,12 @@ export function cashbackBandsFieldErrors(
   }
 
   return errors;
+}
+
+/** €500, or €499.50: a per-purchase limit in euros. */
+export function formatLimitEur(value: number): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  return formatEur(safe, Number.isInteger(Number(safe.toFixed(2))) ? 0 : 2);
 }
 
 /**
@@ -283,7 +432,9 @@ export function cashbackBandsChanges(
   for (const field of CASHBACK_BANDS_BOOLEAN_FIELDS) {
     if (draft[field] !== saved[field]) changes[field] = draft[field];
   }
-  if (draft.audience !== saved.audience) changes.audience = draft.audience;
+  for (const field of CASHBACK_BANDS_AUDIENCE_FIELDS) {
+    if (draft[field] !== saved[field]) changes[field] = draft[field];
+  }
 
   for (const field of CASHBACK_BANDS_RATE_FIELDS) {
     const rate = fromPercentInput(draft[field]);
@@ -292,7 +443,10 @@ export function cashbackBandsChanges(
     }
   }
 
-  for (const field of CASHBACK_BANDS_LIMIT_FIELDS) {
+  for (const field of [
+    ...CASHBACK_BANDS_LIMIT_FIELDS,
+    ...CASHBACK_PURCHASE_LIMIT_AMOUNT_FIELDS,
+  ]) {
     const value = parsed(draft[field]);
     if (value !== null && value !== saved[field]) changes[field] = value;
   }
@@ -301,12 +455,17 @@ export function cashbackBandsChanges(
   // not a change until the admin edits it.
   for (const field of CASHBACK_BANDS_DATE_FIELDS) {
     const value = draft[field].trim();
-    if (value === isoToUtcInput(saved[field])) continue;
+    if (value === isoToUtcInput(saved[field] ?? null)) continue;
     if (value === "") changes[field] = null;
     else {
       const iso = utcInputAsIso(value);
       if (iso !== null) changes[field] = iso;
     }
+  }
+
+  // A server that predates the per-purchase limit would refuse its fields.
+  if (!supportsPurchaseLimit(saved)) {
+    for (const field of CASHBACK_PURCHASE_LIMIT_FIELDS) delete changes[field];
   }
   return changes;
 }
@@ -336,7 +495,7 @@ function meansValue(
   value: CashbackBandsDraft[CashbackBandsConfigField],
   configValue: CashbackBandsConfig[CashbackBandsConfigField],
 ): boolean {
-  if (typeof value !== "string" || field === "audience") {
+  if (typeof value !== "string" || isAudience(field)) {
     return value === configValue;
   }
   if (isRate(field)) {
@@ -347,9 +506,13 @@ function meansValue(
       rate === formRate(configValue)
     );
   }
-  if (isLimit(field)) return parsed(value) === configValue;
+  if (isLimit(field) || isPurchaseLimitAmount(field)) {
+    return parsed(value) === configValue;
+  }
   if (isDate(field)) {
-    return value.trim() === isoToUtcInput(configValue as string | null);
+    return (
+      value.trim() === isoToUtcInput((configValue as string | null) ?? null)
+    );
   }
   return false;
 }
@@ -562,6 +725,109 @@ export function releasesCashbackBandsToEveryone(
   return cashbackBandsRelease(current, proposed, at) !== null;
 }
 
+/** Whether a config limits every cardholder's purchases. */
+function limitOpenToEveryone(
+  config: Partial<
+    Pick<CashbackBandsConfig, "purchaseLimitEnabled" | "purchaseLimitAudience">
+  >,
+) {
+  return (
+    config.purchaseLimitEnabled === true &&
+    config.purchaseLimitAudience === "everyone"
+  );
+}
+
+/** Who counts as a paid member before the limit: the cutoff, else the start. */
+function exemptionCutoff(
+  config: Partial<
+    Pick<
+      CashbackBandsConfig,
+      | "purchaseLimitExemptPaid"
+      | "purchaseLimitExemptBefore"
+      | "purchaseLimitStartsAt"
+    >
+  >,
+): number | null {
+  if (!config.purchaseLimitExemptPaid) return null;
+  return instant(
+    config.purchaseLimitExemptBefore ?? config.purchaseLimitStartsAt ?? null,
+  );
+}
+
+/** The config fields that decide whose purchases the limit cuts, and from when. */
+export type CashbackPurchaseLimitReach = Partial<
+  Pick<
+    CashbackBandsConfig,
+    | "purchaseLimitEnabled"
+    | "purchaseLimitAudience"
+    | "purchaseLimitStartsAt"
+    | "purchaseLimitExemptPaid"
+    | "purchaseLimitExemptBefore"
+  >
+>;
+
+/**
+ * How a save releases the per-purchase limit to the general audience, if it
+ * does — cuts purchases it did not cut before the save. The same shape as
+ * {@link cashbackBandsRelease}:
+ *
+ * - `audience`: the limit reaches everyone while on, or a limit already set
+ *   to everyone is switched on;
+ * - `start`: on a limit open to everyone, its start is cleared, or moved
+ *   earlier to the save instant or before;
+ * - `exemption`: paid members exempt from it lose that — the exemption
+ *   switched off, or its cutoff moved earlier, to the save instant or before.
+ *
+ * `at` is the instant of the save.
+ */
+export function purchaseLimitRelease(
+  current: CashbackPurchaseLimitReach,
+  proposed: CashbackPurchaseLimitReach,
+  at: Date,
+): "audience" | "start" | "exemption" | null {
+  if (!limitOpenToEveryone(proposed)) return null;
+  if (!limitOpenToEveryone(current)) return "audience";
+
+  const now = at.getTime();
+  const startBefore = instant(current.purchaseLimitStartsAt ?? null);
+  const startAfter = instant(proposed.purchaseLimitStartsAt ?? null);
+  if (
+    startBefore !== null &&
+    (startAfter === null || (startAfter < startBefore && startAfter <= now))
+  ) {
+    return "start";
+  }
+
+  const cutoffBefore = exemptionCutoff(current);
+  const cutoffAfter = exemptionCutoff(proposed);
+  if (
+    cutoffBefore !== null &&
+    (cutoffAfter === null || (cutoffAfter < cutoffBefore && cutoffAfter <= now))
+  ) {
+    return "exemption";
+  }
+  return null;
+}
+
+/**
+ * The saved per-purchase limit in one line, for the status badge: "First
+ * $500 / €500 of each purchase · team only", or null when it is off or the
+ * server predates it.
+ */
+export function describePurchaseLimit(
+  config: Partial<CashbackBandsConfig>,
+): string | null {
+  if (!supportsPurchaseLimit(config) || !config.purchaseLimitEnabled) {
+    return null;
+  }
+  const amounts = `First ${formatBandUsd(config.purchaseLimitUsd ?? 0)} / ${formatLimitEur(
+    config.purchaseLimitEur ?? 0,
+  )} of each purchase`;
+  return config.purchaseLimitAudience === "everyone"
+    ? `${amounts} · everyone`
+    : `${amounts} · team only`;
+}
+
 /** A config value as the preview's change list shows it. */
 export function formatCashbackBandsValue(
   field: CashbackBandsConfigField,
@@ -572,16 +838,20 @@ export function formatCashbackBandsValue(
   }
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "boolean") return value ? "On" : "Off";
-  if (field === "audience") {
-    return (
-      CASHBACK_BANDS_AUDIENCE_LABELS[value as CashbackBandsAudience] ??
-      String(value)
-    );
+  if (isAudience(field)) {
+    const labels =
+      field === "purchaseLimitAudience"
+        ? CASHBACK_PURCHASE_LIMIT_AUDIENCE_LABELS
+        : CASHBACK_BANDS_AUDIENCE_LABELS;
+    return labels[value as CashbackBandsAudience] ?? String(value);
   }
   const number = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(number)) return String(value);
   if (isRate(field)) return formatCashbackRate(number);
-  if (isLimit(field)) return formatBandUsd(number);
+  if (field === "purchaseLimitEur") return formatLimitEur(number);
+  if (isLimit(field) || field === "purchaseLimitUsd") {
+    return formatBandUsd(number);
+  }
   return String(value);
 }
 
@@ -797,3 +1067,52 @@ export const CASHBACK_BANDS_USER_REASON: Record<
     variant: "warning",
   },
 };
+
+/** Why a user's purchases are, or are not, limited, as the user card says it. */
+export const CASHBACK_PURCHASE_LIMIT_REASON: Record<
+  CashbackPurchaseLimitReason,
+  { label: string; variant: BadgeVariant }
+> = {
+  team: {
+    label: "Tagged “Per-purchase cashback limit” on the internal team",
+    variant: "warning",
+  },
+  everyone: { label: "Released to everyone", variant: "warning" },
+  "not-tagged": {
+    label: "Not tagged — the limit is staged to tagged team members",
+    variant: "muted",
+  },
+  disabled: { label: "The limit is switched off", variant: "muted" },
+  "not-started": { label: "The limit has not started yet", variant: "info" },
+  exempt: {
+    label: "Exempt: a paid member since before the limit",
+    variant: "info",
+  },
+};
+
+/**
+ * A user's per-purchase limit as the user card says it: "Cashback on the
+ * first $500 (€500 on a euro card) of each purchase", or, exempt, how and
+ * until when.
+ */
+export function describeUserPurchaseLimit(
+  view: CashbackPurchaseLimitUserView,
+): string {
+  const amounts = `${formatBandUsd(view.limitUsd)} (${formatLimitEur(
+    view.limitEur,
+  )} on a euro card)`;
+  if (view.limited) {
+    return `Cashback on the first ${amounts} of each purchase.`;
+  }
+  if (view.reason === "exempt") {
+    const route = view.exemptRoute
+      ? CASHBACK_BANDS_GRANDFATHER_ROUTE[view.exemptRoute]
+      : null;
+    const until = view.exemptUntil
+      ? `until ${formatUtc(view.exemptUntil)}`
+      : null;
+    const how = [route, until].filter(Boolean).join(", ");
+    return `Earns on the whole purchase${how ? ` ${how}` : ""}; then on the first ${amounts}.`;
+  }
+  return "Earns on the whole purchase.";
+}

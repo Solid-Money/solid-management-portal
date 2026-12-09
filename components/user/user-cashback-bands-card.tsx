@@ -30,21 +30,27 @@ import {
 import { getUserCashbackBands } from "@/lib/api";
 import {
   CASHBACK_BANDS_USER_REASON,
+  CASHBACK_PURCHASE_LIMIT_REASON,
   describeGrandfathering,
+  describeUserPurchaseLimit,
   bandProgressPct,
   formatBandsMonth,
 } from "@/lib/cashback-bands";
 import { formatBandUsd, formatCashbackRate } from "@/lib/cashback-percentage";
 import { formatUtc, isNotAvailable } from "@/lib/referral-v4";
 import { cn, formatDateTime, formatNumber } from "@/lib/utils";
-import type { CashbackBandsUserView } from "@/types";
+import type {
+  CashbackBandsUserView,
+  CashbackPurchaseLimitUserView,
+} from "@/types";
 
 /**
  * One user's cashback band this month: whether they are on the bands and why
  * (or why not — grandfathered on the tier they held before, not tagged, a
  * pinned rate), their eligible spend against the tier's band, the rate the
- * next purchase earns,
- * and the purchases counted. "Why did I only get 1%?" is answered here.
+ * next purchase earns, the purchases counted, and whether each purchase
+ * earns on its first part only (the per-purchase limit, T-553). "Why did I
+ * only get 1%?" is answered here.
  */
 export default function UserCashbackBandsCard({ userId }: { userId: string }) {
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
@@ -125,6 +131,10 @@ function CashbackBandsDetails({ view }: { view: CashbackBandsUserView }) {
           Their purchases are held to the monthly cap, not priced by the band
           below. It shows what the band would be for their tier.
         </p>
+      )}
+      {/* Absent: a server from before the limit. */}
+      {view.purchaseLimit !== undefined && (
+        <PurchaseLimitLine limit={view.purchaseLimit} />
       )}
 
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 @lg:grid-cols-5">
@@ -234,6 +244,45 @@ function CashbackBandsDetails({ view }: { view: CashbackBandsUserView }) {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Whether this user's purchases earn on their first part only, and why. */
+function PurchaseLimitLine({
+  limit,
+}: {
+  limit: CashbackPurchaseLimitUserView | null;
+}) {
+  if (limit === null) {
+    return (
+      <p className="text-xs text-gray-500">
+        Per-purchase limit: could not be read just now.
+      </p>
+    );
+  }
+  const reason = CASHBACK_PURCHASE_LIMIT_REASON[limit.reason];
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-gray-100 bg-gray-50 px-3 py-2 text-xs">
+      <span className="font-medium text-gray-700">Per-purchase limit</span>
+      <Badge variant={limit.limited ? "warning" : "muted"}>
+        {limit.limited ? "Limited" : "Whole purchase"}
+      </Badge>
+      <span className="text-gray-600">{describeUserPurchaseLimit(limit)}</span>
+      <span className="text-gray-500">{reason?.label ?? limit.reason}</span>
+      {limit.reason === "not-started" && limit.startsAt && (
+        <span className="text-gray-500">
+          Starts {formatUtc(limit.startsAt)}.
+        </span>
+      )}
+      {limit.reason === "not-tagged" && (
+        <Link
+          href="/internal-team"
+          className="font-medium text-indigo-600 hover:underline"
+        >
+          Tag on Internal team
+        </Link>
+      )}
     </div>
   );
 }

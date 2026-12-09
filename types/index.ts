@@ -2372,6 +2372,35 @@ export interface CashbackBandsConfig {
    * Null: uses `startsAt` (nobody if both are null).
    */
   grandfatherSubscribedBefore: string | null;
+
+  // --- The per-purchase cashback limit (T-553) ------------------------------
+  // Each card purchase earns cashback on its first part only; the rest earns
+  // nothing. On the caps or on the bands alike. Absent from servers that
+  // predate it (see `supportsPurchaseLimit`).
+
+  /** Master switch for the limit. */
+  purchaseLimitEnabled: boolean;
+  /** `team` = only members tagged `cashback_purchase_limit`. */
+  purchaseLimitAudience: CashbackBandsAudience;
+  /** ISO; purchases before it earn on the whole of it. Null: no restriction. */
+  purchaseLimitStartsAt: string | null;
+  /** The part of a dollar purchase that earns, in USD (≥ 1). */
+  purchaseLimitUsd: number;
+  /** The part of a euro-card purchase that earns, in EUR (≥ 1). */
+  purchaseLimitEur: number;
+  /** Campaign cashback is priced on the limited part too. */
+  purchaseLimitCampaigns: boolean;
+  /** Category cashback is priced on the limited part too (it has its own per-purchase cap). */
+  purchaseLimitCategory: boolean;
+  /** A rate an operator pinned to a user or a transaction is limited too. */
+  purchaseLimitCustomRates: boolean;
+  /**
+   * Paid Prime and Ultra members (USDC membership or FUSE lock) who held their
+   * tier since before the cutoff are exempt until it renews or the lock ends.
+   */
+  purchaseLimitExemptPaid: boolean;
+  /** ISO cutoff for the exemption. Null: uses `purchaseLimitStartsAt`. */
+  purchaseLimitExemptBefore: string | null;
 }
 
 export type CashbackBandsConfigField = keyof CashbackBandsConfig;
@@ -2416,6 +2445,11 @@ export interface CashbackBandsOverview {
     usersPastBand: number | null;
     /** Internal team members tagged `cashback_bands`. */
     taggedMembers: number | null;
+    /**
+     * Internal team members tagged `cashback_purchase_limit`. Absent from
+     * servers that predate the limit.
+     */
+    purchaseLimitTaggedMembers?: number | null;
     /** USDC memberships from before the cutoff (`grandfathered.subscription`). */
     grandfatheredSubscriptions: number | null;
     /**
@@ -2477,7 +2511,55 @@ export interface CashbackBandsPreview {
     /** Cardholders whose tier that month had to be estimated. */
     estimatedTierUsers: number;
     byTier: CashbackBandsImpactTier[];
+    /**
+     * The per-purchase limit as the proposed settings would cut that month's
+     * purchases, for every cardholder (the paid-member exemption is not
+     * modelled). Absent from servers that predate it.
+     */
+    purchaseLimit?: CashbackPurchaseLimitImpact;
   };
+}
+
+/** What the per-purchase limit would have saved on a simulated month. */
+export interface CashbackPurchaseLimitImpact {
+  enabled: boolean;
+  limitUsd: number;
+  limitEur: number;
+  /** Purchases above the limit. */
+  purchasesLimited: number;
+  /** Cardholders with at least one. */
+  usersLimited: number;
+  /** Cashback on the monthly caps, with the limit. */
+  capsCashbackUsd: number;
+  /** Cashback on the bands, with the limit. */
+  bandsCashbackUsd: number;
+  /** What the limit takes off the caps' figure. */
+  capsSavingUsd: number;
+  /** What it takes off the bands' figure. */
+  bandsSavingUsd: number;
+}
+
+/** Why a user's purchases are, or are not, limited. */
+export type CashbackPurchaseLimitReason =
+  | "team"
+  | "everyone"
+  | "not-tagged"
+  | "disabled"
+  | "not-started"
+  | "exempt";
+
+/** One user's standing on the per-purchase limit, on the user's bands card. */
+export interface CashbackPurchaseLimitUserView {
+  limited: boolean;
+  reason: CashbackPurchaseLimitReason;
+  limitUsd: number;
+  limitEur: number;
+  /** ISO, or null when it applies from the start. */
+  startsAt: string | null;
+  /** Exempt: when the exemption ends (ISO). */
+  exemptUntil: string | null;
+  /** Exempt: the paid route that keeps them exempt. */
+  exemptRoute: "subscription" | "lock" | "balance" | null;
 }
 
 /** Why a user is, or is not, on the bands. */
@@ -2528,6 +2610,11 @@ export interface CashbackBandsUserView {
   currentRate: number;
   /** This month's counted purchases, newest first. */
   purchases: CashbackBandsUserPurchase[];
+  /**
+   * Their standing on the per-purchase limit; null when it could not be read.
+   * Absent from servers that predate it.
+   */
+  purchaseLimit?: CashbackPurchaseLimitUserView | null;
 }
 
 // --- Cashback asset (T-505) -------------------------------------------------
@@ -5001,7 +5088,8 @@ export type InternalTeamFeatureKey =
   | "wallet_topup"
   | "tier_balance_route"
   | "cashback_bands"
-  | "cashback_asset";
+  | "cashback_asset"
+  | "cashback_purchase_limit";
 
 export interface InternalTeamFeature {
   key: InternalTeamFeatureKey;

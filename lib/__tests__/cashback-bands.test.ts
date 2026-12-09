@@ -10,7 +10,9 @@ import {
   describeBandsDifference,
   describeCapsUnderBands,
   describeGrandfathering,
+  describePurchaseLimit,
   describeRewardsBand,
+  describeUserPurchaseLimit,
   formatBandsMonth,
   formatCashbackBandsValue,
   formatRatePoints,
@@ -18,9 +20,11 @@ import {
   grandfatheredTiers,
   isBandsMonth,
   pendingCashbackBandsEdits,
+  purchaseLimitRelease,
   rebaseCashbackBandsEdits,
   releasesCashbackBandsToEveryone,
   settleCashbackBandsEdit,
+  supportsPurchaseLimit,
   toCashbackBandsDraft,
   utcMonth,
   withCashbackBandsEdit,
@@ -46,6 +50,16 @@ function config(overrides: Partial<CashbackBandsConfig> = {}): CashbackBandsConf
     grandfatherPaidPrime: true,
     grandfatherPaidUltra: true,
     grandfatherSubscribedBefore: null,
+    purchaseLimitEnabled: true,
+    purchaseLimitAudience: "team",
+    purchaseLimitStartsAt: null,
+    purchaseLimitUsd: 500,
+    purchaseLimitEur: 500,
+    purchaseLimitCampaigns: true,
+    purchaseLimitCategory: false,
+    purchaseLimitCustomRates: true,
+    purchaseLimitExemptPaid: false,
+    purchaseLimitExemptBefore: null,
     ...overrides,
   };
 }
@@ -580,5 +594,212 @@ describe("a user's band", () => {
         bands({ spentUsd: 1200, remainingFullRateUsd: 0, currentRate: 1, state: "after" }),
       ),
     ).toBe("Past the $1,000 at 3% · 1% now");
+  });
+});
+
+describe("the per-purchase limit settings", () => {
+  it("round-trips the limit with no errors and no changes", () => {
+    const saved = config({
+      purchaseLimitStartsAt: "2027-01-15T00:00:00.000Z",
+      purchaseLimitEur: 450,
+    });
+    const draft = toCashbackBandsDraft(saved);
+    expect(draft.purchaseLimitUsd).toBe("500");
+    expect(draft.purchaseLimitEur).toBe("450");
+    expect(draft.purchaseLimitAudience).toBe("team");
+    expect(draft.purchaseLimitStartsAt).toBe("2027-01-15T00:00");
+    expect(cashbackBandsFieldErrors(draft)).toEqual({});
+    expect(cashbackBandsChanges(draft, saved)).toEqual({});
+  });
+
+  it("sends the limit changes as the API takes them", () => {
+    const saved = config();
+    const form = applyCashbackBandsEdits(
+      saved,
+      typed({
+        purchaseLimitAudience: "everyone",
+        purchaseLimitUsd: "750",
+        purchaseLimitCategory: true,
+        purchaseLimitStartsAt: "2027-02-01T00:00",
+      }),
+    );
+    expect(cashbackBandsChanges(form, saved)).toEqual({
+      purchaseLimitAudience: "everyone",
+      purchaseLimitUsd: 750,
+      purchaseLimitCategory: true,
+      purchaseLimitStartsAt: "2027-02-01T00:00:00.000Z",
+    });
+  });
+
+  it("refuses a limit below one unit, blank or not a number", () => {
+    const form = applyCashbackBandsEdits(
+      config(),
+      typed({
+        purchaseLimitUsd: "0",
+        purchaseLimitEur: "",
+        purchaseLimitExemptBefore: "soon",
+      }),
+    );
+    const errors = cashbackBandsFieldErrors(form);
+    expect(errors.purchaseLimitUsd).toBe("Must be between $1 and $10,000,000.");
+    expect(errors.purchaseLimitEur).toBe("Required.");
+    expect(errors.purchaseLimitExemptBefore).toBe("Not a valid date.");
+  });
+
+  it("leaves the limit out entirely for a server that predates it", () => {
+    const older = config();
+    for (const field of [
+      "purchaseLimitEnabled",
+      "purchaseLimitAudience",
+      "purchaseLimitStartsAt",
+      "purchaseLimitUsd",
+      "purchaseLimitEur",
+      "purchaseLimitCampaigns",
+      "purchaseLimitCategory",
+      "purchaseLimitCustomRates",
+      "purchaseLimitExemptPaid",
+      "purchaseLimitExemptBefore",
+    ] as const) {
+      delete (older as Partial<CashbackBandsConfig>)[field];
+    }
+    expect(supportsPurchaseLimit(older)).toBe(false);
+    expect(supportsPurchaseLimit(config())).toBe(true);
+    const draft = toCashbackBandsDraft(older);
+    // Its blank boxes are no error, and no change is sent for them.
+    expect(
+      cashbackBandsFieldErrors(draft, { purchaseLimit: false }),
+    ).toEqual({});
+    expect(
+      cashbackBandsChanges({ ...draft, baseRate: "2" }, older),
+    ).toEqual({ baseRate: 0.02 });
+    expect(describePurchaseLimit(older)).toBeNull();
+  });
+
+  it("shows the limit values in a preview's change list", () => {
+    expect(formatCashbackBandsValue("purchaseLimitUsd", 500)).toBe("$500");
+    expect(formatCashbackBandsValue("purchaseLimitEur", 450)).toMatch(/€\s?450/);
+    expect(formatCashbackBandsValue("purchaseLimitAudience", "team")).toBe(
+      "Internal team (members tagged “Per-purchase cashback limit”)",
+    );
+    expect(formatCashbackBandsValue("purchaseLimitCategory", false)).toBe("Off");
+  });
+
+  it("describes the saved limit for the status badge", () => {
+    expect(describePurchaseLimit(config())).toMatch(
+      /^First \$500 \/ €\s?500 of each purchase · team only$/,
+    );
+    expect(
+      describePurchaseLimit(config({ purchaseLimitAudience: "everyone" })),
+    ).toMatch(/· everyone$/);
+    expect(
+      describePurchaseLimit(config({ purchaseLimitEnabled: false })),
+    ).toBeNull();
+  });
+});
+
+describe("releasing the per-purchase limit", () => {
+  const at = new Date("2027-01-10T00:00:00.000Z");
+  const open = { purchaseLimitAudience: "everyone" as const };
+
+  it("asks when the limit reaches every cardholder", () => {
+    expect(purchaseLimitRelease(config(), config(open), at)).toBe("audience");
+    // Set to everyone while off, then switched on.
+    expect(
+      purchaseLimitRelease(
+        config({ ...open, purchaseLimitEnabled: false }),
+        config(open),
+        at,
+      ),
+    ).toBe("audience");
+    // Back to the team is no release.
+    expect(purchaseLimitRelease(config(open), config(), at)).toBeNull();
+    expect(purchaseLimitRelease(config(open), config(open), at)).toBeNull();
+  });
+
+  it("asks when a start is cleared or brought forward to now, not when it is rescheduled ahead", () => {
+    const ahead = config({
+      ...open,
+      purchaseLimitStartsAt: "2027-02-01T00:00:00.000Z",
+    });
+    expect(
+      purchaseLimitRelease(
+        ahead,
+        config({ ...open, purchaseLimitStartsAt: null }),
+        at,
+      ),
+    ).toBe("start");
+    expect(
+      purchaseLimitRelease(
+        ahead,
+        config({ ...open, purchaseLimitStartsAt: "2027-01-05T00:00:00.000Z" }),
+        at,
+      ),
+    ).toBe("start");
+    expect(
+      purchaseLimitRelease(
+        ahead,
+        config({ ...open, purchaseLimitStartsAt: "2027-01-20T00:00:00.000Z" }),
+        at,
+      ),
+    ).toBeNull();
+  });
+
+  it("asks when exempt paid members lose the exemption", () => {
+    const exempt = config({
+      ...open,
+      purchaseLimitExemptPaid: true,
+      purchaseLimitExemptBefore: "2027-01-01T00:00:00.000Z",
+    });
+    expect(
+      purchaseLimitRelease(
+        exempt,
+        config({ ...open, purchaseLimitExemptPaid: false }),
+        at,
+      ),
+    ).toBe("exemption");
+    expect(
+      purchaseLimitRelease(
+        exempt,
+        config({
+          ...open,
+          purchaseLimitExemptPaid: true,
+          purchaseLimitExemptBefore: "2026-12-01T00:00:00.000Z",
+        }),
+        at,
+      ),
+    ).toBe("exemption");
+  });
+});
+
+describe("a user on the per-purchase limit", () => {
+  const view = {
+    limited: true,
+    reason: "team" as const,
+    limitUsd: 500,
+    limitEur: 450,
+    startsAt: null,
+    exemptUntil: null,
+    exemptRoute: null,
+  };
+
+  it("says what part of each purchase earns", () => {
+    expect(describeUserPurchaseLimit(view)).toMatch(
+      /^Cashback on the first \$500 \(€\s?450 on a euro card\) of each purchase\.$/,
+    );
+  });
+
+  it("says how and until when an exempt member earns on the whole purchase", () => {
+    expect(
+      describeUserPurchaseLimit({
+        ...view,
+        limited: false,
+        reason: "exempt",
+        exemptRoute: "lock",
+        exemptUntil: "2027-10-01T00:00:00.000Z",
+      }),
+    ).toMatch(/^Earns on the whole purchase by their FUSE lock, until .+; then on the first \$500/);
+    expect(
+      describeUserPurchaseLimit({ ...view, limited: false, reason: "disabled" }),
+    ).toBe("Earns on the whole purchase.");
   });
 });

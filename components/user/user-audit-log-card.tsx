@@ -186,6 +186,7 @@ const INTERNAL_TEAM_FEATURE_LABELS: Record<string, string> = {
   tier_balance_route: "Hold in Earn tier route",
   cashback_bands: "Cashback bands",
   cashback_asset: "Cashback asset",
+  cashback_purchase_limit: "Per-purchase cashback limit",
 };
 
 /** How the audit trail names an admin's change to a user's AI API. */

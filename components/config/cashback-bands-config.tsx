@@ -69,6 +69,7 @@ import {
   CASHBACK_BANDS_FIELD_LABELS,
   CASHBACK_BANDS_TIERS,
   CASHBACK_BANDS_TIER_LABELS,
+  CASHBACK_PURCHASE_LIMIT_AUDIENCE_LABELS,
   applyCashbackBandsEdits,
   bandsPreviewMonthError,
   cashbackBandsChanges,
@@ -77,12 +78,16 @@ import {
   cashbackBandsRelease,
   describeBandsDifference,
   describeCapsUnderBands,
+  describePurchaseLimit,
   formatBandsMonth,
   formatCashbackBandsValue,
+  formatLimitEur,
   formatSignedUsd,
   pendingCashbackBandsEdits,
+  purchaseLimitRelease,
   rebaseCashbackBandsEdits,
   settleCashbackBandsEdit,
+  supportsPurchaseLimit,
   utcMonth,
   withCashbackBandsEdit,
   type CashbackBandsBooleanField,
@@ -134,6 +139,8 @@ function figure(
 
 /** How a save releases the bands, as the form and the preview say it. */
 type ReleaseKind = ReturnType<typeof cashbackBandsRelease>;
+/** How a save releases the per-purchase limit (T-553). */
+type LimitReleaseKind = ReturnType<typeof purchaseLimitRelease>;
 
 /**
  * After a refused save (409): the server's reason, and how reloading the
@@ -466,8 +473,13 @@ function CashbackBandsBody({
   onSaved: (next: CashbackBandsOverview) => void;
 }) {
   const saved = overview.config;
+  // A server that predates the per-purchase limit sends none of its
+  // settings: its group is not shown, and nothing of it is sent.
+  const limitSupported = supportsPurchaseLimit(saved);
   const form = applyCashbackBandsEdits(saved, edits);
-  const errors = cashbackBandsFieldErrors(form);
+  const errors = cashbackBandsFieldErrors(form, {
+    purchaseLimit: limitSupported,
+  });
   const hasErrors = Object.keys(errors).length > 0;
   const changes = hasErrors ? {} : cashbackBandsChanges(form, saved);
   const changeCount = Object.keys(changes).length;
@@ -551,6 +563,21 @@ function CashbackBandsBody({
     clock === null
       ? null
       : cashbackBandsRelease(saved, { ...saved, ...changes }, new Date(clock));
+  const limitRelease: LimitReleaseKind =
+    clock === null || !limitSupported
+      ? null
+      : purchaseLimitRelease(saved, { ...saved, ...changes }, new Date(clock));
+  const limitStartIso = errors.purchaseLimitStartsAt
+    ? null
+    : utcInputToIso(form.purchaseLimitStartsAt);
+  const limitAmount = (field: "purchaseLimitUsd" | "purchaseLimitEur") => {
+    if (errors[field]) return null;
+    const value = Number(form[field]);
+    return field === "purchaseLimitEur"
+      ? formatLimitEur(value)
+      : formatBandUsd(value);
+  };
+  const savedLimit = describePurchaseLimit(saved);
 
   return (
     <div className="space-y-4">
@@ -563,6 +590,19 @@ function CashbackBandsBody({
         </Badge>
         {saved.startsAt && (
           <Badge variant="info">Purchases from {formatUtc(saved.startsAt)}</Badge>
+        )}
+        {limitSupported && (
+          <Badge
+            variant={
+              !savedLimit
+                ? "muted"
+                : saved.purchaseLimitAudience === "everyone"
+                  ? "warning"
+                  : "info"
+            }
+          >
+            {savedLimit ?? "Per-purchase limit off"}
+          </Badge>
         )}
         {overview.updatedAt && (
           <span className="text-xs text-gray-500">
@@ -798,6 +838,181 @@ function CashbackBandsBody({
             />
           </div>
         </Group>
+
+        {limitSupported && (
+          <Group
+            title="Per-purchase limit"
+            description="Each card purchase earns cashback on its first part only; the rest of it earns nothing. It applies on the monthly caps and on the bands alike — on the bands, only that part counts toward the month's band. A refund comes off the part above the limit first."
+          >
+            <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">
+              <SwitchField
+                field="purchaseLimitEnabled"
+                checked={form.purchaseLimitEnabled}
+                onChange={(value) => set("purchaseLimitEnabled", value)}
+                help="On: purchases of cardholders the audience covers earn on their first part only. Off: every purchase earns on the whole of it."
+              />
+              <div className="space-y-1.5">
+                <Label htmlFor="cashback-bands-purchaseLimitAudience">
+                  {CASHBACK_BANDS_FIELD_LABELS.purchaseLimitAudience}
+                  <InfoTooltip text="Team: only internal team members tagged “Per-purchase cashback limit” on Config → Internal team; every other cardholder earns on the whole purchase. Everyone: every cardholder." />
+                </Label>
+                <select
+                  id="cashback-bands-purchaseLimitAudience"
+                  value={form.purchaseLimitAudience}
+                  onChange={(event) =>
+                    set(
+                      "purchaseLimitAudience",
+                      event.target.value as CashbackBandsAudience,
+                    )
+                  }
+                  className={SELECT_CLASS}
+                >
+                  {(["team", "everyone"] as const).map((audience) => (
+                    <option key={audience} value={audience}>
+                      {CASHBACK_PURCHASE_LIMIT_AUDIENCE_LABELS[audience]}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-xs text-gray-500">
+                  “Team” means members tagged “Per-purchase cashback limit” on{" "}
+                  <Link
+                    href="/internal-team"
+                    className="font-medium text-indigo-600 hover:underline"
+                  >
+                    Config → Internal team
+                  </Link>{" "}
+                  {typeof overview.status.purchaseLimitTaggedMembers ===
+                  "number"
+                    ? `(${count(overview.status.purchaseLimitTaggedMembers)} tagged now).`
+                    : "(how many are tagged could not be read just now)."}
+                </p>
+              </div>
+              <DateField
+                field="purchaseLimitStartsAt"
+                value={form.purchaseLimitStartsAt}
+                onChange={(value) => set("purchaseLimitStartsAt", value)}
+                error={errors.purchaseLimitStartsAt}
+                help={
+                  limitStartIso
+                    ? `Purchases before ${formatUtc(limitStartIso)} earn on the whole purchase. Give members notice before it starts; the preview warns when it is close.`
+                    : "Not set: purchases from the moment it is saved are limited."
+                }
+              />
+              <div className="hidden md:block" />
+              <NumberField
+                field="purchaseLimitUsd"
+                value={form.purchaseLimitUsd}
+                onChange={(value) => set("purchaseLimitUsd", value)}
+                onBlur={() => settle("purchaseLimitUsd")}
+                error={errors.purchaseLimitUsd}
+                suffix="USD"
+                help={`A dollar purchase earns cashback on its first ${
+                  limitAmount("purchaseLimitUsd") ?? "part"
+                } only.`}
+              />
+              <NumberField
+                field="purchaseLimitEur"
+                value={form.purchaseLimitEur}
+                onChange={(value) => set("purchaseLimitEur", value)}
+                onBlur={() => settle("purchaseLimitEur")}
+                error={errors.purchaseLimitEur}
+                suffix="EUR"
+                help={`A euro-card purchase earns cashback on its first ${
+                  limitAmount("purchaseLimitEur") ?? "part"
+                } only.`}
+              />
+              <SwitchField
+                field="purchaseLimitCampaigns"
+                checked={form.purchaseLimitCampaigns}
+                onChange={(value) => set("purchaseLimitCampaigns", value)}
+                help="A campaign's cashback is priced on the limited part too. Off: a campaign pays on the whole purchase."
+              />
+              <SwitchField
+                field="purchaseLimitCategory"
+                checked={form.purchaseLimitCategory}
+                onChange={(value) => set("purchaseLimitCategory", value)}
+                help="Category cashback (AI, streaming, music, rides, airlines) is priced on the limited part too. Usually off: it has its own cap on each purchase."
+              />
+              <SwitchField
+                field="purchaseLimitCustomRates"
+                checked={form.purchaseLimitCustomRates}
+                onChange={(value) => set("purchaseLimitCustomRates", value)}
+                help="A cashback rate an operator pinned to a user or a transaction is limited too. Off: a pinned rate earns on the whole purchase."
+              />
+              <div className="hidden md:block" />
+              <SwitchField
+                field="purchaseLimitExemptPaid"
+                checked={form.purchaseLimitExemptPaid}
+                onChange={(value) => set("purchaseLimitExemptPaid", value)}
+                help="Prime and Ultra members who paid for their tier — by USDC membership or FUSE lock — since before the cutoff earn on the whole purchase until the membership renews or the lock's term ends. Hold in Earn, trials and points are not exempt."
+              />
+              <DateField
+                field="purchaseLimitExemptBefore"
+                value={form.purchaseLimitExemptBefore}
+                onChange={(value) => set("purchaseLimitExemptBefore", value)}
+                error={errors.purchaseLimitExemptBefore}
+                help={
+                  !form.purchaseLimitExemptPaid
+                    ? "Not used while paid members are not exempt."
+                    : form.purchaseLimitExemptBefore
+                      ? "A tier paid for since before this keeps the whole purchase until that membership renews or lock ends."
+                      : limitStartIso
+                        ? `Empty: uses the limit's start (${formatUtc(limitStartIso)}).`
+                        : "Empty: uses the limit's start — and with no start either, nobody is exempt."
+                }
+              />
+            </div>
+            {form.purchaseLimitEnabled &&
+              form.purchaseLimitAudience === "everyone" && (
+                <div className="mt-4 flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <p>
+                    {limitRelease === "audience" ? (
+                      <>
+                        <strong>
+                          Saving this limits every cardholder&apos;s cashback.
+                        </strong>{" "}
+                        {limitStartIso
+                          ? `From ${formatUtc(limitStartIso)}`
+                          : "Once saved"}
+                        , only the first part of each purchase earns, for
+                        every cardholder and not only tagged team members.
+                        Announce it ahead,
+                        and update the help center, Solid AI and the app copy
+                        at the same time. The preview shows what it would have
+                        saved last month.
+                      </>
+                    ) : limitRelease === "start" ? (
+                      <>
+                        <strong>
+                          Saving this limits purchases that were to earn on the
+                          whole purchase until the start.
+                        </strong>{" "}
+                        The start is{" "}
+                        {limitStartIso ? "moved to a time already passed" : "cleared"}
+                        : every cardholder&apos;s purchases from now on are
+                        limited.
+                      </>
+                    ) : limitRelease === "exemption" ? (
+                      <>
+                        <strong>
+                          Saving this ends the exemption of paid members.
+                        </strong>{" "}
+                        Their purchases from now on earn on the first part
+                        only.
+                      </>
+                    ) : (
+                      <>
+                        <strong>The limit applies to everyone.</strong>{" "}
+                        Switching back to the team lets every untagged
+                        cardholder earn on the whole purchase again.
+                      </>
+                    )}
+                  </p>
+                </div>
+              )}
+          </Group>
+        )}
       </fieldset>
 
       <div className="flex flex-wrap items-end gap-3">
@@ -914,6 +1129,7 @@ function StatusPanel({
   onRefresh: () => void;
 }) {
   const { status, config, tierRates } = overview;
+  const savedLimit = describePurchaseLimit(config);
 
   return (
     <Card>
@@ -1011,6 +1227,32 @@ function StatusPanel({
             </TableBody>
           </Table>
         </div>
+
+        {supportsPurchaseLimit(config) && (
+          <p className="text-xs text-gray-600">
+            <span className="font-medium text-gray-700">
+              Per-purchase limit (saved):
+            </span>{" "}
+            {savedLimit
+              ? `${savedLimit}${
+                  config.purchaseLimitStartsAt
+                    ? `, from ${formatUtc(config.purchaseLimitStartsAt)}`
+                    : ""
+                }.`
+              : "Off — every purchase earns on the whole of it."}{" "}
+            {typeof status.purchaseLimitTaggedMembers === "number" && (
+              <>
+                <Link
+                  href="/internal-team"
+                  className="text-indigo-600 hover:underline"
+                >
+                  {count(status.purchaseLimitTaggedMembers)} tagged
+                </Link>{" "}
+                for it on the internal team.
+              </>
+            )}
+          </p>
+        )}
       </CardContent>
     </Card>
   );
@@ -1040,6 +1282,9 @@ function ConfigPreviewDialog({
 }) {
   const [reason, setReason] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
+  // The per-purchase limit's release is acknowledged on its own: one save
+  // can release the bands, the limit, or both.
+  const [limitAcknowledged, setLimitAcknowledged] = useState(false);
   // The last time Confirm was pressed: a start that has passed since the
   // minute clock last ticked still asks for the acknowledgement.
   const [confirmedAt, setConfirmedAt] = useState<number | null>(null);
@@ -1055,7 +1300,18 @@ function ConfigPreviewDialog({
     preview.proposed,
     new Date(saveAt),
   );
-  const releasing = release !== null;
+  const limitRelease: LimitReleaseKind = purchaseLimitRelease(
+    preview.current,
+    preview.proposed,
+    new Date(saveAt),
+  );
+  const bandsReleasing = release !== null;
+  const limitReleasing = limitRelease !== null;
+  const releasing = bandsReleasing || limitReleasing;
+  const needsAcknowledgement =
+    (bandsReleasing && !acknowledged) ||
+    (limitReleasing && !limitAcknowledged);
+  const limitImpact = impact.purchaseLimit;
   const hasChanges =
     preview.changes.length > 0 && Object.keys(changes).length > 0;
 
@@ -1089,8 +1345,10 @@ function ConfigPreviewDialog({
     const now = Date.now();
     setConfirmedAt(now);
     if (
-      cashbackBandsRelease(preview.current, preview.proposed, new Date(now)) &&
-      !acknowledged
+      (cashbackBandsRelease(preview.current, preview.proposed, new Date(now)) &&
+        !acknowledged) ||
+      (purchaseLimitRelease(preview.current, preview.proposed, new Date(now)) &&
+        !limitAcknowledged)
     ) {
       return;
     }
@@ -1130,7 +1388,7 @@ function ConfigPreviewDialog({
           </div>
         )}
 
-        {releasing && (
+        {bandsReleasing && (
           <div className="space-y-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-900">
             <p>
               {release === "start" ? (
@@ -1175,6 +1433,67 @@ function ConfigPreviewDialog({
                 {release === "audience"
                   ? "I understand this releases the bands to all cardholders."
                   : "I understand this puts these purchases on the bands from now on."}
+              </Label>
+            </div>
+          </div>
+        )}
+
+        {limitReleasing && (
+          <div className="space-y-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-900">
+            <p>
+              {limitRelease === "start" ? (
+                <>
+                  <strong>
+                    This limits purchases that were to earn on the whole
+                    purchase until the start.
+                  </strong>{" "}
+                  The per-purchase limit is released to everyone and its start
+                  is{" "}
+                  {preview.proposed.purchaseLimitStartsAt
+                    ? `moved to ${formatUtc(preview.proposed.purchaseLimitStartsAt)}`
+                    : "cleared"}
+                  : every cardholder&apos;s purchases from now on earn on their
+                  first part only, except exempt members&apos;.
+                </>
+              ) : limitRelease === "exemption" ? (
+                <>
+                  <strong>This ends the exemption of paid members.</strong>{" "}
+                  Prime and Ultra members who were earning on the whole
+                  purchase earn on its first part only from now on.
+                </>
+              ) : (
+                <>
+                  <strong>
+                    This limits every cardholder&apos;s cashback per purchase.
+                  </strong>{" "}
+                  {preview.proposed.purchaseLimitStartsAt
+                    ? `From ${formatUtc(preview.proposed.purchaseLimitStartsAt)}`
+                    : "From now on"}
+                  , only the first{" "}
+                  {formatBandUsd(preview.proposed.purchaseLimitUsd)} of each
+                  purchase ({formatLimitEur(preview.proposed.purchaseLimitEur)}{" "}
+                  on a euro card) earns cashback, for every cardholder and
+                  not only tagged team members. Make sure members were told,
+                  and the help
+                  center, Solid AI and the app copy say so.
+                </>
+              )}
+            </p>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="cashback-purchase-limit-release-ack"
+                checked={limitAcknowledged}
+                onCheckedChange={(checked) =>
+                  setLimitAcknowledged(checked === true)
+                }
+              />
+              <Label
+                htmlFor="cashback-purchase-limit-release-ack"
+                className="text-xs"
+              >
+                {limitRelease === "audience"
+                  ? "I understand this limits cashback for all cardholders."
+                  : "I understand this limits these purchases from now on."}
               </Label>
             </div>
           </div>
@@ -1331,6 +1650,65 @@ function ConfigPreviewDialog({
           )}
         </div>
 
+        {limitImpact && (
+          <div>
+            <h5 className="mb-1 text-xs font-medium text-gray-500 uppercase">
+              Per-purchase limit on {formatBandsMonth(impact.month)} (as if
+              released to everyone)
+            </h5>
+            {limitImpact.enabled ? (
+              <>
+                <p className="mb-3 text-xs text-gray-600">
+                  The same purchases with only the first{" "}
+                  {formatBandUsd(limitImpact.limitUsd)} (
+                  {formatLimitEur(limitImpact.limitEur)} on a euro card) of
+                  each purchase earning, as the{" "}
+                  {hasChanges ? "proposed" : "saved"}{" "}
+                  settings limit them. Paid members who would be exempt are
+                  not left out, so the saving is the most it could be.
+                </p>
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-md border border-gray-100 bg-gray-50 p-3 md:grid-cols-4">
+                  <Stat
+                    label="Purchases above it"
+                    value={count(limitImpact.purchasesLimited)}
+                  />
+                  <Stat
+                    label="Cardholders limited"
+                    value={count(limitImpact.usersLimited)}
+                  />
+                  <Stat
+                    label="On caps, limited"
+                    value={
+                      <span>
+                        {formatUsd(limitImpact.capsCashbackUsd)}{" "}
+                        <span className="text-xs font-normal text-emerald-700">
+                          {formatSignedUsd(-limitImpact.capsSavingUsd)}
+                        </span>
+                      </span>
+                    }
+                  />
+                  <Stat
+                    label="On bands, limited"
+                    value={
+                      <span>
+                        {formatUsd(limitImpact.bandsCashbackUsd)}{" "}
+                        <span className="text-xs font-normal text-emerald-700">
+                          {formatSignedUsd(-limitImpact.bandsSavingUsd)}
+                        </span>
+                      </span>
+                    }
+                  />
+                </dl>
+              </>
+            ) : (
+              <p className="text-xs text-gray-600">
+                The limit is off in these settings: every purchase earns on
+                the whole of it.
+              </p>
+            )}
+          </div>
+        )}
+
         {hasChanges && (
           <div className="space-y-2">
             <Label htmlFor="cashback-bands-reason">Reason</Label>
@@ -1373,7 +1751,7 @@ function ConfigPreviewDialog({
             <Button
               variant={releasing ? "destructive" : "default"}
               onClick={confirm}
-              disabled={mutation.isPending || (releasing && !acknowledged)}
+              disabled={mutation.isPending || needsAcknowledgement}
               className="cursor-pointer"
             >
               {mutation.isPending && <Loader2 className="animate-spin" />}
