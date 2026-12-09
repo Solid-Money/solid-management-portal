@@ -4,6 +4,7 @@ import {
   toPercentInput,
 } from "@/lib/cashback-percentage";
 import { statusOf } from "@/lib/referral-v4";
+import { formatUsd } from "@/lib/utils";
 import type {
   CashbackAssetAccessReason,
   CashbackAssetAudience,
@@ -13,9 +14,13 @@ import type {
   CashbackAssetCopyField,
   CashbackAssetEntry,
   CashbackAssetKey,
+  CashbackAssetOffHoursRule,
+  CashbackAssetPayoutSettings,
   CashbackAssetRewardItem,
   CashbackAssetRewardSource,
   CashbackAssetRewardTotals,
+  CashbackAssetRoute,
+  CashbackAssetSwapHop,
 } from "@/types";
 
 /**
@@ -81,7 +86,62 @@ export const CASHBACK_ASSET_BOUNDS = {
   exampleUsd: [1, 1000] as const,
   minClaimUsd: [0, 1000] as const,
   maxClaimUsd: [0, 100000] as const,
+  maxSlippagePercent: [0.05, 5] as const,
+  maxPriceGapPercent: [0.1, 50] as const,
+  fuseMaxClaimUsd: [0, 100000] as const,
+  /** The most swaps a route may chain from USDC. */
+  maxHops: 3,
+  /** An Aero pool's tick spacing. */
+  tickSpacing: [1, 16384] as const,
+  referenceIdMax: 80,
 };
+
+/** How each off-hours rule reads in the editor and in a change. */
+export const CASHBACK_ASSET_OFF_HOURS_LABELS: Record<
+  CashbackAssetOffHoursRule,
+  string
+> = {
+  hold: "Wait for the market to open",
+  pool_price: "Price at the Aero pool",
+  reference_price: "Price at the market price (CoinGecko)",
+};
+
+export const CASHBACK_ASSET_OFF_HOURS_RULES = Object.keys(
+  CASHBACK_ASSET_OFF_HOURS_LABELS,
+) as CashbackAssetOffHoursRule[];
+
+/** Each payout setting as an admin reads it. */
+export const CASHBACK_ASSET_PAYOUT_LABELS: Record<
+  keyof CashbackAssetPayoutSettings,
+  string
+> = {
+  recordRewards: "Record rewards in the ledger",
+  maxSlippagePercent: "Max slippage",
+  maxPriceGapPercent: "Max gap to market price",
+  offHoursRule: "Stocks outside market hours",
+  fuseMaxClaimUsd: "FUSE claim cap",
+  router: "Aero SwapRouter",
+  quoter: "Aero Metaquoter",
+  usdc: "USDC on Base",
+};
+
+const PAYOUT_FIELDS = Object.keys(
+  CASHBACK_ASSET_PAYOUT_LABELS,
+) as (keyof CashbackAssetPayoutSettings)[];
+
+const ROUTE_FIELD_LABELS: Record<keyof CashbackAssetRoute, string> = {
+  token: "Token",
+  vault: "Vault",
+  teller: "Teller",
+  hops: "Swaps",
+  referenceId: "CoinGecko id",
+  marketHours: "US market hours",
+};
+
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+const REFERENCE_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
+const sameAddress = (a: string, b: string) =>
+  a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** The screens the copy is grouped by, in the order the editor shows them. */
 export const CASHBACK_ASSET_COPY_GROUPS = [
@@ -745,19 +805,50 @@ const ENTRY_FIELD_LABELS: Record<string, string> = {
   color: "Colour",
   apyPercent: "APY tag",
   blockedCountries: "Blocked countries",
+  route: "Payout route",
 };
 
 const COLOR = /^#[0-9A-Fa-f]{6}$/;
 const COUNTRY = /^[A-Z]{2}$/;
 
+/** A swap as the form edits it: the tick spacing as typed. */
+export type CashbackAssetSwapHopDraft = Omit<
+  CashbackAssetSwapHop,
+  "tickSpacing"
+> & { tickSpacing: string };
+
+/** A payout route as the form edits it. */
+export type CashbackAssetRouteDraft = Omit<CashbackAssetRoute, "hops"> & {
+  hops: CashbackAssetSwapHopDraft[];
+  /**
+   * The saved swaps did not arrive as a list: the route opens with none and
+   * an error until its swaps are added again, never as a list to save.
+   */
+  hopsUnreadable?: true;
+};
+
 /**
  * An asset as the form edits it: countries as typed ("US, CA"), the APY as
- * typed ("" for no tag).
+ * typed ("" for no tag), its route (null from a backend without routes).
  */
 export type CashbackAssetEntryDraft = Omit<
   CashbackAssetEntry,
-  "blockedCountries" | "apyPercent"
-> & { blockedCountries: string; apyPercent: string };
+  "blockedCountries" | "apyPercent" | "route"
+> & {
+  blockedCountries: string;
+  apyPercent: string;
+  route: CashbackAssetRouteDraft | null;
+};
+
+/** The payout settings as the form edits them: numbers as typed. */
+export type CashbackAssetPayoutDraft = Omit<
+  CashbackAssetPayoutSettings,
+  "maxSlippagePercent" | "maxPriceGapPercent" | "fuseMaxClaimUsd"
+> & {
+  maxSlippagePercent: string;
+  maxPriceGapPercent: string;
+  fuseMaxClaimUsd: string;
+};
 
 /**
  * The form as the admin edits it: the FUSE share as a percent ("10" for 0.1),
@@ -776,6 +867,8 @@ export interface CashbackAssetDraft {
   maxClaimUsd: string;
   assets: CashbackAssetEntryDraft[];
   copy: CashbackAssetCopy;
+  /** Null from a backend without Aero payouts: nothing to edit or send. */
+  payout: CashbackAssetPayoutDraft | null;
 }
 
 export function toCashbackAssetDraft(
@@ -797,7 +890,16 @@ export function toCashbackAssetDraft(
       apyPercent: entry.apyPercent === null ? "" : String(entry.apyPercent),
       // An entry stored without countries opens with none, not a broken form.
       blockedCountries: (entry.blockedCountries ?? []).join(", "),
+      route: entry.route ? toRouteDraft(entry.route) : null,
     })),
+    payout: config.payout
+      ? {
+          ...config.payout,
+          maxSlippagePercent: String(config.payout.maxSlippagePercent),
+          maxPriceGapPercent: String(config.payout.maxPriceGapPercent),
+          fuseMaxClaimUsd: String(config.payout.fuseMaxClaimUsd),
+        }
+      : null,
     // A line an older backend does not send yet arrives as nothing: the form
     // still opens, with that line empty and flagged until it is filled in.
     copy: Object.fromEntries(
@@ -806,6 +908,24 @@ export function toCashbackAssetDraft(
         return [field, typeof line === "string" ? line : ""];
       }),
     ) as unknown as CashbackAssetCopy,
+  };
+}
+
+/**
+ * A route as the form edits it. Swaps that are not a list open as none,
+ * flagged (`hopsUnreadable`), so the rest of the form still opens.
+ */
+function toRouteDraft(route: CashbackAssetRoute): CashbackAssetRouteDraft {
+  const hops: unknown = route.hops;
+  if (!Array.isArray(hops)) {
+    return { ...route, hops: [], hopsUnreadable: true };
+  }
+  return {
+    ...route,
+    hops: route.hops.map((hop) => ({
+      ...hop,
+      tickSpacing: String(hop.tickSpacing),
+    })),
   };
 }
 
@@ -845,7 +965,7 @@ export function rebaseCashbackAssetDraft(
 
   const next = { ...latest };
   for (const key of Object.keys(latest) as (keyof CashbackAssetDraft)[]) {
-    if (key === "assets" || key === "copy") continue;
+    if (key === "assets" || key === "copy" || key === "payout") continue;
     (next as Record<string, unknown>)[key] = pick(
       key,
       base[key],
@@ -864,6 +984,19 @@ export function rebaseCashbackAssetDraft(
     );
   }
   next.copy = copy;
+
+  if (latest.payout && base.payout && draft.payout) {
+    const payout = { ...latest.payout };
+    for (const field of PAYOUT_FIELDS) {
+      (payout as Record<string, unknown>)[field] = pick(
+        `payout.${field}`,
+        base.payout[field],
+        latest.payout[field],
+        draft.payout[field],
+      );
+    }
+    next.payout = payout;
+  }
 
   const byKey = <E extends { key: CashbackAssetKey }>(list: E[]) =>
     new Map(list.map((entry) => [entry.key, entry]));
@@ -1059,6 +1192,115 @@ export function cashbackAssetFieldErrors(
         `1 to ${CASHBACK_ASSET_BOUNDS.copyMax} characters.`;
     }
   }
+
+  if (draft.payout) Object.assign(errors, payoutErrors(draft.payout));
+  for (const entry of draft.assets) {
+    if (entry.route) {
+      Object.assign(
+        errors,
+        routeErrors(`assets.${entry.key}.route`, entry.route, draft.payout),
+      );
+    }
+  }
+  return errors;
+}
+
+function payoutErrors(
+  payout: CashbackAssetPayoutDraft,
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  for (const field of ["router", "quoter", "usdc"] as const) {
+    if (!ADDRESS.test(payout[field].trim())) {
+      errors[`payout.${field}`] = "A contract address (0x…).";
+    }
+  }
+  const percent = (field: "maxSlippagePercent" | "maxPriceGapPercent") => {
+    const [min, max] = CASHBACK_ASSET_BOUNDS[field];
+    const text = payout[field].trim();
+    const value = Number(text);
+    if (text === "" || !Number.isFinite(value) || value < min || value > max) {
+      errors[`payout.${field}`] = `Between ${min}% and ${max}%.`;
+    }
+  };
+  percent("maxSlippagePercent");
+  percent("maxPriceGapPercent");
+  const [capMin, capMax] = CASHBACK_ASSET_BOUNDS.fuseMaxClaimUsd;
+  const capText = payout.fuseMaxClaimUsd.trim();
+  const cap = Number(capText);
+  if (capText === "" || !Number.isFinite(cap) || cap < capMin || cap > capMax) {
+    errors["payout.fuseMaxClaimUsd"] =
+      `Between $${capMin} and $${formatUsdBound(capMax)}, 0 for no cap.`;
+  } else if (!/^\d+(\.\d{1,2})?$/.test(capText)) {
+    errors["payout.fuseMaxClaimUsd"] = "In whole cents, like $20.50.";
+  }
+  if (!CASHBACK_ASSET_OFF_HOURS_RULES.includes(payout.offHoursRule)) {
+    errors["payout.offHoursRule"] = "Pick how stocks are priced off hours.";
+  }
+  return errors;
+}
+
+/**
+ * A route's problems the form can see on its own; the preview's route check
+ * reads the pools, vault and teller on chain, and the server checks it all.
+ */
+function routeErrors(
+  at: string,
+  route: CashbackAssetRouteDraft,
+  payout: CashbackAssetPayoutDraft | null,
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const token = route.token.trim();
+  if (!ADDRESS.test(token)) errors[`${at}.token`] = "A contract address (0x…).";
+  const vault = route.vault.trim();
+  const teller = route.teller.trim();
+  if (vault && !ADDRESS.test(vault)) {
+    errors[`${at}.vault`] = "A contract address (0x…), or empty for none.";
+  }
+  if (teller && !ADDRESS.test(teller)) {
+    errors[`${at}.teller`] = "A contract address (0x…), or empty for none.";
+  } else if (Boolean(vault) !== Boolean(teller)) {
+    errors[`${at}.teller`] = vault
+      ? "A vault needs its teller."
+      : "Empty when there is no vault.";
+  }
+  const reference = route.referenceId.trim();
+  if (reference && !REFERENCE_ID.test(reference)) {
+    errors[`${at}.referenceId`] =
+      "A CoinGecko id like apple-coinbase-tokenized-stock, or empty for none.";
+  }
+  const isUsdc = payout ? sameAddress(token, payout.usdc) : false;
+  // USDC takes no swaps, so for it none is right whatever was saved.
+  if (route.hopsUnreadable && route.hops.length === 0 && !isUsdc) {
+    errors[`${at}.hops`] =
+      "The saved swaps could not be read. Add this route's swaps again.";
+  } else if (route.hops.length > CASHBACK_ASSET_BOUNDS.maxHops) {
+    errors[`${at}.hops`] = `At most ${CASHBACK_ASSET_BOUNDS.maxHops} swaps.`;
+  } else if (payout && isUsdc && route.hops.length > 0) {
+    errors[`${at}.hops`] = "None: the payout wallet holds USDC.";
+  } else if (payout && !isUsdc && route.hops.length === 0) {
+    errors[`${at}.hops`] = "At least one swap from USDC to the token.";
+  } else if (
+    route.hops.length > 0 &&
+    ADDRESS.test(token) &&
+    !sameAddress(route.hops[route.hops.length - 1].tokenOut, token)
+  ) {
+    errors[`${at}.hops`] = "The last swap must buy the route's token.";
+  }
+  const [tickMin, tickMax] = CASHBACK_ASSET_BOUNDS.tickSpacing;
+  route.hops.forEach((hop, index) => {
+    const hopAt = `${at}.hops.${index}`;
+    if (!ADDRESS.test(hop.pool.trim())) {
+      errors[`${hopAt}.pool`] = "The pool's address (0x…).";
+    }
+    if (!ADDRESS.test(hop.tokenOut.trim())) {
+      errors[`${hopAt}.tokenOut`] = "The token it buys (0x…).";
+    }
+    const spacing = Number(hop.tickSpacing.trim());
+    if (!Number.isInteger(spacing) || spacing < tickMin || spacing > tickMax) {
+      errors[`${hopAt}.tickSpacing`] =
+        `A whole number from ${tickMin} to ${tickMax}.`;
+    }
+  });
   return errors;
 }
 
@@ -1091,10 +1333,61 @@ export function fromCashbackAssetDraft(
       apyPercent:
         entry.apyPercent.trim() === "" ? null : Number(entry.apyPercent.trim()),
       blockedCountries: parseCountryList(entry.blockedCountries).codes,
+      ...(entry.route && { route: fromRouteDraft(entry.route) }),
     })),
     copy,
+    ...(draft.payout && {
+      payout: {
+        ...draft.payout,
+        router: draft.payout.router.trim(),
+        quoter: draft.payout.quoter.trim(),
+        usdc: draft.payout.usdc.trim(),
+        maxSlippagePercent: Number(draft.payout.maxSlippagePercent.trim()),
+        maxPriceGapPercent: Number(draft.payout.maxPriceGapPercent.trim()),
+        fuseMaxClaimUsd: Number(draft.payout.fuseMaxClaimUsd.trim()),
+      },
+    }),
   };
 }
+
+function fromRouteDraft(route: CashbackAssetRouteDraft): CashbackAssetRoute {
+  return {
+    token: route.token.trim(),
+    vault: route.vault.trim(),
+    teller: route.teller.trim(),
+    hops: route.hops.map((hop) => ({
+      pool: hop.pool.trim(),
+      tickSpacing: Number(hop.tickSpacing.trim()),
+      tokenOut: hop.tokenOut.trim(),
+    })),
+    referenceId: route.referenceId.trim(),
+    marketHours: route.marketHours,
+  };
+}
+
+/**
+ * A route as compared: field by field, in one order, whatever case. Saved
+ * swaps that are not a list compare as unlike any the form holds, so the
+ * route the admin repaired is sent.
+ */
+const routeKey = (route: CashbackAssetRoute | undefined) => {
+  if (!route) return null;
+  const hops: unknown = route.hops;
+  return JSON.stringify([
+    route.token.toLowerCase(),
+    route.vault.toLowerCase(),
+    route.teller.toLowerCase(),
+    Array.isArray(hops)
+      ? route.hops.map((hop) => [
+          hop.pool.toLowerCase(),
+          hop.tickSpacing,
+          hop.tokenOut.toLowerCase(),
+        ])
+      : null,
+    route.referenceId,
+    route.marketHours,
+  ]);
+};
 
 function sameEntry(a: CashbackAssetEntry, b: CashbackAssetEntry): boolean {
   // An entry stored without countries compares as one with none.
@@ -1108,7 +1401,8 @@ function sameEntry(a: CashbackAssetEntry, b: CashbackAssetEntry): boolean {
     a.color.toUpperCase() === b.color.toUpperCase() &&
     a.apyPercent === b.apyPercent &&
     a.blockedCountries.length === saved.length &&
-    a.blockedCountries.every((code, index) => saved[index] === code)
+    a.blockedCountries.every((code, index) => saved[index] === code) &&
+    routeKey(a.route) === routeKey(b.route)
   );
 }
 
@@ -1156,6 +1450,15 @@ export function cashbackAssetPatch(
     if (next.copy[field] !== savedCopy[field]) copy[field] = next.copy[field];
   }
   if (Object.keys(copy).length > 0) patch.copy = copy;
+  if (next.payout && saved.payout) {
+    const payout: Partial<CashbackAssetPayoutSettings> = {};
+    for (const field of PAYOUT_FIELDS) {
+      if (next.payout[field] !== saved.payout[field]) {
+        (payout as Record<string, unknown>)[field] = next.payout[field];
+      }
+    }
+    if (Object.keys(payout).length > 0) patch.payout = payout;
+  }
   return patch;
 }
 
@@ -1204,6 +1507,20 @@ export function describeCashbackAssetField(field: string): string {
     return CASHBACK_ASSET_SCALAR_LABELS[field];
   }
   if (field === "assets.order") return "Asset order";
+  const payout = /^payout\.(\w+)$/.exec(field);
+  if (payout) {
+    return (
+      CASHBACK_ASSET_PAYOUT_LABELS[
+        payout[1] as keyof CashbackAssetPayoutSettings
+      ] ?? field
+    );
+  }
+  const route = /^assets\.([A-Z]+)\.route\.(\w+)$/.exec(field);
+  if (route) {
+    const name =
+      CASHBACK_ASSET_KEY_NAMES[route[1] as CashbackAssetKey] ?? route[1];
+    return `${name} · Route ${(ROUTE_FIELD_LABELS[route[2] as keyof CashbackAssetRoute] ?? route[2]).toLowerCase()}`;
+  }
   const asset = /^assets\.([A-Z]+)\.(\w+)$/.exec(field);
   if (asset) {
     const name =
@@ -1229,6 +1546,33 @@ export function formatCashbackAssetValue(
     return typeof value === "number" ? `${value}%` : "No tag";
   }
   if (value === null || value === undefined) return "—";
+  if (
+    (field === "payout.maxSlippagePercent" ||
+      field === "payout.maxPriceGapPercent") &&
+    typeof value === "number"
+  ) {
+    return `${value}%`;
+  }
+  if (field === "payout.fuseMaxClaimUsd" && typeof value === "number") {
+    return value === 0 ? "No cap" : `$${formatUsdBound(value)}`;
+  }
+  if (field === "payout.offHoursRule" && typeof value === "string") {
+    return (
+      CASHBACK_ASSET_OFF_HOURS_LABELS[value as CashbackAssetOffHoursRule] ??
+      value
+    );
+  }
+  if (/^assets\.[A-Z]+\.route\.hops$/.test(field) && Array.isArray(value)) {
+    return value.length === 0
+      ? "None (paid in USDC)"
+      : (value as CashbackAssetSwapHop[])
+          .map(
+            (hop) =>
+              `${shortAddress(hop.pool)} (tick ${hop.tickSpacing}) → ${shortAddress(hop.tokenOut)}`,
+          )
+          .join(", ");
+  }
+  if (value === "") return "None";
   if (field === "fuseShare" && typeof value === "number") {
     return formatCashbackRate(value);
   }
@@ -1390,4 +1734,49 @@ export function cashbackAssetRewardsByAsset(
     return index === -1 ? order.length : index;
   };
   return [...rows.values()].sort((a, b) => rank(a.asset) - rank(b.asset));
+}
+
+/** "0x9Ee3…D418": an address short enough for a table. */
+export function shortAddress(address: string): string {
+  const text = address.trim();
+  return ADDRESS.test(text) ? `${text.slice(0, 6)}…${text.slice(-4)}` : text;
+}
+
+/**
+ * A token amount (a decimal string) to read: grouped, with at most
+ * `maxDecimals` decimals and no trailing zeros. Text that is not a number is
+ * returned as it is.
+ */
+export function formatCashbackAssetTokenAmount(
+  amount: string | null | undefined,
+  maxDecimals = 6,
+): string {
+  if (amount === null || amount === undefined || amount.trim() === "") {
+    return "—";
+  }
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(amount.trim());
+  if (!match) return amount;
+  const whole = BigInt(match[1]).toLocaleString("en-US");
+  const fraction = (match[2] ?? "").slice(0, maxDecimals).replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : whole;
+}
+
+/** A new swap for a route's editor: its token defaults to the route's. */
+export function newCashbackAssetHop(
+  route: CashbackAssetRouteDraft,
+): CashbackAssetSwapHopDraft {
+  return { pool: "", tickSpacing: "", tokenOut: route.token };
+}
+
+/**
+ * A token's USD price to read: cents from $1 up, more digits below it, so a
+ * FUSE price of $0.0123 does not show as $0.01. Null is "—".
+ */
+export function formatCashbackAssetPrice(value: number | null | undefined) {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "—";
+  }
+  if (value >= 1 || value === 0) return formatUsd(value, 2);
+  const digits = Math.min(8, Math.max(2, 2 - Math.floor(Math.log10(value))));
+  return formatUsd(value, digits);
 }
