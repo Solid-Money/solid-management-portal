@@ -1365,22 +1365,29 @@ function fromRouteDraft(route: CashbackAssetRouteDraft): CashbackAssetRoute {
   };
 }
 
-/** A route as compared: field by field, in one order, whatever case. */
-const routeKey = (route: CashbackAssetRoute | undefined) =>
-  route
-    ? JSON.stringify([
-        route.token.toLowerCase(),
-        route.vault.toLowerCase(),
-        route.teller.toLowerCase(),
-        route.hops.map((hop) => [
+/**
+ * A route as compared: field by field, in one order, whatever case. Saved
+ * swaps that are not a list compare as unlike any the form holds, so the
+ * route the admin repaired is sent.
+ */
+const routeKey = (route: CashbackAssetRoute | undefined) => {
+  if (!route) return null;
+  const hops: unknown = route.hops;
+  return JSON.stringify([
+    route.token.toLowerCase(),
+    route.vault.toLowerCase(),
+    route.teller.toLowerCase(),
+    Array.isArray(hops)
+      ? route.hops.map((hop) => [
           hop.pool.toLowerCase(),
           hop.tickSpacing,
           hop.tokenOut.toLowerCase(),
-        ]),
-        route.referenceId,
-        route.marketHours,
-      ])
-    : null;
+        ])
+      : null,
+    route.referenceId,
+    route.marketHours,
+  ]);
+};
 
 function sameEntry(a: CashbackAssetEntry, b: CashbackAssetEntry): boolean {
   // An entry stored without countries compares as one with none.

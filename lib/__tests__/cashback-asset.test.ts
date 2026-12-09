@@ -573,9 +573,10 @@ describe("cashback asset payouts and routes", () => {
     });
     btc.hops = [{ pool: POOL, tickSpacing: "100", tokenOut: CBBTC }];
     expect(cashbackAssetFieldErrors(draft)).toEqual({});
-    expect(fromCashbackAssetDraft(draft).assets[1].route).toEqual(
-      routed.assets[1].route,
-    );
+    const next = fromCashbackAssetDraft(draft);
+    expect(next.assets[1].route).toEqual(routed.assets[1].route);
+    // The repaired route is sent, with the rest of the list as saved.
+    expect(cashbackAssetPatch(broken, next)).toEqual({ assets: next.assets });
   });
 
   it("needs nothing added to a USDC route whose saved swaps are not a list", () => {
@@ -598,7 +599,11 @@ describe("cashback asset payouts and routes", () => {
     };
     const draft = toCashbackAssetDraft(usdc);
     expect(cashbackAssetFieldErrors(draft)).toEqual({});
-    expect(fromCashbackAssetDraft(draft).assets[1].route?.hops).toEqual([]);
+    const next = fromCashbackAssetDraft(draft);
+    expect(next.assets[1].route?.hops).toEqual([]);
+    // Left as it opened, the route is still sent, so the saved swaps become
+    // a list again.
+    expect(cashbackAssetPatch(usdc, next)).toEqual({ assets: next.assets });
   });
 
   it("sends only the payout settings that moved", () => {
