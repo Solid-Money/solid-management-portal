@@ -11,6 +11,7 @@ import {
   describeBandsDifference,
   describeCapsUnderBands,
   describeExemptionRelease,
+  describePurchaseLimitExceptions,
   describeGrandfatherRelease,
   describeGrandfathering,
   describePurchaseLimit,
@@ -409,6 +410,56 @@ describe("cashback bands release", () => {
     expect(cashbackBandsRelease(kept, proposed, at)).toBe("start");
     expect(cashbackBandsReleases(config(), open(), at)).toEqual(["audience"]);
     expect(cashbackBandsReleases(open(), open(), at)).toEqual([]);
+  });
+
+  it("names grandfathering ending in the same save that widens the audience", () => {
+    const team = config({ grandfatherSubscribedBefore: "2026-12-01T00:00:00.000Z" });
+    expect(
+      cashbackBandsReleases(
+        team,
+        open({
+          grandfatherSubscribedBefore: "2026-12-01T00:00:00.000Z",
+          grandfatherPaidUltra: false,
+        }),
+        at,
+      ),
+    ).toEqual(["audience", "grandfather"]);
+    expect(
+      cashbackBandsReleases(
+        team,
+        open({ grandfatherPaidPrime: false, grandfatherPaidUltra: false }),
+        at,
+      ),
+    ).toEqual(["audience", "grandfather"]);
+    // Widening alone stays one effect.
+    expect(
+      cashbackBandsReleases(
+        team,
+        open({ grandfatherSubscribedBefore: "2026-12-01T00:00:00.000Z" }),
+        at,
+      ),
+    ).toEqual(["audience"]);
+  });
+
+  it("does not add a start to a widening: its warning names when", () => {
+    // No release to everyone was scheduled before the save, so a start moved
+    // into the past only says when the widening applies.
+    const cutoff = { grandfatherSubscribedBefore: "2026-12-01T00:00:00.000Z" };
+    const team = config({ ...cutoff, startsAt: "2027-01-01T00:00:00.000Z" });
+    const proposed = open({ ...cutoff, startsAt: "2026-12-10T12:01:00.000Z" });
+    const keyAt = (instant: string, to = proposed, from = team) =>
+      releaseKey(cashbackBandsReleases(from, to, new Date(instant)));
+    expect(keyAt("2026-12-10T12:00:50.000Z")).toBe("audience");
+    expect(keyAt("2026-12-10T12:01:05.000Z")).toBe("audience");
+    expect(cashbackBandsReleases(team, open({ ...cutoff, startsAt: null }), at)).toEqual([
+      "audience",
+    ]);
+    // With the cutoff following the start, the moved start passing does take
+    // members off the caps, and the admin is asked again.
+    const byStart = config({ startsAt: "2027-01-01T00:00:00.000Z" });
+    const moved = open({ startsAt: "2026-12-10T12:01:00.000Z" });
+    expect(keyAt("2026-12-10T12:00:50.000Z", moved, byStart)).toBe("audience");
+    expect(keyAt("2026-12-10T12:01:05.000Z", moved, byStart)).toBe("audience+grandfather");
   });
 
   it("says which grandfathered members lose their capped terms", () => {
@@ -872,6 +923,40 @@ describe("releasing the per-purchase limit in more than one way", () => {
     );
   });
 
+  it("names the exemption ending in the same save that widens the audience", () => {
+    const team = config({
+      purchaseLimitExemptPaid: true,
+      purchaseLimitExemptBefore: "2027-01-01T00:00:00.000Z",
+    });
+    const at = new Date("2027-01-10T12:00:00.000Z");
+    expect(
+      purchaseLimitReleases(
+        team,
+        config({ ...open, purchaseLimitExemptPaid: false }),
+        at,
+      ),
+    ).toEqual(["audience", "exemption"]);
+    expect(
+      purchaseLimitReleases(
+        team,
+        config({
+          ...open,
+          purchaseLimitExemptPaid: true,
+          purchaseLimitExemptBefore: "2027-01-01T00:00:00.000Z",
+        }),
+        at,
+      ),
+    ).toEqual(["audience"]);
+    // A start moved into the past while widening stays the widening alone.
+    expect(
+      purchaseLimitReleases(
+        config({ purchaseLimitStartsAt: "2027-01-10T12:02:00.000Z" }),
+        config({ ...open, purchaseLimitStartsAt: "2027-01-10T11:00:00.000Z" }),
+        at,
+      ),
+    ).toEqual(["audience"]);
+  });
+
   it("asks again once the save instant passes a moved start", () => {
     const proposed = config({
       ...open,
@@ -900,6 +985,53 @@ describe("releasing the per-purchase limit in more than one way", () => {
         }),
       ),
     ).toMatch(/^Only Prime and Ultra members who held their tier before .+ stay exempt/);
+  });
+});
+
+describe("what the per-purchase limit leaves whole", () => {
+  it("names the exempt paid members and the rates it does not cut", () => {
+    // The defaults: category cashback is not limited.
+    expect(describePurchaseLimitExceptions(config())).toBe(
+      "Category cashback still pays on the whole purchase.",
+    );
+    expect(
+      describePurchaseLimitExceptions(
+        config({
+          purchaseLimitCampaigns: false,
+          purchaseLimitCustomRates: false,
+          purchaseLimitExemptPaid: true,
+          purchaseLimitStartsAt: "2027-01-01T00:00:00.000Z",
+        }),
+      ),
+    ).toBe(
+      "Exempt paid members still earn on the whole purchase, and campaign, category and pinned-rate cashback still pays on it.",
+    );
+    expect(
+      describePurchaseLimitExceptions(
+        config({
+          purchaseLimitCategory: true,
+          purchaseLimitExemptPaid: true,
+          purchaseLimitExemptBefore: "2027-01-01T00:00:00.000Z",
+        }),
+      ),
+    ).toBe("Exempt paid members still earn on the whole purchase.");
+  });
+
+  it("says nothing when the limit cuts every purchase and rate", () => {
+    expect(describePurchaseLimitExceptions(config({ purchaseLimitCategory: true }))).toBeNull();
+    // An exemption with no cutoff and no start exempts nobody.
+    expect(
+      describePurchaseLimitExceptions(
+        config({ purchaseLimitCategory: true, purchaseLimitExemptPaid: true }),
+      ),
+    ).toBeNull();
+    // Settings an older server does not send are not claimed either way.
+    expect(
+      describePurchaseLimitExceptions({
+        purchaseLimitEnabled: true,
+        purchaseLimitAudience: "everyone",
+      }),
+    ).toBeNull();
   });
 });
 

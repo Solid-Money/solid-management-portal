@@ -671,7 +671,9 @@ export type CashbackBandsReleaseEffect = "audience" | "start" | "grandfather";
  * empty list when it does not:
  *
  * - `audience`: the audience widens to everyone while the bands are on, or
- *   bands already set to everyone are switched on (alone: it covers the rest);
+ *   bands already set to everyone are switched on. Its warning names when
+ *   (the start, or now), so a start it moves is not a `start` as well: no
+ *   release to everyone was scheduled before the save;
  * - `start`: on bands open to everyone, the start is cleared, or moved earlier
  *   to the save instant or before it (a start moved earlier but still in the
  *   future only reschedules a release that was already coming);
@@ -680,8 +682,8 @@ export type CashbackBandsReleaseEffect = "audience" | "start" | "grandfather";
  *   instant or before (a hold that began exactly at the new cutoff is no
  *   longer before it).
  *
- * `at` is the instant of the save. One save can do both `start` and
- * `grandfather`, and each needs saying.
+ * `at` is the instant of the save. One save can do `audience` or `start`
+ * together with `grandfather`, and each needs saying.
  */
 export function cashbackBandsReleases(
   current: CashbackBandsReach,
@@ -689,13 +691,15 @@ export function cashbackBandsReleases(
   at: Date,
 ): CashbackBandsReleaseEffect[] {
   if (!openToEveryone(proposed)) return [];
-  if (!openToEveryone(current)) return ["audience"];
 
   const effects: CashbackBandsReleaseEffect[] = [];
   const now = at.getTime();
+  const widened = !openToEveryone(current);
+  if (widened) effects.push("audience");
   const startBefore = instant(current.startsAt);
   const startAfter = instant(proposed.startsAt);
   if (
+    !widened &&
     startBefore !== null &&
     (startAfter === null || (startAfter < startBefore && startAfter <= now))
   ) {
@@ -850,14 +854,15 @@ export type PurchaseLimitReleaseEffect = "audience" | "start" | "exemption";
  * shape as {@link cashbackBandsReleases}:
  *
  * - `audience`: the limit reaches everyone while on, or a limit already set
- *   to everyone is switched on (alone: it covers the rest);
+ *   to everyone is switched on. Its warning names when, so a start it moves
+ *   is not a `start` as well;
  * - `start`: on a limit open to everyone, its start is cleared, or moved
  *   earlier to the save instant or before;
  * - `exemption`: paid members exempt from it lose that — the exemption
  *   switched off, or its cutoff moved earlier, to the save instant or before.
  *
- * `at` is the instant of the save. One save can do both `start` and
- * `exemption`, and each needs saying.
+ * `at` is the instant of the save. One save can do `audience` or `start`
+ * together with `exemption`, and each needs saying.
  */
 export function purchaseLimitReleases(
   current: CashbackPurchaseLimitReach,
@@ -865,13 +870,15 @@ export function purchaseLimitReleases(
   at: Date,
 ): PurchaseLimitReleaseEffect[] {
   if (!limitOpenToEveryone(proposed)) return [];
-  if (!limitOpenToEveryone(current)) return ["audience"];
 
   const effects: PurchaseLimitReleaseEffect[] = [];
   const now = at.getTime();
+  const widened = !limitOpenToEveryone(current);
+  if (widened) effects.push("audience");
   const startBefore = instant(current.purchaseLimitStartsAt ?? null);
   const startAfter = instant(proposed.purchaseLimitStartsAt ?? null);
   if (
+    !widened &&
     startBefore !== null &&
     (startAfter === null || (startAfter < startBefore && startAfter <= now))
   ) {
@@ -904,6 +911,49 @@ export function purchaseLimitRelease(
 /** Whether a config still exempts any paid member from the limit. */
 export function exemptsPaidMembers(config: CashbackPurchaseLimitReach): boolean {
   return exemptionCutoff(config) !== null;
+}
+
+/** The config fields that decide which purchases and rates the limit cuts. */
+export type CashbackPurchaseLimitScope = CashbackPurchaseLimitReach &
+  Partial<
+    Pick<
+      CashbackBandsConfig,
+      | "purchaseLimitCampaigns"
+      | "purchaseLimitCategory"
+      | "purchaseLimitCustomRates"
+    >
+  >;
+
+const joinList = (items: string[]) =>
+  items.length <= 1
+    ? (items[0] ?? "")
+    : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+
+/**
+ * What the limit leaves whole under a config, as the release warnings say
+ * it, or null when it cuts every purchase and rate: the paid members it
+ * exempts, and the cashback it does not price on the limited part
+ * ("Exempt paid members still earn on the whole purchase, and campaign and
+ * category cashback still pays on it."). A setting the server did not send
+ * is not claimed either way.
+ */
+export function describePurchaseLimitExceptions(
+  config: CashbackPurchaseLimitScope,
+): string | null {
+  const rates = [
+    config.purchaseLimitCampaigns === false && "campaign",
+    config.purchaseLimitCategory === false && "category",
+    config.purchaseLimitCustomRates === false && "pinned-rate",
+  ].filter((kind): kind is string => typeof kind === "string");
+  const rateText = rates.length > 0 ? `${joinList(rates)} cashback` : null;
+  if (exemptsPaidMembers(config)) {
+    return rateText
+      ? `Exempt paid members still earn on the whole purchase, and ${rateText} still pays on it.`
+      : "Exempt paid members still earn on the whole purchase.";
+  }
+  if (!rateText) return null;
+  const capitalized = `${rateText.charAt(0).toUpperCase()}${rateText.slice(1)}`;
+  return `${capitalized} still pays on the whole purchase.`;
 }
 
 /**

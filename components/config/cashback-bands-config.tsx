@@ -81,6 +81,7 @@ import {
   describeExemptionRelease,
   describeGrandfatherRelease,
   describePurchaseLimit,
+  describePurchaseLimitExceptions,
   exemptsPaidMembers,
   formatBandsMonth,
   formatCashbackBandsValue,
@@ -686,10 +687,25 @@ function CashbackBandsBody({
                 {releases.includes("audience") ? (
                   <>
                     <strong>Saving this puts every cardholder on the bands.</strong>{" "}
-                    Once saved, their purchases earn on the bands instead of
-                    being held to the monthly caps — not only tagged team
-                    members — except those kept on the caps below. The preview
-                    shows what last month would have cost.
+                    {startsAtIso
+                      ? `From ${formatUtc(startsAtIso)}`
+                      : "Once saved"}
+                    , their purchases earn on the bands instead of being held
+                    to the monthly caps — not only tagged team members
+                    {keepsMembersOnCaps(proposed)
+                      ? " — except those kept on the caps below"
+                      : ""}
+                    . The preview shows what last month would have cost.
+                    {releases.includes("grandfather") && (
+                      <>
+                        {" "}
+                        <strong>
+                          Saving this takes grandfathered members off their
+                          capped terms.
+                        </strong>{" "}
+                        {describeGrandfatherRelease(saved, proposed)}
+                      </>
+                    )}
                   </>
                 ) : releases.length > 0 ? (
                   <>
@@ -985,12 +1001,24 @@ function CashbackBandsBody({
                         {limitStartIso
                           ? `From ${formatUtc(limitStartIso)}`
                           : "Once saved"}
-                        , only the first part of each purchase earns, for
-                        every cardholder and not only tagged team members.
-                        Announce it ahead,
-                        and update the help center, Solid AI and the app copy
-                        at the same time. The preview shows what it would have
-                        saved last month.
+                        , the limit reaches every cardholder, not only tagged
+                        team members: only the first part of each purchase
+                        earns.{" "}
+                        {describePurchaseLimitExceptions(proposed)}{" "}
+                        Announce it ahead, and update the help center, Solid
+                        AI and the app copy at the same time. The preview shows
+                        what it would have saved last month.
+                        {limitReleases.includes("exemption") && (
+                          <>
+                            {" "}
+                            <strong>
+                              {exemptsPaidMembers(proposed)
+                                ? "Saving this narrows the exemption of paid members."
+                                : "Saving this ends the exemption of paid members."}
+                            </strong>{" "}
+                            {describeExemptionRelease(proposed)}
+                          </>
+                        )}
                       </>
                     ) : limitReleases.length > 0 ? (
                       <>
@@ -1005,11 +1033,8 @@ function CashbackBandsBody({
                               ? "moved to a time already passed"
                               : "cleared"}
                             : every cardholder&apos;s purchases from now on are
-                            limited
-                            {exemptsPaidMembers(proposed)
-                              ? ", except exempt paid members'"
-                              : ""}
-                            .
+                            limited.{" "}
+                            {describePurchaseLimitExceptions(proposed)}
                           </>
                         )}
                         {limitReleases.includes("exemption") && (
@@ -1428,6 +1453,20 @@ function ConfigPreviewDialog({
 
         {bandsReleasing && (
           <div className="space-y-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-900">
+            {releases.includes("audience") && (
+              <p>
+                <strong>This puts every cardholder on the bands.</strong>{" "}
+                {preview.proposed.startsAt
+                  ? `From ${formatUtc(preview.proposed.startsAt)}`
+                  : "From now on"}
+                , their purchases earn on the bands instead of being held to
+                the monthly caps — not only tagged team members
+                {keepsMembersOnCaps(preview.proposed)
+                  ? " — except those kept on the caps"
+                  : ""}
+                .
+              </p>
+            )}
             {releases.includes("start") && (
               <p>
                 <strong>
@@ -1454,14 +1493,6 @@ function ConfigPreviewDialog({
                 {describeGrandfatherRelease(preview.current, preview.proposed)}
               </p>
             )}
-            {releases.includes("audience") && (
-              <p>
-                <strong>This puts every cardholder on the bands.</strong>{" "}
-                Their purchases earn on the bands instead of being held to the
-                monthly caps — not only tagged team members — except those
-                kept on the caps.
-              </p>
-            )}
             <div className="flex items-center gap-2">
               <Checkbox
                 id="cashback-bands-release-ack"
@@ -1481,6 +1512,24 @@ function ConfigPreviewDialog({
 
         {limitReleasing && (
           <div className="space-y-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-900">
+            {limitReleases.includes("audience") && (
+              <p>
+                <strong>
+                  This limits every cardholder&apos;s cashback per purchase.
+                </strong>{" "}
+                {preview.proposed.purchaseLimitStartsAt
+                  ? `From ${formatUtc(preview.proposed.purchaseLimitStartsAt)}`
+                  : "From now on"}
+                , the limit reaches every cardholder, not only tagged team
+                members: only the first{" "}
+                {formatBandUsd(preview.proposed.purchaseLimitUsd)} of each
+                purchase ({formatLimitEur(preview.proposed.purchaseLimitEur)}{" "}
+                on a euro card) earns cashback.{" "}
+                {describePurchaseLimitExceptions(preview.proposed)} Make sure
+                members were told, and the help center, Solid AI and the app
+                copy say so.
+              </p>
+            )}
             {limitReleases.includes("start") && (
               <p>
                 <strong>
@@ -1492,11 +1541,8 @@ function ConfigPreviewDialog({
                   ? `moved to ${formatUtc(preview.proposed.purchaseLimitStartsAt)}`
                   : "cleared"}
                 : every cardholder&apos;s purchases from now on earn on their
-                first part only
-                {exemptsPaidMembers(preview.proposed)
-                  ? ", except exempt paid members'"
-                  : ""}
-                .
+                first part only.{" "}
+                {describePurchaseLimitExceptions(preview.proposed)}
               </p>
             )}
             {limitReleases.includes("exemption") && (
@@ -1507,22 +1553,6 @@ function ConfigPreviewDialog({
                     : "This ends the exemption of paid members."}
                 </strong>{" "}
                 {describeExemptionRelease(preview.proposed)}
-              </p>
-            )}
-            {limitReleases.includes("audience") && (
-              <p>
-                <strong>
-                  This limits every cardholder&apos;s cashback per purchase.
-                </strong>{" "}
-                {preview.proposed.purchaseLimitStartsAt
-                  ? `From ${formatUtc(preview.proposed.purchaseLimitStartsAt)}`
-                  : "From now on"}
-                , only the first{" "}
-                {formatBandUsd(preview.proposed.purchaseLimitUsd)} of each
-                purchase ({formatLimitEur(preview.proposed.purchaseLimitEur)}{" "}
-                on a euro card) earns cashback, for every cardholder and not
-                only tagged team members. Make sure members were told, and the
-                help center, Solid AI and the app copy say so.
               </p>
             )}
             <div className="flex items-center gap-2">
