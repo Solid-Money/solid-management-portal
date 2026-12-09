@@ -820,6 +820,11 @@ export type CashbackAssetSwapHopDraft = Omit<
 /** A payout route as the form edits it. */
 export type CashbackAssetRouteDraft = Omit<CashbackAssetRoute, "hops"> & {
   hops: CashbackAssetSwapHopDraft[];
+  /**
+   * The saved swaps did not arrive as a list: the route opens with none and
+   * an error until its swaps are added again, never as a list to save.
+   */
+  hopsUnreadable?: true;
 };
 
 /**
@@ -885,15 +890,7 @@ export function toCashbackAssetDraft(
       apyPercent: entry.apyPercent === null ? "" : String(entry.apyPercent),
       // An entry stored without countries opens with none, not a broken form.
       blockedCountries: (entry.blockedCountries ?? []).join(", "),
-      route: entry.route
-        ? {
-            ...entry.route,
-            hops: entry.route.hops.map((hop) => ({
-              ...hop,
-              tickSpacing: String(hop.tickSpacing),
-            })),
-          }
-        : null,
+      route: entry.route ? toRouteDraft(entry.route) : null,
     })),
     payout: config.payout
       ? {
@@ -911,6 +908,24 @@ export function toCashbackAssetDraft(
         return [field, typeof line === "string" ? line : ""];
       }),
     ) as unknown as CashbackAssetCopy,
+  };
+}
+
+/**
+ * A route as the form edits it. Swaps that are not a list open as none,
+ * flagged (`hopsUnreadable`), so the rest of the form still opens.
+ */
+function toRouteDraft(route: CashbackAssetRoute): CashbackAssetRouteDraft {
+  const hops: unknown = route.hops;
+  if (!Array.isArray(hops)) {
+    return { ...route, hops: [], hopsUnreadable: true };
+  }
+  return {
+    ...route,
+    hops: route.hops.map((hop) => ({
+      ...hop,
+      tickSpacing: String(hop.tickSpacing),
+    })),
   };
 }
 
@@ -1254,7 +1269,11 @@ function routeErrors(
       "A CoinGecko id like apple-coinbase-tokenized-stock, or empty for none.";
   }
   const isUsdc = payout ? sameAddress(token, payout.usdc) : false;
-  if (route.hops.length > CASHBACK_ASSET_BOUNDS.maxHops) {
+  // USDC takes no swaps, so for it none is right whatever was saved.
+  if (route.hopsUnreadable && route.hops.length === 0 && !isUsdc) {
+    errors[`${at}.hops`] =
+      "The saved swaps could not be read. Add this route's swaps again.";
+  } else if (route.hops.length > CASHBACK_ASSET_BOUNDS.maxHops) {
     errors[`${at}.hops`] = `At most ${CASHBACK_ASSET_BOUNDS.maxHops} swaps.`;
   } else if (payout && isUsdc && route.hops.length > 0) {
     errors[`${at}.hops`] = "None: the payout wallet holds USDC.";

@@ -549,6 +549,58 @@ describe("cashback asset payouts and routes", () => {
     expect(cashbackAssetPatch(routed, next)).toEqual({});
   });
 
+  it("opens a route whose saved swaps are not a list, flagged until they are added again", () => {
+    const broken: CashbackAssetConfig = {
+      ...routed,
+      assets: routed.assets.map((entry, index) =>
+        index === 1 && entry.route
+          ? {
+              ...entry,
+              route: { ...entry.route, hops: null as never },
+            }
+          : entry,
+      ),
+    };
+    const draft = toCashbackAssetDraft(broken);
+    const btc = draft.assets[1].route;
+    if (!btc) throw new Error("no route");
+    expect(btc.hops).toEqual([]);
+    // The rest of the form opens as saved.
+    expect(draft.assets[0].route?.hops[0].tickSpacing).toBe("200");
+    expect(cashbackAssetFieldErrors(draft)).toEqual({
+      "assets.BTC.route.hops":
+        "The saved swaps could not be read. Add this route's swaps again.",
+    });
+    btc.hops = [{ pool: POOL, tickSpacing: "100", tokenOut: CBBTC }];
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    expect(fromCashbackAssetDraft(draft).assets[1].route).toEqual(
+      routed.assets[1].route,
+    );
+  });
+
+  it("needs nothing added to a USDC route whose saved swaps are not a list", () => {
+    const usdc: CashbackAssetConfig = {
+      ...routed,
+      assets: routed.assets.map((entry, index) =>
+        index === 1 && entry.route
+          ? {
+              ...entry,
+              route: {
+                ...entry.route,
+                token: USDC,
+                vault: VAULT,
+                teller: TELLER,
+                hops: undefined as never,
+              },
+            }
+          : entry,
+      ),
+    };
+    const draft = toCashbackAssetDraft(usdc);
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    expect(fromCashbackAssetDraft(draft).assets[1].route?.hops).toEqual([]);
+  });
+
   it("sends only the payout settings that moved", () => {
     const draft = toCashbackAssetDraft(routed);
     if (!draft.payout) throw new Error("no payout");
