@@ -308,6 +308,17 @@ const CONFIG_ENTRIES: SearchEntry[] = [
       keywords: ["anti-abuse", "fraud", ...keywords],
     })
   ),
+  ...(
+    [
+      ["indexer-filters", "Address poisoning filters", ["lookalike", "fake usdc", "zero value", "spam send", "scam"]],
+      ["scheduled-cleanup", "Address poisoning sweep", ["cron", "hide", "poisoned"]],
+      ["send-screen", "Send screen warnings", ["recent", "lookalike warning", "new recipient", "truncation", "address display"]],
+    ] as const
+  ).map(([id, label, keywords]) =>
+    section(`/address-poisoning#${id}`, label, "Config › Address poisoning", ShieldAlert, {
+      keywords: ["address poisoning", "poisoning", ...keywords],
+    })
+  ),
   section("/general-config#rain-rtf", "Rain Real-Time Funding", "Config › General", Zap, {
     keywords: ["rtf", "rain", "authorization", "card funding"],
   }),
@@ -345,6 +356,9 @@ const GROWTH_AND_CONTENT_ENTRIES: SearchEntry[] = [
   }),
   section("/scripts#cohort-snapshot-script", "Cohort snapshot script", "Content › Scripts", Terminal, {
     keywords: ["run", "trigger", "backfill", "maintenance"],
+  }),
+  section("/scripts#poisoned-activity-cleanup", "Poisoned activity cleanup", "Content › Scripts", Terminal, {
+    keywords: ["address poisoning", "lookalike", "fake send", "hide", "restore", "scam"],
   }),
   section("/scripts#nudge-migrations", "Automated nudges migrations", "Content › Scripts", Terminal, {
     keywords: ["nudges", "push", "email", "brevo", "migrate", "dry run"],

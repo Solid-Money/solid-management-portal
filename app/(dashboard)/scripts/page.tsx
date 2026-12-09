@@ -7,6 +7,7 @@ import { Play, CheckCircle } from "lucide-react";
 import { toast } from "sonner";
 import { AtoActivityCleanup } from "@/components/scripts/ato-activity-cleanup";
 import { HiddenActivityRestore } from "@/components/scripts/hidden-activity-restore";
+import { PoisonedActivityCleanup } from "@/components/scripts/poisoned-activity-cleanup";
 import { DepositActivityRepair } from "@/components/scripts/deposit-activity-repair";
 import { NudgeMigrations } from "@/components/scripts/nudge-migrations";
 
@@ -105,6 +106,33 @@ export default function ScriptsPage() {
           </p>
         </div>
         <HiddenActivityRestore />
+      </section>
+
+      <section
+        id="poisoned-activity-cleanup"
+        aria-labelledby="poisoned-activity-cleanup-heading"
+        className="rounded-lg bg-white p-6 shadow space-y-5"
+      >
+        <div>
+          <h2
+            id="poisoned-activity-cleanup-heading"
+            className="text-lg font-medium text-gray-900"
+          >
+            Poisoned activity
+          </h2>
+          <p className="mt-2 max-w-3xl text-sm text-gray-600">
+            Scammers plant transfers that make a lookalike of someone a
+            customer pays appear in their Activity, so the next send is copied
+            from it. New ones are no longer recorded; this hides the ones
+            already there, on the rules in{" "}
+            <a href="/address-poisoning" className="text-indigo-700 underline">
+              Config → Address poisoning
+            </a>
+            , or puts back rows those rules no longer flag. To fix one
+            customer, use “Poisoned activity” on their user page.
+          </p>
+        </div>
+        <PoisonedActivityCleanup />
       </section>
 
       <section

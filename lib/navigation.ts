@@ -297,6 +297,13 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: ShieldAlert,
       },
       {
+        href: "/address-poisoning",
+        label: "Address poisoning",
+        description:
+          "Planted lookalike transfers kept out of Activity and Recent, and the app's Send-screen warnings",
+        icon: ShieldCheck,
+      },
+      {
         href: "/tokens",
         label: "Tokens",
         description:

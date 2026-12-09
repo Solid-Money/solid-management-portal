@@ -19,6 +19,7 @@ import { Activity, Balance, User, UserCardOverview } from "@/types";
 import ActivityList from "@/components/activity-list";
 import ResyncActivityDialog from "@/components/user/resync-activity-dialog";
 import RestoreHiddenActivityDialog from "@/components/user/restore-hidden-activity-dialog";
+import PoisonedActivityDialog from "@/components/user/poisoned-activity-dialog";
 import BalancesCard from "@/components/balances-card";
 import CardTransactionsTable from "@/components/card-transactions-table";
 import DepositSummaryCard from "@/components/deposit-summary-card";
@@ -305,6 +306,7 @@ export default function UserDetailPage({
               reads what is new, so support re-reads the wallet from here. */}
           <div className="flex justify-end gap-2">
             <RestoreHiddenActivityDialog userId={id} />
+            <PoisonedActivityDialog userId={id} />
             <ResyncActivityDialog userId={id} />
           </div>
           {activityLoading ? (
