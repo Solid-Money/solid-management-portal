@@ -91,6 +91,7 @@ import {
   pendingCashbackBandsEdits,
   purchaseLimitReleases,
   rebaseCashbackBandsEdits,
+  releaseFrom,
   releaseKey,
   settleCashbackBandsEdit,
   supportsPurchaseLimit,
@@ -1523,7 +1524,10 @@ function ConfigPreviewDialog({
               <Label htmlFor="cashback-bands-release-ack" className="text-xs">
                 {releases.includes("audience")
                   ? "I understand this releases the bands to all cardholders."
-                  : "I understand this puts these purchases on the bands from now on."}
+                  : `I understand this puts these purchases on the bands ${releaseFrom(
+                      preview.proposed.startsAt,
+                      new Date(saveAt),
+                    )}.`}
               </Label>
             </div>
           </div>
@@ -1591,7 +1595,10 @@ function ConfigPreviewDialog({
               >
                 {limitReleases.includes("audience")
                   ? "I understand this limits cashback for all cardholders."
-                  : "I understand this limits these purchases from now on."}
+                  : `I understand this limits these purchases ${releaseFrom(
+                      preview.proposed.purchaseLimitStartsAt,
+                      new Date(saveAt),
+                    )}.`}
               </Label>
             </div>
           </div>

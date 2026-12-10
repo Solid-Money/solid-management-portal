@@ -27,6 +27,7 @@ import {
   purchaseLimitRelease,
   purchaseLimitReleases,
   rebaseCashbackBandsEdits,
+  releaseFrom,
   releaseKey,
   releasesCashbackBandsToEveryone,
   settleCashbackBandsEdit,
@@ -995,6 +996,16 @@ describe("releasing the per-purchase limit in more than one way", () => {
     expect(describeExemptionRelease(proposed, new Date("2027-01-02T00:00:00.000Z"))).toMatch(
       /only from now on\.$/,
     );
+  });
+
+  it("times an acknowledgement by a start still ahead, else from now on", () => {
+    const at = new Date("2026-12-10T00:00:00.000Z");
+    const ahead = releaseFrom("2027-01-01T00:00:00.000Z", at);
+    expect(ahead).toMatch(/^from /);
+    expect(ahead).not.toBe("from now on");
+    expect(releaseFrom("2026-12-01T00:00:00.000Z", at)).toBe("from now on");
+    expect(releaseFrom(null, at)).toBe("from now on");
+    expect(releaseFrom("not a date", at)).toBe("from now on");
   });
 
   it("asks again once the save instant passes a moved start", () => {

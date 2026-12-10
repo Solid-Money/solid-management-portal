@@ -635,11 +635,14 @@ function instant(value: string | null | undefined): number | null {
 }
 
 /**
- * When a release saved at `at` reaches purchases, as the warnings say it:
- * "from" a start still ahead, since nothing is on the bands or the limit
- * before it, else "from now on".
+ * When a release saved at `at` reaches purchases, as the warnings and their
+ * acknowledgements say it: "from" a start still ahead, since nothing is on
+ * the bands or the limit before it, else "from now on".
  */
-function releaseFrom(startsAt: string | null | undefined, at: Date): string {
+export function releaseFrom(
+  startsAt: string | null | undefined,
+  at: Date,
+): string {
   const start = instant(startsAt);
   return start !== null && start > at.getTime()
     ? `from ${formatUtc(new Date(start).toISOString())}`
