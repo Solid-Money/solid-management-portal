@@ -38,6 +38,12 @@ interface CashbackRateDialogProps {
   fallback?: number | null;
   /** What `fallback` is — "their tier", "this user's rate". */
   fallbackLabel: string;
+  /**
+   * Anything the operator should know before saving that depends on what is
+   * being priced — the per-purchase limit's effect on one purchase, say.
+   * Shown under the rate field.
+   */
+  notice?: React.ReactNode;
   isSaving: boolean;
   /** `null` clears the override; a number is a fraction. */
   onSubmit: (percentage: number | null, reason?: string) => void;
@@ -74,6 +80,7 @@ export default function CashbackRateDialog({
   current,
   fallback,
   fallbackLabel,
+  notice,
   isSaving,
   onSubmit,
 }: CashbackRateDialogProps) {
@@ -140,6 +147,8 @@ export default function CashbackRateDialog({
             </p>
           )}
         </div>
+
+        {notice}
 
         <div className="space-y-2">
           <Label htmlFor="cashback-rate-reason">
