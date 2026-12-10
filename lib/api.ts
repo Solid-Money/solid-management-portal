@@ -47,6 +47,7 @@ import {
   TwoFactorStatus,
   ReferralReevaluationResult,
   SetTransactionCashbackPercentageResult,
+  TransactionCashbackPercentagePreview,
   SetUserCashbackPercentageResult,
   ReevaluateFailedCashbackResult,
   ActivityResyncResult,
@@ -710,6 +711,21 @@ export const setTransactionCashbackPercentage = (
       transactionId,
     )}/cashback-percentage`,
     { percentage, ...(reason ? { reason } : {}) },
+  );
+
+/**
+ * What saving a rate on this purchase, or clearing the one it has, would do
+ * under the per-purchase cashback limit: whether it earns on the part the
+ * limit leaves or on all of the purchase. Writes nothing.
+ *
+ * Quiet: the rate dialog works without it, and says so when it fails.
+ */
+export const previewTransactionCashbackPercentage = (transactionId: string) =>
+  api.get<TransactionCashbackPercentagePreview>(
+    `/admin/v1/card-transactions/${encodeURIComponent(
+      transactionId,
+    )}/cashback-percentage/preview`,
+    { quietErrors: true },
   );
 
 /**

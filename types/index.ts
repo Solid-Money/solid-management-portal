@@ -144,6 +144,41 @@ export interface SetTransactionCashbackPercentageResult {
   cashbackPercentage?: number;
 }
 
+/** What a rate saved under the per-purchase limit earns on. */
+export type PurchaseLimitRateOutcome = "limited" | "whole";
+
+/**
+ * What the per-purchase cashback limit (T-553) would do to one purchase's
+ * cashback for a rate set on it, or for clearing the one it has — read
+ * before the operator saves. Nothing is written to read it.
+ */
+export interface TransactionCashbackPercentagePreview {
+  transactionId: string;
+  /** Whether the purchase has a cashback row yet. */
+  accrued: boolean;
+  /** Whether that row would take a new rate: still owed, and paying a rate. */
+  repriceable: boolean;
+  /** Set while the limit cuts the purchase. Null: a rate earns on all of it. */
+  purchaseLimit: {
+    /** The purchase, in its own currency. */
+    fiatAmount: string;
+    fiatCurrency: string;
+    /** The part the limit leaves earning, which its cashback band counted. */
+    eligibleAmount: string;
+    /** A rate the limit leaves whole is on it now, earning on all of it. */
+    lifted: boolean;
+    /** A rate saved here. Null: the settings could not be read. */
+    setRate: PurchaseLimitRateOutcome | null;
+    /** Clearing: the rate it falls back to. Null: that could not be read. */
+    clearRate: {
+      percentage: number;
+      source: CashbackPercentageSource;
+      /** Null: whether the limit covers it could not be read. */
+      outcome: PurchaseLimitRateOutcome | null;
+    } | null;
+  } | null;
+}
+
 export interface DepositTransactionRecord {
   amount: string;
   symbol: string;
