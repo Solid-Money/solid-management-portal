@@ -1274,6 +1274,10 @@ export const CASHBACK_PURCHASE_LIMIT_REASON: Record<
     label: "Exempt: a paid member since before the limit",
     variant: "info",
   },
+  "pinned-rate": {
+    label: "A rate pinned to this user, which the limit leaves whole",
+    variant: "muted",
+  },
 };
 
 /**

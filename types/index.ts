@@ -2546,7 +2546,9 @@ export type CashbackPurchaseLimitReason =
   | "not-tagged"
   | "disabled"
   | "not-started"
-  | "exempt";
+  | "exempt"
+  /** A rate pinned to the user, which the settings leave whole. */
+  | "pinned-rate";
 
 /** One user's standing on the per-purchase limit, on the user's bands card. */
 export interface CashbackPurchaseLimitUserView {
