@@ -395,13 +395,13 @@ describe("cashback asset helpers", () => {
     const groups = new Set(
       CASHBACK_ASSET_COPY_GROUPS.map((group) => group.key),
     );
-    expect(CASHBACK_ASSET_COPY_FIELDS).toHaveLength(78);
+    expect(CASHBACK_ASSET_COPY_FIELDS).toHaveLength(86);
     expect(
       CASHBACK_ASSET_COPY_FIELDS.every((spec) => groups.has(spec.group)),
     ).toBe(true);
     expect(
       new Set(CASHBACK_ASSET_COPY_FIELDS.map((spec) => spec.field)).size,
-    ).toBe(78);
+    ).toBe(86);
   });
 
   it("fills and checks placeholders", () => {
@@ -457,6 +457,7 @@ describe("cashback asset helpers", () => {
             { status: "claimable", asset: "FUSE", count: 3, rewardUsd: 32.1 },
             { status: "pending", asset: "FUSE", count: 1, rewardUsd: 1.2 },
             { status: "refunded", asset: "FUSE", count: 1, rewardUsd: 9 },
+            { status: "held", asset: "FUSE", count: 4, rewardUsd: 7.5 },
             { status: "claiming", asset: "USD", count: 1, rewardUsd: 0.5 },
           ],
         },
@@ -787,5 +788,86 @@ describe("cashback asset payouts and routes", () => {
       tickSpacing: "",
       tokenOut: CBBTC,
     });
+  });
+});
+
+describe("cashback asset old payouts cutoff", () => {
+  const withCutoff: CashbackAssetConfig = {
+    ...routed,
+    payout: routed.payout && {
+      ...routed.payout,
+      recordRewards: true,
+      legacyPayoutsEndAt: null,
+    },
+  };
+
+  it("opens with no date and sends nothing while it is left alone", () => {
+    const draft = toCashbackAssetDraft(withCutoff);
+    expect(draft.payout?.legacyPayoutsEndAt).toBe("");
+    expect(draft.payout?.supportsCutoff).toBe(true);
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    expect(
+      cashbackAssetPatch(withCutoff, fromCashbackAssetDraft(draft)),
+    ).toEqual({});
+  });
+
+  it("sends the date in UTC, and null once it is cleared", () => {
+    const draft = toCashbackAssetDraft(withCutoff);
+    if (!draft.payout) throw new Error("no payout");
+    draft.payout.legacyPayoutsEndAt = "2027-01-15T09:30";
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    expect(
+      cashbackAssetPatch(withCutoff, fromCashbackAssetDraft(draft)),
+    ).toEqual({ payout: { legacyPayoutsEndAt: "2027-01-15T09:30:00.000Z" } });
+
+    const saved: CashbackAssetConfig = {
+      ...withCutoff,
+      payout: withCutoff.payout && {
+        ...withCutoff.payout,
+        legacyPayoutsEndAt: "2027-01-15T09:30:00.000Z",
+      },
+    };
+    const reopened = toCashbackAssetDraft(saved);
+    expect(reopened.payout?.legacyPayoutsEndAt).toBe("2027-01-15T09:30");
+    if (!reopened.payout) throw new Error("no payout");
+    reopened.payout.legacyPayoutsEndAt = "";
+    expect(cashbackAssetPatch(saved, fromCashbackAssetDraft(reopened))).toEqual(
+      { payout: { legacyPayoutsEndAt: null } },
+    );
+  });
+
+  it("refuses a date while rewards are not recorded, or out of range", () => {
+    const draft = toCashbackAssetDraft(withCutoff);
+    if (!draft.payout) throw new Error("no payout");
+    draft.payout.legacyPayoutsEndAt = "2027-01-15T09:30";
+    draft.payout.recordRewards = false;
+    expect(
+      cashbackAssetFieldErrors(draft)["payout.legacyPayoutsEndAt"],
+    ).toMatch(/Record rewards in the ledger/);
+    draft.payout.recordRewards = true;
+    draft.payout.legacyPayoutsEndAt = "1999-01-01T00:00";
+    expect(
+      cashbackAssetFieldErrors(draft)["payout.legacyPayoutsEndAt"],
+    ).toMatch(/between 2024 and 2100/);
+  });
+
+  it("never sends the date to a backend that does not know it", () => {
+    const draft = toCashbackAssetDraft(routed);
+    expect(draft.payout?.supportsCutoff).toBe(false);
+    expect(fromCashbackAssetDraft(draft).payout).not.toHaveProperty(
+      "legacyPayoutsEndAt",
+    );
+  });
+
+  it("shows the date in UTC, or Never", () => {
+    expect(
+      formatCashbackAssetValue(
+        "payout.legacyPayoutsEndAt",
+        "2027-01-15T09:30:00.000Z",
+      ),
+    ).toMatch(/2027/);
+    expect(formatCashbackAssetValue("payout.legacyPayoutsEndAt", null)).toBe(
+      "Never",
+    );
   });
 });

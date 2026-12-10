@@ -14,6 +14,7 @@ import {
   RefreshCw,
   RotateCcw,
   Trash2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -86,13 +87,21 @@ import {
   type CashbackAssetRouteDraft,
 } from "@/lib/cashback-asset";
 import { formatCashbackRate } from "@/lib/cashback-percentage";
-import { statusOf } from "@/lib/referral-v4";
-import { cn, formatDateTime, formatNumber, formatUsd } from "@/lib/utils";
+import { formatUtc, statusOf } from "@/lib/referral-v4";
+import {
+  cn,
+  formatDateTime,
+  formatEur,
+  formatNumber,
+  formatUsd,
+} from "@/lib/utils";
 import type {
   CashbackAssetAudience,
   CashbackAssetConfigPatch,
   CashbackAssetCopyField,
   CashbackAssetConfig,
+  CashbackAssetCutoffImpact,
+  CashbackAssetCutoffUnpaid,
   CashbackAssetKey,
   CashbackAssetOffHoursRule,
   CashbackAssetOverview,
@@ -1198,6 +1207,20 @@ function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
           label="Referral pool share"
           value={formatCashbackAssetUsd(owed.poolUsd)}
         />
+        {owed.held && (
+          <Stat
+            label="Held until an asset is picked"
+            value={
+              <span title={`${count(owed.held.count)} rewards`}>
+                {formatCashbackAssetUsd(owed.held.usd)}
+                <span className="ml-1 text-xs font-normal text-gray-500">
+                  {count(owed.held.users)}{" "}
+                  {owed.held.users === 1 ? "user" : "users"}
+                </span>
+              </span>
+            }
+          />
+        )}
         <Stat
           label="Payout wallet"
           value={
@@ -1221,7 +1244,9 @@ function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
           ? "an unknown amount of"
           : formatCashbackAssetTokenAmount(owed.wallet.eth, 5)}{" "}
         ETH on Base. Claims buy each asset with its USDC and pay gas in ETH. The
-        referral pool share is recorded but not bought yet.
+        referral pool share is recorded but not bought yet. Held rewards are not
+        in the amount owed: they join it in their user&apos;s asset once they
+        pick.
       </p>
       {short && (
         <p className="mt-2 flex gap-2 text-xs text-amber-800">
@@ -1313,8 +1338,15 @@ function PayoutSection({
         label={CASHBACK_ASSET_PAYOUT_LABELS.recordRewards}
         checked={payout.recordRewards}
         onChange={(value) => setPayout("recordRewards", value)}
-        help="On: card cashback and referral rewards of users who have the picker and picked an asset go to the rewards ledger, priced in their asset when earned, and wait for them to claim. Off: every reward is paid as today. Switch it on once the preview's route checks pass and the wallet is funded."
+        help="On: card cashback, referral rewards and AI API cashback of users who have the picker and picked an asset go to the rewards ledger, priced in their asset when paid, and wait for them to claim. Off: every reward is paid as today. Switch it on once the preview's route checks pass and the wallet is funded."
       />
+      {payout.supportsCutoff && (
+        <CutoffBox
+          value={payout.legacyPayoutsEndAt}
+          onChange={(value) => setPayout("legacyPayoutsEndAt", value)}
+          error={errors["payout.legacyPayoutsEndAt"]}
+        />
+      )}
       <div className="mt-4 grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2 xl:grid-cols-4">
         <NumberBox
           id="cashback-asset-max-slippage"
@@ -1636,6 +1668,107 @@ function RouteRow({
 }
 
 /** Each offered asset's route, checked on chain by the server's preview. */
+/** What ending the old payouts on the proposed date would hold. */
+function CutoffImpact({ impact }: { impact: CashbackAssetCutoffImpact }) {
+  const who =
+    impact.audience === "nobody"
+      ? "The picker is off, so nobody is held until it is turned back on."
+      : `${count(impact.usersWithoutPick)} ${
+          impact.audience === "team" ? "tagged team member" : "user"
+        }${impact.usersWithoutPick === 1 ? " has" : "s have"} not picked an asset${
+          impact.audience === "team"
+            ? ". Only tagged team members are held while the picker is team-only; everyone else keeps the old payouts."
+            : "."
+        }`;
+  const money = (row: CashbackAssetCutoffUnpaid) =>
+    [
+      row.usd > 0 || row.eur === 0 ? formatUsd(row.usd) : null,
+      row.eur > 0 ? formatEur(row.eur) : null,
+    ]
+      .filter(Boolean)
+      .join(" + ");
+  const rows: Array<{ label: string; row: CashbackAssetCutoffUnpaid }> = [
+    {
+      label: impact.ended
+        ? "Card cashback not paid yet"
+        : "Card cashback due on or after the date",
+      row: impact.cardHeld,
+    },
+    {
+      label:
+        "AI API cashback " +
+        (impact.ended ? "not paid yet" : "due on or after the date"),
+      row: impact.aiApiHeld,
+    },
+    ...(impact.ended
+      ? []
+      : [
+          {
+            label: "Card cashback due before (held if not paid by then)",
+            row: impact.cardDueBefore,
+          },
+          {
+            label: "AI API cashback due before (held if not paid by then)",
+            row: impact.aiApiDueBefore,
+          },
+        ]),
+  ];
+  return (
+    <div>
+      <h5 className="mb-1 text-xs font-medium text-gray-500 uppercase">
+        Old payouts end {formatUtc(impact.endsAt)}
+        {impact.ended ? " (passed)" : ""}
+      </h5>
+      <p className="mb-2 flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+        <span>{who}</span>
+      </p>
+      <div className="overflow-x-auto rounded-md border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Unpaid, of users who have not picked</TableHead>
+              <TableHead className="text-right">Users</TableHead>
+              <TableHead className="text-right">Rewards</TableHead>
+              <TableHead className="text-right">Amount</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map(({ label, row }) => (
+              <TableRow key={label}>
+                <TableCell className="font-medium">{label}</TableCell>
+                <TableCell className="text-right">{count(row.users)}</TableCell>
+                <TableCell className="text-right">{count(row.rows)}</TableCell>
+                <TableCell className="text-right">{money(row)}</TableCell>
+              </TableRow>
+            ))}
+            <TableRow>
+              <TableCell className="font-medium">Held now</TableCell>
+              <TableCell className="text-right">
+                {count(impact.heldNow.users)}
+              </TableCell>
+              <TableCell className="text-right">
+                {count(impact.heldNow.count)}
+              </TableCell>
+              <TableCell className="text-right">
+                {formatUsd(impact.heldNow.usd)}
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+      </div>
+      <p className="mt-2 text-xs text-gray-500">
+        Card cashback at the rate on each purchase. Held rewards move to the
+        user&apos;s rewards when they pick an asset, and are paid from the
+        Cashback Asset Payout Wallet when claimed.
+        {impact.truncated
+          ? " There is more unpaid card cashback than the preview reads: the card sums are partial."
+          : ""}
+      </p>
+    </div>
+  );
+}
+
 function RouteChecks({ preview }: { preview: CashbackAssetPreview }) {
   const checks = preview.routeChecks ?? [];
   const tokenOf = (key: CashbackAssetKey) =>
@@ -1773,6 +1906,51 @@ function SwitchRow({
         checked={checked}
         onCheckedChange={onChange}
         aria-describedby={`${id}-help`}
+      />
+    </div>
+  );
+}
+
+/** When the old payouts end: a UTC date and time, or empty for never. */
+function CutoffBox({
+  value,
+  onChange,
+  error,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  error?: string;
+}) {
+  const id = "cashback-asset-legacy-payouts-end";
+  return (
+    <div className="mt-4 space-y-1.5 md:max-w-md">
+      <Label htmlFor={id}>
+        {CASHBACK_ASSET_PAYOUT_LABELS.legacyPayoutsEndAt}
+        <InfoTooltip text="Typed and shown in UTC, not your local time." />
+      </Label>
+      <div className="flex items-center gap-2">
+        <Input
+          id={id}
+          type="datetime-local"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          aria-invalid={error ? true : undefined}
+        />
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => onChange("")}
+          disabled={value === ""}
+          className="cursor-pointer"
+        >
+          <X />
+          Clear
+        </Button>
+      </div>
+      <FieldHelp
+        error={error}
+        help="Empty: the old payouts never end. From this date, card cashback, referral rewards and AI API cashback of users offered the picker who have not picked an asset are held, not paid in soUSD / soEURC / soFUSE, until they pick one; then they move to their rewards in that asset, ready to claim. Cashback still in its hold on the date is held too. Only the picker's audience is held: tagged team members until it is offered to everyone. The preview shows who and how much."
       />
     </div>
   );
@@ -1954,6 +2132,8 @@ function PreviewDialog({
         {preview.routeChecks && preview.routeChecks.length > 0 && (
           <RouteChecks preview={preview} />
         )}
+
+        {preview.cutoffImpact && <CutoffImpact impact={preview.cutoffImpact} />}
 
         <div>
           <h5 className="mb-1 text-xs font-medium text-gray-500 uppercase">

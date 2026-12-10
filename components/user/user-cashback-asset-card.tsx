@@ -236,6 +236,10 @@ function CashbackAssetRewards({
     );
   }
   const stats: Array<[string, number]> = [
+    // Held until they pick an asset; shown only when there is some.
+    ...(rewards.heldUsd
+      ? [["Held until they pick", rewards.heldUsd] as [string, number]]
+      : []),
     ["Pending", rewards.pendingUsd],
     ["Ready to claim", rewards.readyUsd],
     ["Processing", rewards.processingUsd],
@@ -246,7 +250,13 @@ function CashbackAssetRewards({
   return (
     <div className="space-y-3 border-t border-gray-100 pt-4">
       <h4 className="text-xs font-medium text-gray-500 uppercase">Rewards</h4>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 @md:grid-cols-4">
+      <dl
+        className={
+          stats.length > 4
+            ? "grid grid-cols-2 gap-x-4 gap-y-3 @md:grid-cols-5"
+            : "grid grid-cols-2 gap-x-4 gap-y-3 @md:grid-cols-4"
+        }
+      >
         {stats.map(([label, value]) => (
           <div key={label}>
             <dt className="text-xs font-medium text-gray-500 uppercase">

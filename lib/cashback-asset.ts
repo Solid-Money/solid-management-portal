@@ -3,7 +3,12 @@ import {
   fromPercentInput,
   toPercentInput,
 } from "@/lib/cashback-percentage";
-import { statusOf } from "@/lib/referral-v4";
+import {
+  formatUtc,
+  isoToUtcInput,
+  statusOf,
+  utcInputToIso,
+} from "@/lib/referral-v4";
 import { formatUsd } from "@/lib/utils";
 import type {
   CashbackAssetAccessReason,
@@ -116,6 +121,7 @@ export const CASHBACK_ASSET_PAYOUT_LABELS: Record<
   string
 > = {
   recordRewards: "Record rewards in the ledger",
+  legacyPayoutsEndAt: "Old cashback payouts end",
   maxSlippagePercent: "Max slippage",
   maxPriceGapPercent: "Max gap to market price",
   offHoursRule: "Stocks outside market hours",
@@ -176,6 +182,11 @@ export const CASHBACK_ASSET_COPY_GROUPS = [
     help: "What is ready to claim, per asset, and what is pending.",
   },
   {
+    key: "held",
+    label: "Waiting for an asset",
+    help: "Your rewards, for a user offered the picker who has not picked an asset: the notice before the old payouts end, and the card for cashback held after.",
+  },
+  {
     key: "empty",
     label: "No rewards yet",
     help: "Your rewards before anything was earned.",
@@ -195,6 +206,11 @@ export const CASHBACK_ASSET_COPY_GROUPS = [
     key: "failure",
     label: "Claim failed",
     help: "When nothing could be claimed.",
+  },
+  {
+    key: "activity",
+    label: "Activity",
+    help: "The row a claim adds to the Activity tab once its transfer is confirmed.",
   },
   {
     key: "pendingSheet",
@@ -572,6 +588,13 @@ export const CASHBACK_ASSET_COPY_FIELDS: ReadonlyArray<{
     expects: [],
   },
   {
+    field: "filterAiApi",
+    group: "history",
+    label: "Filter: AI API",
+    help: "",
+    expects: [],
+  },
+  {
     field: "sourceCard",
     group: "history",
     label: "Source: card",
@@ -586,6 +609,13 @@ export const CASHBACK_ASSET_COPY_FIELDS: ReadonlyArray<{
     expects: [],
   },
   {
+    field: "sourceAiApi",
+    group: "history",
+    label: "Source: AI API",
+    help: "On an AI API cashback row.",
+    expects: [],
+  },
+  {
     field: "statusReady",
     group: "history",
     label: "Status: ready",
@@ -597,6 +627,13 @@ export const CASHBACK_ASSET_COPY_FIELDS: ReadonlyArray<{
     group: "history",
     label: "Status: claimed",
     help: "",
+    expects: [],
+  },
+  {
+    field: "statusHeld",
+    group: "history",
+    label: "Status: held",
+    help: "A reward held until the user picks an asset, after the old payouts end.",
     expects: [],
   },
   {
@@ -782,6 +819,43 @@ export const CASHBACK_ASSET_COPY_FIELDS: ReadonlyArray<{
     help: "",
     expects: [],
   },
+  {
+    field: "cutoffNotice",
+    group: "held",
+    label: "Notice before the date",
+    help: "Shown to users who have not picked an asset while the old payouts still run. {date} is when they end (Payouts below).",
+    expects: ["{date}"],
+    multiline: true,
+  },
+  {
+    field: "heldTitle",
+    group: "held",
+    label: "Held cashback: title",
+    help: "Once the old payouts have ended, for a user with rewards held.",
+    expects: [],
+  },
+  {
+    field: "heldBody",
+    group: "held",
+    label: "Held cashback: text",
+    help: "{amount} is what is held, in USD.",
+    expects: ["{amount}"],
+    multiline: true,
+  },
+  {
+    field: "heldButton",
+    group: "held",
+    label: "Held cashback: button",
+    help: "Opens the picker. Once they pick, what is held moves to their rewards in that asset.",
+    expects: [],
+  },
+  {
+    field: "claimActivityTitle",
+    group: "activity",
+    label: "Title",
+    help: "The row's title, one row per asset claimed, with the amount and token.",
+    expects: [],
+  },
 ];
 
 export const CASHBACK_ASSET_SCALAR_LABELS: Record<string, string> = {
@@ -843,11 +917,18 @@ export type CashbackAssetEntryDraft = Omit<
 /** The payout settings as the form edits them: numbers as typed. */
 export type CashbackAssetPayoutDraft = Omit<
   CashbackAssetPayoutSettings,
-  "maxSlippagePercent" | "maxPriceGapPercent" | "fuseMaxClaimUsd"
+  | "maxSlippagePercent"
+  | "maxPriceGapPercent"
+  | "fuseMaxClaimUsd"
+  | "legacyPayoutsEndAt"
 > & {
   maxSlippagePercent: string;
   maxPriceGapPercent: string;
   fuseMaxClaimUsd: string;
+  /** A `datetime-local` value read in UTC, "" for never. */
+  legacyPayoutsEndAt: string;
+  /** The backend sends the date: false from an older one, which is not sent it. */
+  supportsCutoff: boolean;
 };
 
 /**
@@ -898,6 +979,8 @@ export function toCashbackAssetDraft(
           maxSlippagePercent: String(config.payout.maxSlippagePercent),
           maxPriceGapPercent: String(config.payout.maxPriceGapPercent),
           fuseMaxClaimUsd: String(config.payout.fuseMaxClaimUsd),
+          legacyPayoutsEndAt: isoToUtcInput(config.payout.legacyPayoutsEndAt),
+          supportsCutoff: config.payout.legacyPayoutsEndAt !== undefined,
         }
       : null,
     // A line an older backend does not send yet arrives as nothing: the form
@@ -1236,8 +1319,23 @@ function payoutErrors(
   if (!CASHBACK_ASSET_OFF_HOURS_RULES.includes(payout.offHoursRule)) {
     errors["payout.offHoursRule"] = "Pick how stocks are priced off hours.";
   }
+  const cutoff = payout.legacyPayoutsEndAt.trim();
+  if (cutoff !== "") {
+    const iso = utcInputToIso(cutoff);
+    const year = iso ? new Date(iso).getUTCFullYear() : NaN;
+    if (!iso || year < CUTOFF_YEARS[0] || year > CUTOFF_YEARS[1]) {
+      errors["payout.legacyPayoutsEndAt"] =
+        `A date and time between ${CUTOFF_YEARS[0]} and ${CUTOFF_YEARS[1]}, or empty for never.`;
+    } else if (!payout.recordRewards) {
+      errors["payout.legacyPayoutsEndAt"] =
+        `Needs "${CASHBACK_ASSET_PAYOUT_LABELS.recordRewards}" on: held rewards are kept in the ledger.`;
+    }
+  }
   return errors;
 }
+
+/** The years the backend takes for the old payouts' end. */
+const CUTOFF_YEARS = [2024, 2100] as const;
 
 /**
  * A route's problems the form can see on its own; the preview's route check
@@ -1337,15 +1435,26 @@ export function fromCashbackAssetDraft(
     })),
     copy,
     ...(draft.payout && {
-      payout: {
-        ...draft.payout,
-        router: draft.payout.router.trim(),
-        quoter: draft.payout.quoter.trim(),
-        usdc: draft.payout.usdc.trim(),
-        maxSlippagePercent: Number(draft.payout.maxSlippagePercent.trim()),
-        maxPriceGapPercent: Number(draft.payout.maxPriceGapPercent.trim()),
-        fuseMaxClaimUsd: Number(draft.payout.fuseMaxClaimUsd.trim()),
-      },
+      payout: payoutFromDraft(draft.payout),
+    }),
+  };
+}
+
+function payoutFromDraft(
+  draft: CashbackAssetPayoutDraft,
+): CashbackAssetPayoutSettings {
+  const { supportsCutoff, legacyPayoutsEndAt, ...payout } = draft;
+  return {
+    ...payout,
+    router: payout.router.trim(),
+    quoter: payout.quoter.trim(),
+    usdc: payout.usdc.trim(),
+    maxSlippagePercent: Number(payout.maxSlippagePercent.trim()),
+    maxPriceGapPercent: Number(payout.maxPriceGapPercent.trim()),
+    fuseMaxClaimUsd: Number(payout.fuseMaxClaimUsd.trim()),
+    // Sent only to a backend that knows it, which would refuse it otherwise.
+    ...(supportsCutoff && {
+      legacyPayoutsEndAt: utcInputToIso(legacyPayoutsEndAt.trim()),
     }),
   };
 }
@@ -1545,6 +1654,11 @@ export function formatCashbackAssetValue(
   if (/^assets\.[A-Z]+\.apyPercent$/.test(field)) {
     return typeof value === "number" ? `${value}%` : "No tag";
   }
+  if (field === "payout.legacyPayoutsEndAt") {
+    return typeof value === "string" && value !== ""
+      ? formatUtc(value)
+      : "Never";
+  }
   if (value === null || value === undefined) return "—";
   if (
     (field === "payout.maxSlippagePercent" ||
@@ -1666,6 +1780,7 @@ export const CASHBACK_ASSET_REWARD_STATUS_LABELS: Record<
   CashbackAssetRewardItem["status"],
   string
 > = {
+  held: "Held until they pick an asset",
   pending: "Pending",
   ready: "Ready to claim",
   processing: "Processing",
@@ -1678,12 +1793,14 @@ export const CASHBACK_ASSET_REWARD_SOURCE_LABELS: Record<
 > = {
   card_cashback: "Card cashback",
   referral: "Referral reward",
+  ai_api_cashback: "AI API cashback",
 };
 
 /**
  * The ledger's totals per asset, one row each, in the settings' order: what
  * is pending, ready, processing and claimed. Assets with no rewards are left
- * out.
+ * out, and so are held rewards: they are in no asset until their user picks
+ * one (the ledger files them under the default asset meanwhile).
  */
 export function cashbackAssetRewardsByAsset(
   totals: Pick<CashbackAssetRewardTotals, "byAsset">,
@@ -1708,7 +1825,7 @@ export function cashbackAssetRewardsByAsset(
     }
   >();
   for (const entry of totals.byAsset) {
-    if (entry.status === "refunded") continue;
+    if (entry.status === "refunded" || entry.status === "held") continue;
     const row = rows.get(entry.asset) ?? {
       asset: entry.asset,
       pendingUsd: 0,
