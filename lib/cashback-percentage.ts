@@ -219,7 +219,7 @@ export function describePurchaseLimitPreview(
 
   const setRate =
     limit.setRate === null
-      ? "Whether the limit covers pinned rates could not be read, so saving leaves this purchase's cashback at the rate it has."
+      ? "Whether the limit covers pinned rates could not be read, so what saving does to this purchase's cashback is not known."
       : limit.setRate === "limited"
         ? `A rate saved here earns on ${earnsOn("limited")}.`
         : `A rate saved here earns on ${earnsOn("whole")}: the limit's settings leave pinned rates whole. ${part} stays what counts on the cashback band.`;
@@ -234,7 +234,7 @@ export function describePurchaseLimitPreview(
     const rate = describeCashbackRate(fallback.percentage, fallback.source);
     clearRate =
       fallback.outcome === null
-        ? `Clearing falls back to ${rate}; whether the limit covers it could not be read, so the cashback would keep the rate it has.`
+        ? `Clearing falls back to ${rate}; whether the limit covers it could not be read, so what clearing does to this purchase's cashback is not known.`
         : `Clearing falls back to ${rate}, which earns on ${earnsOn(fallback.outcome)}.`;
   }
 

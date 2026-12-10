@@ -193,7 +193,9 @@ describe("describePurchaseLimitPreview", () => {
       { hasOverride: true }
     );
 
-    expect(note?.setRate).toMatch(/could not be read/);
+    expect(note?.setRate).toBe(
+      "Whether the limit covers pinned rates could not be read, so what saving does to this purchase's cashback is not known."
+    );
     expect(note?.clearRate).toBe(
       "The rate clearing falls back to could not be read."
     );
@@ -204,7 +206,9 @@ describe("describePurchaseLimitPreview", () => {
         }),
         { hasOverride: true }
       )?.clearRate
-    ).toMatch(/whether the limit covers it could not be read/);
+    ).toBe(
+      "Clearing falls back to 4% (this user); whether the limit covers it could not be read, so what clearing does to this purchase's cashback is not known."
+    );
   });
 
   it("has nothing to say when the limit does not apply to the rate", () => {
