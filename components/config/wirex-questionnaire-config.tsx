@@ -214,7 +214,7 @@ export function WirexQuestionnaireConfigSection({
         open={reviewing}
         onOpenChange={setReviewing}
         title="Save Wirex questionnaire settings?"
-        description="These apply to the app, the Wirex sends and the reminders within a few seconds."
+        description="These apply to the app, the Wirex sends and the reminders at once on the server that saves them, and everywhere within about 5 minutes."
         changes={changes}
         warnings={reviewWarnings}
         hideReason
