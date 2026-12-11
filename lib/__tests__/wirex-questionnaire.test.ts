@@ -165,6 +165,9 @@ describe("checkValue", () => {
 describe("labels", () => {
   it("names outcomes, falling back to the raw key", () => {
     expect(outcomeLabel("submitted")).toBe("Sent to Wirex");
+    expect(outcomeLabel("check_not_saved")).toBe(
+      "Check not saved (picked again sooner)",
+    );
     expect(outcomeLabel("something_new")).toBe("something_new");
   });
 

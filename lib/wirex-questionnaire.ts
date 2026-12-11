@@ -241,6 +241,7 @@ export const OUTCOME_LABEL: Record<string, string> = {
   failed: "Failed",
   skipped: "Skipped (in progress or done)",
   no_answers: "No answers in Sumsub",
+  check_not_saved: "Check not saved (picked again sooner)",
   already_answered: "Already answered",
   error: "Could not read Sumsub",
   sent: "Reminder sent",
