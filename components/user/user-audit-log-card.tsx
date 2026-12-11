@@ -92,6 +92,10 @@ const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
       label: "Cashback bands config changed",
       variant: "warning",
     },
+    cashback_asset_config_updated: {
+      label: "Cashback asset config changed",
+      variant: "warning",
+    },
     cashback_failed_reevaluated: {
       label: "Failed cashback re-sent",
       variant: "info",
@@ -181,6 +185,8 @@ const INTERNAL_TEAM_FEATURE_LABELS: Record<string, string> = {
   wallet_topup: "Apple Pay & Google Pay top-up",
   tier_balance_route: "Hold in Earn tier route",
   cashback_bands: "Cashback bands",
+  cashback_asset: "Cashback asset",
+  cashback_purchase_limit: "Per-purchase cashback limit",
 };
 
 /** How the audit trail names an admin's change to a user's AI API. */

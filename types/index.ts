@@ -144,6 +144,41 @@ export interface SetTransactionCashbackPercentageResult {
   cashbackPercentage?: number;
 }
 
+/** What a rate saved under the per-purchase limit earns on. */
+export type PurchaseLimitRateOutcome = "limited" | "whole";
+
+/**
+ * What the per-purchase cashback limit (T-553) would do to one purchase's
+ * cashback for a rate set on it, or for clearing the one it has — read
+ * before the operator saves. Nothing is written to read it.
+ */
+export interface TransactionCashbackPercentagePreview {
+  transactionId: string;
+  /** Whether the purchase has a cashback row yet. */
+  accrued: boolean;
+  /** Whether that row would take a new rate: still owed, and paying a rate. */
+  repriceable: boolean;
+  /** Set while the limit cuts the purchase. Null: a rate earns on all of it. */
+  purchaseLimit: {
+    /** The purchase, in its own currency. */
+    fiatAmount: string;
+    fiatCurrency: string;
+    /** The part the limit leaves earning, which its cashback band counted. */
+    eligibleAmount: string;
+    /** A rate the limit leaves whole is on it now, earning on all of it. */
+    lifted: boolean;
+    /** A rate saved here. Null: the settings could not be read. */
+    setRate: PurchaseLimitRateOutcome | null;
+    /** Clearing: the rate it falls back to. Null: that could not be read. */
+    clearRate: {
+      percentage: number;
+      source: CashbackPercentageSource;
+      /** Null: whether the limit covers it could not be read. */
+      outcome: PurchaseLimitRateOutcome | null;
+    } | null;
+  } | null;
+}
+
 export interface DepositTransactionRecord {
   amount: string;
   symbol: string;
@@ -2358,10 +2393,49 @@ export interface CashbackBandsConfig {
   countCategorySpend: boolean;
   /** Campaign purchases (keeping their own rate) count toward the band. */
   countCampaignSpend: boolean;
-  /** Paid Prime members keep the capped terms until their renewal. */
+  /**
+   * Prime members who have held Prime since before the cutoff — by a USDC
+   * membership, a FUSE lock or Hold in Earn — keep the capped terms until that
+   * hold ends: the membership renews, the lock's term ends, or they stop
+   * holding in Earn.
+   */
   grandfatherPaidPrime: boolean;
-  /** ISO cutoff for the above. Null: uses `startsAt` (nobody if both are null). */
+  /** The same for Ultra. */
+  grandfatherPaidUltra: boolean;
+  /**
+   * ISO cutoff for both of the above (named for the first route it covered).
+   * Null: uses `startsAt` (nobody if both are null).
+   */
   grandfatherSubscribedBefore: string | null;
+
+  // --- The per-purchase cashback limit (T-553) ------------------------------
+  // Each card purchase earns cashback on its first part only; the rest earns
+  // nothing. On the caps or on the bands alike. Absent from servers that
+  // predate it (see `supportsPurchaseLimit`).
+
+  /** Master switch for the limit. */
+  purchaseLimitEnabled: boolean;
+  /** `team` = only members tagged `cashback_purchase_limit`. */
+  purchaseLimitAudience: CashbackBandsAudience;
+  /** ISO; purchases before it earn on the whole of it. Null: no restriction. */
+  purchaseLimitStartsAt: string | null;
+  /** The part of a dollar purchase that earns, in USD (≥ 1). */
+  purchaseLimitUsd: number;
+  /** The part of a euro-card purchase that earns, in EUR (≥ 1). */
+  purchaseLimitEur: number;
+  /** Campaign cashback is priced on the limited part too. */
+  purchaseLimitCampaigns: boolean;
+  /** Category cashback is priced on the limited part too (it has its own per-purchase cap). */
+  purchaseLimitCategory: boolean;
+  /** A rate an operator pinned to a user or a transaction is limited too. */
+  purchaseLimitCustomRates: boolean;
+  /**
+   * Paid Prime and Ultra members (USDC membership or FUSE lock) who held their
+   * tier since before the cutoff are exempt until it renews or the lock ends.
+   */
+  purchaseLimitExemptPaid: boolean;
+  /** ISO cutoff for the exemption. Null: uses `purchaseLimitStartsAt`. */
+  purchaseLimitExemptBefore: string | null;
 }
 
 export type CashbackBandsConfigField = keyof CashbackBandsConfig;
@@ -2406,8 +2480,23 @@ export interface CashbackBandsOverview {
     usersPastBand: number | null;
     /** Internal team members tagged `cashback_bands`. */
     taggedMembers: number | null;
-    /** Paid Prime subscriptions that keep the caps now. */
+    /**
+     * Internal team members tagged `cashback_purchase_limit`. Absent from
+     * servers that predate the limit.
+     */
+    purchaseLimitTaggedMembers?: number | null;
+    /** USDC memberships from before the cutoff (`grandfathered.subscription`). */
     grandfatheredSubscriptions: number | null;
+    /**
+     * Holds from before the cutoff still running, per route: at most this many
+     * are kept on the caps (one who has moved up a tier since is not). Absent
+     * from servers that predate it.
+     */
+    grandfathered?: {
+      subscription: number | null;
+      lock: number | null;
+      balance: number | null;
+    };
   };
 }
 
@@ -2457,7 +2546,57 @@ export interface CashbackBandsPreview {
     /** Cardholders whose tier that month had to be estimated. */
     estimatedTierUsers: number;
     byTier: CashbackBandsImpactTier[];
+    /**
+     * The per-purchase limit as the proposed settings would cut that month's
+     * purchases, for every cardholder (the paid-member exemption is not
+     * modelled). Absent from servers that predate it.
+     */
+    purchaseLimit?: CashbackPurchaseLimitImpact;
   };
+}
+
+/** What the per-purchase limit would have saved on a simulated month. */
+export interface CashbackPurchaseLimitImpact {
+  enabled: boolean;
+  limitUsd: number;
+  limitEur: number;
+  /** Purchases above the limit. */
+  purchasesLimited: number;
+  /** Cardholders with at least one. */
+  usersLimited: number;
+  /** Cashback on the monthly caps, with the limit. */
+  capsCashbackUsd: number;
+  /** Cashback on the bands, with the limit. */
+  bandsCashbackUsd: number;
+  /** What the limit takes off the caps' figure. */
+  capsSavingUsd: number;
+  /** What it takes off the bands' figure. */
+  bandsSavingUsd: number;
+}
+
+/** Why a user's purchases are, or are not, limited. */
+export type CashbackPurchaseLimitReason =
+  | "team"
+  | "everyone"
+  | "not-tagged"
+  | "disabled"
+  | "not-started"
+  | "exempt"
+  /** A rate pinned to the user, which the settings leave whole. */
+  | "pinned-rate";
+
+/** One user's standing on the per-purchase limit, on the user's bands card. */
+export interface CashbackPurchaseLimitUserView {
+  limited: boolean;
+  reason: CashbackPurchaseLimitReason;
+  limitUsd: number;
+  limitEur: number;
+  /** ISO, or null when it applies from the start. */
+  startsAt: string | null;
+  /** Exempt: when the exemption ends (ISO). */
+  exemptUntil: string | null;
+  /** Exempt: the paid route that keeps them exempt. */
+  exemptRoute: "subscription" | "lock" | "balance" | null;
 }
 
 /** Why a user is, or is not, on the bands. */
@@ -2487,8 +2626,13 @@ export interface CashbackBandsUserView {
   userId: string;
   onBands: boolean;
   reason: CashbackBandsUserReason;
-  /** Grandfathered: when their capped terms end (ISO). */
+  /**
+   * Grandfathered: when their capped terms end (ISO). Null for Hold in Earn,
+   * which keeps them for as long as they hold.
+   */
   grandfatheredUntil: string | null;
+  /** Grandfathered: the route that keeps them. Absent from older servers. */
+  grandfatheredRoute?: "subscription" | "lock" | "balance" | null;
   /** 'YYYY-MM' (UTC). */
   month: string;
   /** ISO, the first instant of next month (UTC). */
@@ -2503,6 +2647,429 @@ export interface CashbackBandsUserView {
   currentRate: number;
   /** This month's counted purchases, newest first. */
   purchases: CashbackBandsUserPurchase[];
+  /**
+   * Their standing on the per-purchase limit; null when it could not be read.
+   * Absent from servers that predate it.
+   */
+  purchaseLimit?: CashbackPurchaseLimitUserView | null;
+}
+
+// --- Cashback asset (T-505) -------------------------------------------------
+
+/**
+ * The asset a user takes their cashback and referral rewards in, picked from
+ * the app's Rewards tab. Staged to internal team members tagged
+ * `cashback_asset` until the audience is switched to `everyone`.
+ */
+export type CashbackAssetKey =
+  | "FUSE"
+  | "USD"
+  | "EUR"
+  | "BTC"
+  | "ANT"
+  | "SPCX"
+  | "AAPL"
+  | "NVDA";
+
+/** `team` = only members tagged `cashback_asset` on Config → Internal team. */
+export type CashbackAssetAudience = "team" | "everyone";
+
+/** One asset in the picker, in the order the app shows them. */
+export interface CashbackAssetEntry {
+  key: CashbackAssetKey;
+  /** Off: not offered to anyone; users who picked it are paid in the default. */
+  enabled: boolean;
+  /** The name on the card (1–24 characters). */
+  label: string;
+  /** One line under the name (up to 80 characters). */
+  description: string;
+  /** The yield-bearing token paid out, e.g. soBTC (1–16 characters). */
+  payoutToken: string;
+  /** The card's tint, `#RRGGBB`. */
+  color: string;
+  /** The yield shown on the card and the rewards screen, in percent; null shows none. */
+  apyPercent: number | null;
+  /** ISO alpha-2 codes where it is not offered. */
+  blockedCountries: string[];
+  /** How it is bought and paid; absent from a backend without Aero payouts. */
+  route?: CashbackAssetRoute;
+}
+
+/** One swap of a payout route, on an Aero pool. */
+export interface CashbackAssetSwapHop {
+  pool: string;
+  tickSpacing: number;
+  /** The token this swap buys; the last one's is the route's token. */
+  tokenOut: string;
+}
+
+/**
+ * How an asset is bought with USDC on Aero and paid: the token, the Veda
+ * vault and teller it is deposited into (both empty for an asset paid as
+ * the token itself, like FUSE), the swaps from USDC (none for USDC), the
+ * CoinGecko id its pool price is checked against (empty for none), and
+ * whether it trades on US market hours.
+ */
+export interface CashbackAssetRoute {
+  token: string;
+  vault: string;
+  teller: string;
+  hops: CashbackAssetSwapHop[];
+  referenceId: string;
+  marketHours: boolean;
+}
+
+/** How a stock reward earned outside US market hours is priced. */
+export type CashbackAssetOffHoursRule =
+  | "pool_price"
+  | "reference_price"
+  | "hold";
+
+/** How claims are bought and paid, from the Cashback Asset Payout Wallet on Base. */
+export interface CashbackAssetPayoutSettings {
+  /** Aero's SwapRouter. */
+  router: string;
+  /** Aero's Metaquoter, which prices rewards and swaps. */
+  quoter: string;
+  /** USDC on Base: what the payout wallet holds and every route starts from. */
+  usdc: string;
+  /** The most a swap may cost above its quote, in percent (0.05–5). */
+  maxSlippagePercent: number;
+  offHoursRule: CashbackAssetOffHoursRule;
+  /** How far a pool may be from the market price before pricing and payouts wait, in percent (0.1–50). */
+  maxPriceGapPercent: number;
+  /** The most FUSE one claim pays, USD; 0 is no cap. */
+  fuseMaxClaimUsd: number;
+  /** Card cashback and referral rewards of users who picked an asset go to the ledger. */
+  recordRewards: boolean;
+}
+
+/**
+ * Every line of text the app's picker, rewards, history and claim screens
+ * show (T-505, T-506). Placeholders such as `{asset}` and `{amount}` are
+ * filled in by the app; see `CASHBACK_ASSET_COPY_FIELDS` for each line's.
+ */
+export interface CashbackAssetCopy {
+  pickerTitle: string;
+  onboardingTitle: string;
+  exampleLead: string;
+  exampleResult: string;
+  feeFreeNote: string;
+  poolNote: string;
+  feeFreeBadge: string;
+  confirmLabel: string;
+  onboardingConfirmLabel: string;
+  selectedLabel: string;
+  limitReachedLabel: string;
+  pickerFootnote: string;
+  onboardingFootnote: string;
+  unavailableBadge: string;
+  unavailableReason: string;
+  unavailableTitle: string;
+  unavailableNote: string;
+  changedToast: string;
+  entryTitle: string;
+  entrySubtitle: string;
+  entryButton: string;
+  settingsRowTitle: string;
+  rewardsTitle: string;
+  readyLabel: string;
+  pendingPill: string;
+  claimAllLabel: string;
+  minClaimNote: string;
+  assetRowTitle: string;
+  assetRowFeeFree: string;
+  assetRowPartial: string;
+  changeLabel: string;
+  pendingSection: string;
+  claimLabel: string;
+  pendingStatus: string;
+  apyTag: string;
+  marketClosedTag: string;
+  convertingTag: string;
+  marketClosedNote: string;
+  convertingNote: string;
+  historyLink: string;
+  rewardsFootnote: string;
+  emptyTitle: string;
+  emptyBody: string;
+  emptyPickButton: string;
+  emptyInviteButton: string;
+  historyTitle: string;
+  filterAll: string;
+  filterCard: string;
+  filterReferral: string;
+  sourceCard: string;
+  sourceReferral: string;
+  statusReady: string;
+  statusClaimed: string;
+  statusProcessing: string;
+  historyEmpty: string;
+  claimTitle: string;
+  claimAllSubtitle: string;
+  claimOneSubtitle: string;
+  totalLabel: string;
+  claimNote: string;
+  claimPendingNote: string;
+  claimChangedNote: string;
+  claimConfirmLabel: string;
+  cancelLabel: string;
+  successTitle: string;
+  successSubtitle: string;
+  viewTransactionLabel: string;
+  successButton: string;
+  processingNote: string;
+  claimPartialNote: string;
+  failureTitle: string;
+  failureBody: string;
+  retryLabel: string;
+  closeLabel: string;
+  pendingSheetTitle: string;
+  marketClosedBody: string;
+  convertingBody: string;
+  gotItLabel: string;
+}
+
+export type CashbackAssetCopyField = keyof CashbackAssetCopy;
+
+/** `GET/PATCH /admin/v1/cashback-asset`: the settings. */
+export interface CashbackAssetConfig {
+  /** Master switch: off hides the picker from everyone. */
+  enabled: boolean;
+  audience: CashbackAssetAudience;
+  /** Paid to users who never picked, or whose pick is no longer offered to them. */
+  defaultAsset: CashbackAssetKey;
+  /** The share of a non-FUSE reward that buys FUSE for the referral pool, as a fraction (0–0.5). */
+  fuseShare: number;
+  /** Changes a user may make each calendar month (UTC), after their first pick; 0 is no limit. */
+  maxChangesPerMonth: number;
+  /** Tagged team members change without the monthly limit, for testing. */
+  teamUnlimitedChanges: boolean;
+  /** The purchase the picker's example and the preview's splits use, USD. */
+  exampleUsd: number;
+  /** Off: users see their rewards but cannot claim them. */
+  claimEnabled: boolean;
+  /** The least a claim may be, USD. */
+  minClaimUsd: number;
+  /** The most one claim may be, USD; 0 is no maximum. */
+  maxClaimUsd: number;
+  assets: CashbackAssetEntry[];
+  copy: CashbackAssetCopy;
+  /** Absent from a backend without Aero payouts. */
+  payout?: CashbackAssetPayoutSettings;
+}
+
+/**
+ * A save or preview: the fields that change. `assets` replaces the list;
+ * `copy` and `payout` merge.
+ */
+export type CashbackAssetConfigPatch = Partial<
+  Omit<CashbackAssetConfig, "copy" | "payout">
+> & {
+  copy?: Partial<CashbackAssetCopy>;
+  payout?: Partial<CashbackAssetPayoutSettings>;
+};
+
+export type CashbackAssetConfigUpdate = CashbackAssetConfigPatch & {
+  expectedRevision: string;
+  confirmation: string;
+  reason?: string;
+};
+
+export interface CashbackAssetOverview {
+  config: CashbackAssetConfig;
+  /** Passed back as `expectedRevision` when saving. */
+  revision: string;
+  updatedAt: string | null;
+  /** The stored settings could not be read; shown as the defaults, switched off. */
+  unreadable: boolean;
+  /** A count that could not be read is null. */
+  status: {
+    /** Users who picked each asset; assets nobody picked are left out. */
+    choices: Partial<Record<CashbackAssetKey, number>> | null;
+    /** Changes counted this UTC month, across every user. */
+    changesThisMonth: number | null;
+    /** Internal team members tagged `cashback_asset`. */
+    taggedMembers: number | null;
+    /** The rewards ledger by state (T-506). */
+    rewards: CashbackAssetRewardTotals | null;
+    /** What is owed per asset, and the payout wallet; absent from an older backend. */
+    owed?: CashbackAssetOwedView | null;
+  };
+}
+
+/** What is owed in one asset, across every user. */
+export interface CashbackAssetOwedAsset {
+  asset: CashbackAssetKey;
+  label: string;
+  payoutToken: string;
+  /** Rewards not yet claimed (pending, ready and processing). */
+  count: number;
+  /** The token amount owed for the priced ones, a decimal string. */
+  tokenAmount: string;
+  /** What the priced ones were worth when earned, USD. */
+  earnedUsd: number;
+  /** Rewards not priced yet, owed by their USD value. */
+  unpricedUsd: number;
+  /** USD per payout token at today's pool price; null when unreadable. */
+  priceUsdNow: number | null;
+  /** What buying all of it would cost today, USD; null when unknown. */
+  costUsdNow: number | null;
+  /** The referral pool's share recorded with these rewards, USD. */
+  poolUsd: number;
+}
+
+/** What is owed across the ledger, and what the payout wallet holds. */
+export interface CashbackAssetOwedView {
+  assets: CashbackAssetOwedAsset[];
+  totalEarnedUsd: number;
+  /** Null when one asset's price could not be read. */
+  totalCostUsdNow: number | null;
+  poolUsd: number;
+  /** The Cashback Asset Payout Wallet on Base; null fields are unknown. */
+  wallet: { address: string | null; usdc: string | null; eth: string | null };
+}
+
+/** One enabled asset's route, checked on chain by the preview. */
+export interface CashbackAssetRouteCheck {
+  asset: CashbackAssetKey;
+  label: string;
+  ok: boolean;
+  problems: string[];
+  /** USD per payout token at the pool; null when it could not be quoted. */
+  poolUsd: number | null;
+  /** USD per payout token at the market price; null with no reference. */
+  referenceUsd: number | null;
+  /** The pool's price against the market's, in percent. */
+  gapPercent: number | null;
+  /** What the example amount is owed as today, in the payout token. */
+  exampleTokenAmount: string | null;
+  /** The stock market is closed now, so the off-hours rule applies. */
+  marketClosed: boolean;
+}
+
+/** What a save answers: the settings as stored now, and its audit trail. */
+export interface CashbackAssetSaveResult extends CashbackAssetOverview {
+  /**
+   * The save stands, but its admin audit log row (written before the save,
+   * with who saved, why and what moved) could not be marked applied yet. A
+   * periodic server check settles it from the save's write id; it runs on no
+   * set time.
+   */
+  auditMissing?: boolean;
+}
+
+/** A rewards ledger row's state. */
+export type CashbackAssetRewardStatus =
+  | "pending"
+  | "claimable"
+  | "claiming"
+  | "claimed"
+  | "refunded";
+
+export type CashbackAssetRewardSource = "card_cashback" | "referral";
+
+/** The rewards ledger added up, everyone's or one user's (T-506). */
+export interface CashbackAssetRewardTotals {
+  /** Waiting to be converted, or for the market to open. */
+  pendingUsd: number;
+  /** Converted, waiting for the user to claim. */
+  readyUsd: number;
+  /** Claimed, transfer not confirmed: an operator checks these. */
+  processingUsd: number;
+  claimedUsd: number;
+  byAsset: Array<{
+    status: CashbackAssetRewardStatus;
+    asset: CashbackAssetKey;
+    count: number;
+    rewardUsd: number;
+  }>;
+}
+
+/** One reward as the app's history shows it. */
+export interface CashbackAssetRewardItem {
+  id: string;
+  source: CashbackAssetRewardSource;
+  asset: CashbackAssetKey;
+  label: string;
+  payoutToken: string;
+  usd: number;
+  /** The token amount, a decimal string; null until converted. */
+  tokenAmount: string | null;
+  status: "pending" | "ready" | "processing" | "claimed";
+  pendingReason: "converting" | "market_closed" | null;
+  earnedAt: string;
+  claimedAt: string | null;
+  txHash: string | null;
+  chainId: number | null;
+}
+
+/** How a reward is split, for an example amount, under the proposed share. */
+export interface CashbackAssetExampleSplit {
+  asset: CashbackAssetKey;
+  amountUsd: number;
+  /** Buys FUSE for the referral pool. */
+  poolFuseUsd: number;
+  /** Goes to the user, in their asset. */
+  userUsd: number;
+  route: "deposit" | "buy_fuse" | "swap" | null;
+}
+
+export interface CashbackAssetPreview {
+  current: CashbackAssetConfig;
+  proposed: CashbackAssetConfig;
+  /** Field paths such as `fuseShare`, `assets.BTC.color`, `assets.order`, `copy.pickerTitle`. */
+  changes: Array<{ field: string; from: unknown; to: unknown }>;
+  warnings: string[];
+  revision: string;
+  confirmation: string;
+  exampleSplits: CashbackAssetExampleSplit[];
+  /** Users whose pick the change switches off; null when it could not be read. */
+  affectedChoices: number | null;
+  /** Every enabled asset's route, checked on chain; absent from an older backend. */
+  routeChecks?: CashbackAssetRouteCheck[];
+}
+
+export type CashbackAssetAccessReason =
+  | "team"
+  | "everyone"
+  | "not-tagged"
+  | "disabled";
+
+/** `GET /admin/v1/cashback-asset/users/:userId`. */
+export interface CashbackAssetUserView {
+  userId: string;
+  country: string | null;
+  access: { allowed: boolean; reason: CashbackAssetAccessReason };
+  /** What their rewards are paid in now. */
+  effectiveAsset: CashbackAssetKey;
+  isDefault: boolean;
+  /** Their pick, when it is no longer offered to them. */
+  unavailablePick: CashbackAssetKey | null;
+  choice: {
+    asset: CashbackAssetKey;
+    chosenAt: string;
+    month: string;
+    changesInMonth: number;
+    /** Newest first. */
+    history: Array<{
+      asset: CashbackAssetKey;
+      from: CashbackAssetKey | null;
+      at: string;
+      counted: boolean;
+    }>;
+  } | null;
+  offered: CashbackAssetKey[];
+  change: {
+    allowed: boolean;
+    remaining: number | null;
+    limit: number;
+    resetsAt: string | null;
+  };
+  /** Their rewards (T-506); null when they could not be read. */
+  rewards:
+    | (CashbackAssetRewardTotals & { recent: CashbackAssetRewardItem[] })
+    | null;
 }
 
 /**
@@ -4858,7 +5425,9 @@ export type InternalTeamFeatureKey =
   | "referral_v4"
   | "wallet_topup"
   | "tier_balance_route"
-  | "cashback_bands";
+  | "cashback_bands"
+  | "cashback_asset"
+  | "cashback_purchase_limit";
 
 export interface InternalTeamFeature {
   key: InternalTeamFeatureKey;

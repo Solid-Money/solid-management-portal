@@ -22,11 +22,13 @@ import {
   Image,
   Layers,
   LayoutTemplate,
+  LifeBuoy,
   ListTodo,
   Megaphone,
   Percent,
   Presentation,
   Receipt,
+  Repeat,
   Share2,
   ShieldAlert,
   ShieldCheck,
@@ -149,6 +151,13 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: Activity,
       },
       {
+        href: "/swaps",
+        label: "Swaps",
+        description:
+          "Successful, failed and stuck swaps over time, and why they failed",
+        icon: Repeat,
+      },
+      {
         href: "/card-transactions",
         label: "Card Transactions",
         description: "Card spend with cashback and the fees charged on it",
@@ -221,6 +230,13 @@ export const NAV_GROUPS: NavGroup[] = [
         description:
           "Every production wallet's balance, refills and auto-refill",
         icon: Wallet,
+      },
+      {
+        href: "/stuck-transfers",
+        label: "Stuck transfers",
+        description:
+          "Pay out failed bank deposits and recover tokens stuck at deposit addresses — preview, then confirm",
+        icon: LifeBuoy,
       },
       {
         href: "/landing-apy",
