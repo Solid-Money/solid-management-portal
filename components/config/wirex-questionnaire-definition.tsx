@@ -98,7 +98,16 @@ export function WirexQuestionnaireDefinitionPanel({
     event.target.value = "";
     if (!file) return;
     const startedAt = ++draftVersion.current;
-    const text = await file.text();
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      // Say so only if this file is still what the admin is waiting on.
+      if (draftVersion.current === startedAt) {
+        toast.error(`Could not read ${file.name}. Try the file again or paste its JSON.`);
+      }
+      return;
+    }
     // Pasted text, another file or another source took over while reading.
     if (draftVersion.current !== startedAt) return;
     setJson(text);
