@@ -111,7 +111,9 @@ export function WirexQuestionnaireDefinitionPanel({
     // Pasted text, another file or another source took over while reading.
     if (draftVersion.current !== startedAt) return;
     setJson(text);
-    setResult(null);
+    // The draft changes now, so a preview started during the read (of the
+    // text this file replaces) is dropped when it returns.
+    invalidateDraft();
   };
 
   const unchanged =
