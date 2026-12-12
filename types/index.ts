@@ -885,6 +885,45 @@ export interface WalletFailuresResponse {
   generatedAt: string;
 }
 
+/** A token on a chain, as a waiting payout names it. */
+export interface WalletPayoutQueueToken {
+  chainId: number;
+  asset: WalletAsset;
+}
+
+/**
+ * One payout to a user waiting for a wallet to be topped up. It is still being
+ * retried and pays by itself once the wallet is; one that stopped retrying is
+ * not listed.
+ */
+export interface WalletPayoutQueueItem {
+  walletName: string;
+  source: WalletFailureSource;
+  /** A top-up of any one of these lets it pay. */
+  tokens: WalletPayoutQueueToken[];
+  userId?: string;
+  action: string;
+  amountUsd?: number;
+  waitingSince: string;
+  /** What its last attempt said. */
+  cause: string;
+  reference?: string;
+}
+
+export interface WalletPayoutQueueResponse {
+  /** Oldest first. */
+  items: WalletPayoutQueueItem[];
+  summary: {
+    payouts: number;
+    users: number;
+    amountUsd: number;
+    oldestAt?: string;
+  };
+  /** Payout kinds that could not be read in full; empty when complete. */
+  incomplete: string[];
+  generatedAt: string;
+}
+
 export interface WalletTreasuryAuditEntry {
   action:
     | "threshold_changed"
