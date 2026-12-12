@@ -205,7 +205,8 @@ function RunStatusBadge({ run }: { run: RainSunsetBulkCancelRun }) {
   );
 }
 
-function Stat({
+/** One labelled figure in a summary grid. */
+export function Stat({
   label,
   value,
   hint,

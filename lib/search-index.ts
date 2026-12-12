@@ -8,6 +8,7 @@ import {
   Bell,
   BookOpen,
   CircleAlert,
+  ClipboardList,
   Coins,
   Clock,
   CreditCard,
@@ -315,6 +316,10 @@ const CONFIG_ENTRIES: SearchEntry[] = [
   ),
   section("/general-config#rain-rtf", "Rain Real-Time Funding", "Config › General", Zap, {
     keywords: ["rtf", "rain", "authorization", "card funding"],
+  }),
+  section("/general-config#wirex-questionnaire", "Wirex questionnaire", "Config › General", ClipboardList, {
+    description: "Wirex's KYC questionnaire: import, rollout, sends and reminders",
+    keywords: ["wirex", "questionnaire", "onboarding survey", "kyc", "sumsub", "questionary", "reminder"],
   }),
   section("/bulk#stuck-cashback", "Stuck cashback", "Config › Bulk", BadgeDollarSign, {
     description: "Re-send cashback that gave up after five payout attempts",
