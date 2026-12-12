@@ -7,6 +7,7 @@ import {
   BellRing,
   Headphones,
   Inbox,
+  KeyRound,
   LayoutDashboard,
   Settings2,
   ArrowRightLeft,
@@ -303,6 +304,13 @@ export const NAV_GROUPS: NavGroup[] = [
         description:
           "Merchants excluded from cashback and referrals, referral spend rules, and known service wallets",
         icon: ShieldAlert,
+      },
+      {
+        href: "/sign-in-codes",
+        label: "Sign-in codes",
+        description:
+          "Email codes for signup, recovery and email changes: lifetimes, recovery session, email branding, older app builds",
+        icon: KeyRound,
       },
       {
         href: "/tokens",

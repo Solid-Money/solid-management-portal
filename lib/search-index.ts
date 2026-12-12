@@ -313,6 +313,25 @@ const CONFIG_ENTRIES: SearchEntry[] = [
       keywords: ["anti-abuse", "fraud", ...keywords],
     })
   ),
+  section(
+    "/sign-in-codes#plaintextBridgeEnabled",
+    "Codes from older app builds",
+    "Config › Sign-in codes",
+    KeyRound,
+    {
+      description: "Accept or turn away email codes sent as typed",
+      keywords: ["otp", "turnkey", "plain-text", "bridge", "update the app", "outdated"],
+    }
+  ),
+  section(
+    "/sign-in-codes#recoverySessionProfileId",
+    "Recovery session profile",
+    "Config › Sign-in codes",
+    KeyRound,
+    {
+      keywords: ["otp", "turnkey", "passkey recovery", "session", "permissions"],
+    }
+  ),
   section("/general-config#rain-rtf", "Rain Real-Time Funding", "Config › General", Zap, {
     keywords: ["rtf", "rain", "authorization", "card funding"],
   }),
