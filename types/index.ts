@@ -4832,6 +4832,139 @@ export interface UpdateRainSunsetConfig {
   closesAt?: string | null;
 }
 
+/**
+ * Existing Sumsub checks: Sumsub keeps one check per user, so a Rain user who
+ * already passed it (for buy crypto, say) gets that same check back when they
+ * start the move to Wirex. These settings decide when that check is linked to
+ * the move. Same layered settings as RTF, so each row reports every layer.
+ */
+export type SumsubLinkSetting = RainRtfSetting;
+
+export interface SumsubLinkResolved {
+  linkOnSession: boolean;
+  autoForward: boolean;
+  holdRiskLabelCategories: string[];
+  /** Null: the card level the app verifies against. */
+  cardLevels: string[] | null;
+  /** 0: not checked. */
+  proofOfAddressMaxAgeDays: number;
+}
+
+/** A Rain user whose move to Wirex waits on a Sumsub check they already had. */
+export interface SumsubLinkCandidate {
+  userId: string;
+  username: string | null;
+  moveRowId: string;
+  moveStartedAt: string | null;
+  kycStatus: string | null;
+  /** `waiting`: the move has no check of its own; `held`: a linked approval waits for an admin. */
+  state: "waiting" | "held";
+  holdReasons: string[];
+  linkedAt: string | null;
+  existingApplicantId: string | null;
+  existingReviewAnswer: string | null;
+  existingReviewStatus: string | null;
+}
+
+export interface SumsubLinkConfig {
+  settings: SumsubLinkSetting[];
+  resolved: SumsubLinkResolved;
+  candidates: SumsubLinkCandidate[];
+}
+
+/**
+ * An edit to the linking settings. Absent leaves a setting as it is; `null`
+ * hands it back to the environment. An empty hold list is stored as "none".
+ */
+export interface UpdateSumsubLinkConfig {
+  linkOnSession?: boolean | null;
+  autoForward?: boolean | null;
+  holdRiskLabelCategories?: string | null;
+  cardLevels?: string | null;
+  proofOfAddressMaxAgeDays?: number | null;
+}
+
+export type SumsubLinkOutcome =
+  | "approved"
+  | "approved_other_level"
+  | "declined"
+  | "resubmission"
+  | "in_review"
+  | "awaiting_user"
+  | "not_submitted";
+
+export interface SumsubLinkRow {
+  rowId: string;
+  cardProvider: string | null;
+  rainSunsetMigration: boolean;
+  kycStatus: string | null;
+  sumsubApplicantId: string | null;
+  sumsubReviewAnswer: string | null;
+  sumsubReviewStatus: string | null;
+  wirexUserId: string | null;
+  linkedAt: string | null;
+  linkedBy: string | null;
+  holdReasons: string[];
+  createdAt: string | null;
+}
+
+/** What linking a user's existing Sumsub check would do. Read live from Sumsub. */
+export interface SumsubLinkPreview {
+  userId: string;
+  username: string | null;
+  move: SumsubLinkRow | null;
+  otherRows: SumsubLinkRow[];
+  applicant: {
+    applicantId: string;
+    externalUserId: string | null;
+    createdAt: string | null;
+    levelName: string | null;
+    reviewStatus: string | null;
+    reviewAnswer: string | null;
+    rejectType: string | null;
+    rejectLabels: string[];
+    moderationComment: string | null;
+    submittedAt: string | null;
+    reviewedAt: string | null;
+    attemptId: string | null;
+    riskLabels: Record<string, string[]>;
+    proofOfAddress: {
+      docType: string;
+      issuedAt: string | null;
+      ageDays: number | null;
+    } | null;
+  } | null;
+  outcome: SumsubLinkOutcome | null;
+  levelAccepted: boolean | null;
+  acceptedLevels: string[];
+  kycStatusAfter: string | null;
+  action: "link_and_send_to_wirex" | "link" | "none";
+  summary: string;
+  /** Why confirming is refused; null when it is not. */
+  blocker: string | null;
+  /** What an automatic send would have been held on; confirming decides past them. */
+  holds: string[];
+  notes: string[];
+  /** Ties the confirm to this preview. Null when confirming is refused. */
+  previewToken: string | null;
+}
+
+export interface SumsubLinkResult {
+  userId: string;
+  applicantId: string;
+  outcome: SumsubLinkOutcome;
+  kycStatus: string | null;
+  wirexForward:
+    | "forwarded"
+    | "already_registered"
+    | "in_progress"
+    | "missing_identity"
+    | "failed"
+    | null;
+  wirexUserId: string | null;
+  message: string;
+}
+
 /** One user's Rain sunset, for the user page's card tab. */
 export interface UserRainSunsetState {
   /** Holds a Rain card, or a Rain verification that can no longer lead to one. */
