@@ -164,8 +164,17 @@ export function buildEdit(
   return { edit: edit as UpdateTurnkeyOtpSettings, problems };
 }
 
-/** Share of codes sent as typed by an older app build, or null with no codes. */
+/** Whether the counts were read. Unreadable counts are unknown, not zero. */
+export function usageMeasured(usage: TurnkeyOtpUsage): boolean {
+  return usage.available !== false;
+}
+
+/**
+ * Share of codes sent as typed by an older app build, or null with no codes
+ * or when the counts could not be read.
+ */
 export function olderBuildShare(usage: TurnkeyOtpUsage): number | null {
+  if (!usageMeasured(usage)) return null;
   const { encrypted, bridged, refused } = usage.totals;
   const total = encrypted + bridged + refused;
   return total ? (bridged + refused) / total : null;
