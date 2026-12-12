@@ -3724,6 +3724,12 @@ export interface AdminReferralRewardRow {
   /** An admin re-evaluated it and put it back on track. */
   reinstatedAt?: string;
   reinstatedBy?: string;
+  /**
+   * A paid reward whose clawback stood down: its spend fell under the bar
+   * with no refund to explain it, and the program holds such drops.
+   */
+  clawbackHeldAt?: string;
+  clawbackHeldReason?: string;
   /** Reversed and expired rewards can be put back through the rules. */
   canReevaluate: boolean;
   /**
@@ -5082,6 +5088,12 @@ export interface ReferralSpendRuleSettings {
   minMerchantSpendUsd: number;
   activityCheckEnabled: boolean;
   activityMinPurchaseUsd: number;
+  /**
+   * Hold a reward for review — instead of voiding it before payout or clawing
+   * it back after — when its spend falls under the bar with no refund on any
+   * of the friend's cards to explain it. Absent from a backend that predates it.
+   */
+  holdUnexplainedSpendDrops?: boolean;
 }
 
 export interface AntiAbuseConfig {

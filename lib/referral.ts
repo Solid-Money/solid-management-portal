@@ -84,6 +84,8 @@ export function reviewReasonLabel(reason: string): string {
       return "Referrer blocked (hold)";
     case "velocity_over_monthly_threshold":
       return "Referrer over the monthly threshold";
+    case "spend_drop_unexplained":
+      return "Spend fell under the bar with no refund to explain it — approve as goodwill to pay, or reject";
     default:
       return reason;
   }

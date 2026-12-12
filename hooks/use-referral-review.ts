@@ -7,6 +7,8 @@ import {
 
 import api from "@/lib/api";
 import type {
+  DebtRefundPreview,
+  DebtRefundResult,
   ReferralBlockedReferrerRow,
   ReferralBlockMode,
   ReferralBlockResult,
@@ -172,6 +174,46 @@ export function useStartRecheck() {
     onSettled: () => {
       void queryClient.invalidateQueries({
         queryKey: [...REVIEW_KEY, "rechecks"],
+      });
+    },
+  });
+}
+
+/**
+ * What paying back these debts would send — read fresh each time it is
+ * shown, never from cache, since it is what the admin confirms against.
+ */
+export function useDebtRefundPreview(debtIds: string[], enabled: boolean) {
+  return useQuery<DebtRefundPreview>({
+    queryKey: [...REVIEW_KEY, "debt-refund-preview", [...debtIds].sort()],
+    queryFn: async () =>
+      (
+        await api.post<DebtRefundPreview>(`${BASE}/debt-refunds/preview`, {
+          debtIds,
+        })
+      ).data,
+    enabled: enabled && debtIds.length > 0,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+/** Pay back what was netted under debts that were never owed. Sends money. */
+export function useRefundDebts() {
+  const queryClient = useQueryClient();
+  return useMutation<
+    DebtRefundResult,
+    Error,
+    { debtIds: string[]; reason: string }
+  >({
+    mutationFn: async (body) =>
+      (await api.post<DebtRefundResult>(`${BASE}/debt-refunds`, body)).data,
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["user-referrals-v4"] });
+      void queryClient.invalidateQueries({ queryKey: ["user-audit-log"] });
+      void queryClient.invalidateQueries({
+        queryKey: [...REVIEW_KEY, "debt-refund-preview"],
       });
     },
   });

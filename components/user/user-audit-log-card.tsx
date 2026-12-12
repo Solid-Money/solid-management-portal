@@ -71,6 +71,10 @@ const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
       label: "Referral reward re-checked",
       variant: "warning",
     },
+    referral_debt_refunded: {
+      label: "Referral debt paid back",
+      variant: "success",
+    },
     referral_referrer_blocked: {
       label: "Blocked from referral rewards",
       variant: "danger",
