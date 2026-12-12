@@ -112,7 +112,12 @@ function BridgeForm({
   const shownText =
     amountText ?? (suggested > BigInt(0) ? formatPlain(suggested, funds.decimals) : "");
   const amount = parseUnits(shownText, funds.decimals);
-  const confirm = useConfirmedAction();
+  const confirm = useConfirmedAction<{
+    tokenId: string;
+    fromChain: number;
+    toChain: number;
+    amount: string;
+  }>();
 
   const bridge = useMutation({
     mutationFn: bridgeVaultFunds,
@@ -231,10 +236,15 @@ function BridgeForm({
       )}
 
       <ConfirmationModal
-        isOpen={confirm.isOpen && source !== null && amount !== null}
+        isOpen={
+          confirm.isOpen &&
+          (confirm.sent !== null || (source !== null && amount !== null))
+        }
         title={`Bridge to ${chainName(queueChainId)}?`}
         message={
-          source && amount !== null ? (
+          confirm.sent ? (
+            <SentRequestNote summary={confirm.sent.summary} />
+          ) : source && amount !== null ? (
             <div className="space-y-2 text-sm text-gray-700">
               <p>
                 Sends {formatUnits(amount, funds.decimals, 6)} {funds.symbol} from
@@ -252,14 +262,19 @@ function BridgeForm({
         confirmText="Bridge"
         confirmDisabled={bridge.isPending}
         onConfirm={() => {
-          if (!source || amount === null || !confirm.actionId) return;
-          bridge.mutate({
-            tokenId: funds.tokenId,
-            fromChain: source.chainId,
-            toChain: queueChainId,
-            amount: amount.toString(),
-            actionId: confirm.actionId,
-          });
+          if (!confirm.sent && (!source || amount === null)) return;
+          const body = confirm.submit(() => ({
+            payload: {
+              tokenId: funds.tokenId,
+              fromChain: source!.chainId,
+              toChain: queueChainId,
+              amount: amount!.toString(),
+            },
+            summary: [
+              `Bridge ${formatUnits(amount, funds.decimals, 6)} ${funds.symbol} from the ${chainName(source!.chainId)} vault to the ${chainName(queueChainId)} vault`,
+            ],
+          }));
+          if (body) bridge.mutate(body);
         }}
         onCancel={confirm.close}
       />
@@ -283,7 +298,10 @@ function ProtocolPicker({
   const [targetText, setTargetText] = useState<string | null>(null);
   // Per-protocol percentages the admin typed over the computed one.
   const [overrides, setOverrides] = useState<Record<string, string>>({});
-  const confirm = useConfirmedAction();
+  const confirm = useConfirmedAction<{
+    tokenId: string;
+    withdrawals: Array<{ protocolId: string; share: number }>;
+  }>();
 
   const target =
     targetText === null ? shortfall : parseUnits(targetText, funds.decimals);
@@ -493,9 +511,12 @@ function ProtocolPicker({
       ) : null}
 
       <ConfirmationModal
-        isOpen={confirm.isOpen && !invalid}
+        isOpen={confirm.isOpen && (confirm.sent !== null || !invalid)}
         title="Withdraw from these protocols?"
         message={
+          confirm.sent ? (
+            <SentRequestNote summary={confirm.sent.summary} />
+          ) : (
           <div className="space-y-2 text-sm text-gray-700">
             <ul className="list-disc pl-5">
               {plan.map((row) => (
@@ -520,23 +541,51 @@ function ProtocolPicker({
               </p>
             ) : null}
           </div>
+          )
         }
         confirmText="Withdraw"
         confirmDisabled={withdraw.isPending}
         onConfirm={() => {
-          if (!confirm.actionId) return;
-          withdraw.mutate({
-            tokenId: funds.tokenId,
-            withdrawals: plan.map((row) => ({
-              protocolId: row.protocol.protocolId,
-              share: row.bps as number,
-            })),
-            actionId: confirm.actionId,
-          });
+          if (!confirm.sent && invalid) return;
+          const body = confirm.submit(() => ({
+            payload: {
+              tokenId: funds.tokenId,
+              withdrawals: plan.map((row) => ({
+                protocolId: row.protocol.protocolId,
+                share: row.bps as number,
+              })),
+            },
+            summary: plan.map(
+              (row) =>
+                `${row.protocol.title ?? row.protocol.name} on ${chainName(row.protocol.chainId)}: ${bpsToPercentText(row.bps as number)}% ≈ ${formatUnits(row.amount, funds.decimals)} ${funds.symbol}`
+            ),
+          }));
+          if (body) withdraw.mutate(body);
         }}
         onCancel={confirm.close}
       />
     </section>
+  );
+}
+
+/**
+ * What a confirmation shows once its answer was lost: the request exactly as
+ * sent, which Confirm resends unchanged under the same action id.
+ */
+function SentRequestNote({ summary }: { summary: string[] }) {
+  return (
+    <div className="space-y-2 text-sm text-gray-700">
+      <p className="text-amber-800">
+        The answer to this request was lost, so it may already have gone
+        through. Confirm resends exactly this request, which the backend runs
+        at most once; the page&apos;s current figures are not used.
+      </p>
+      <ul className="list-disc pl-5">
+        {summary.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

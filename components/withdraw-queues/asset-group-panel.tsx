@@ -49,7 +49,7 @@ export default function AssetGroupPanel({
   canAct: boolean;
 }) {
   const queryClient = useQueryClient();
-  const confirm = useConfirmedAction();
+  const confirm = useConfirmedAction<{ solverId: string; assetOut: string }>();
   const [result, setResult] = useState<ProposeSolveResult | null>(null);
   const { asset } = group;
 
@@ -73,13 +73,23 @@ export default function AssetGroupPanel({
         c.chainId === queue.chainId &&
         c.tokenAddress?.toLowerCase() === asset.address.toLowerCase()
     );
-  // What a new proposal replaces: the backend takes the nonce of a waiting
-  // solve in this asset (or of one whose asset it cannot read).
-  const replacing = queue.pendingSolves.filter(
+  // What the backend does with the solves waiting in the Safe: one in this
+  // asset still short of signatures is replaced at its nonce; one it cannot
+  // judge (asset or signature count unreadable) or one fully signed blocks
+  // the proposal until it is executed or rejected. Other assets are left be.
+  const sameAsset = queue.pendingSolves.filter(
     (p) => !p.assetOut || p.assetOut.toLowerCase() === asset.address.toLowerCase()
   );
-  const replacedNonce = replacing.length
-    ? Math.min(...replacing.map((p) => p.nonce))
+  const blocking = sameAsset.filter(
+    (p) =>
+      !p.assetOut ||
+      p.confirmations === null ||
+      p.confirmationsRequired === null ||
+      p.confirmations >= p.confirmationsRequired
+  );
+  const replaceable = sameAsset.filter((p) => !blocking.includes(p));
+  const replacedNonce = replaceable.length
+    ? Math.min(...replaceable.map((p) => p.nonce))
     : null;
 
   return (
@@ -219,7 +229,13 @@ export default function AssetGroupPanel({
               on {chainName(queue.chainId)} for signatures. Owed:{" "}
               {formatUnits(group.matured.owed, asset.decimals)} {asset.symbol}.
             </p>
-            {replacedNonce !== null ? (
+            {blocking.length > 0 ? (
+              <p className="text-red-700">
+                A solve at Safe nonce {blocking.map((p) => p.nonce).join(", ")}{" "}
+                is fully signed, or cannot be read: the proposal will be
+                refused until it is executed or rejected in the Safe.
+              </p>
+            ) : replacedNonce !== null ? (
               <p className="text-amber-800">
                 An unsigned solve is waiting at Safe nonce {replacedNonce}. The
                 new proposal takes that nonce, so once either executes the
@@ -232,12 +248,11 @@ export default function AssetGroupPanel({
         confirmText="Propose"
         confirmDisabled={propose.isPending}
         onConfirm={() => {
-          if (!confirm.actionId) return;
-          propose.mutate({
-            solverId: queue.solverId,
-            assetOut: asset.address,
-            actionId: confirm.actionId,
-          });
+          const body = confirm.submit(() => ({
+            payload: { solverId: queue.solverId, assetOut: asset.address },
+            summary: [],
+          }));
+          if (body) propose.mutate(body);
         }}
         onCancel={confirm.close}
       />
