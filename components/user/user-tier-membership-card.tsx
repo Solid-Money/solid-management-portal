@@ -13,7 +13,9 @@ import {
 } from "@/types";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import EndTierMembershipDialog from "@/components/user/end-tier-membership-dialog";
 import ReevaluateTierLockDialog from "@/components/user/reevaluate-tier-lock-dialog";
+import UserTierRefunds from "@/components/user/user-tier-refunds";
 
 const TIER_VARIANT: Record<string, "info" | "success"> = {
   prime: "info",
@@ -35,6 +37,13 @@ const STATUS_LABEL: Record<TierSubscriptionStatus, string> = {
   expired: "Ended",
   replaced: "Replaced by upgrade",
 };
+
+/** Statuses that still grant the tier, and so can be ended early. */
+const OPEN_STATUSES = new Set<TierSubscriptionStatus>([
+  "active",
+  "past_due",
+  "cancelled",
+]);
 
 const STATUS_VARIANT: Record<
   TierSubscriptionStatus,
@@ -145,6 +154,11 @@ function SubscriptionRow({
         {formatDateTime(subscription.currentPeriodEnd)}
       </span>
       {replaced && <span className="text-gray-500">{replaced}</span>}
+      {subscription.endedEarlyAt && (
+        <span className="text-gray-500">
+          Ended early by support {formatDateTime(subscription.endedEarlyAt)}
+        </span>
+      )}
       {subscription.failedAttempts > 0 && (
         <span className="text-amber-700">
           {subscription.failedAttempts} failed charge
@@ -291,11 +305,18 @@ export default function UserTierMembershipCard({
 
             {subscription ? (
               <div className="rounded-md border border-gray-200 p-3">
-                <div className="mb-2 flex items-center gap-2 text-sm font-medium text-gray-900">
+                <div className="mb-2 flex flex-wrap items-center gap-2 text-sm font-medium text-gray-900">
                   Paid membership
                   <Badge variant={STATUS_VARIANT[subscription.status] ?? "muted"}>
                     {STATUS_LABEL[subscription.status] ?? subscription.status}
                   </Badge>
+                  {/* Ends it now and records the refund owed; the member can
+                      only cancel at period end themselves. */}
+                  {OPEN_STATUSES.has(subscription.status) && (
+                    <span className="ml-auto">
+                      <EndTierMembershipDialog userId={userId} />
+                    </span>
+                  )}
                 </div>
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-3 @lg:grid-cols-4">
                   <Stat label="Tier" value={subscription.tier} />
@@ -342,8 +363,25 @@ export default function UserTierMembershipCard({
                 )}
               </div>
             ) : (
-              <p className="text-sm text-gray-500">No paid membership.</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm text-gray-500">No paid membership.</p>
+                {/* A membership ended early whose refund was not recorded
+                    (the end went through, the record did not) is finished
+                    from the same dialog: its preview finds that membership. */}
+                {membership?.history.some(
+                  (row) => row.status === "expired" && row.endedEarlyAt,
+                ) && (
+                  <span className="ml-auto">
+                    <EndTierMembershipDialog
+                      userId={userId}
+                      label="Record a missed refund"
+                    />
+                  </span>
+                )}
+              </div>
             )}
+
+            <UserTierRefunds userId={userId} />
 
             {membership && membership.history.length > 0 && (
               <div>

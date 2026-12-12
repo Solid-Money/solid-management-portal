@@ -311,6 +311,18 @@ const CONFIG_ENTRIES: SearchEntry[] = [
   section("/general-config#rain-rtf", "Rain Real-Time Funding", "Config › General", Zap, {
     keywords: ["rtf", "rain", "authorization", "card funding"],
   }),
+  section("/general-config#card-issuer-closure", "Card partner closures", "Config › General", CreditCard, {
+    description: "Wording and webhook switch for accounts Wirex closed or blocked",
+    keywords: ["wirex", "closed", "deleted", "blocked", "issuer", "country", "card reorder"],
+  }),
+  section("/general-config#tier-refunds", "Tier membership refunds", "Config › General", BadgeDollarSign, {
+    description: "Refund policy, push wording and refunds still owed",
+    keywords: ["refund", "prime", "ultra", "membership", "owed", "payout", "prorated"],
+  }),
+  section("/bulk#card-issuer-repair", "Mislabelled card failures", "Config › Bulk", CreditCard, {
+    description: "Re-check card failures recorded as “not available in your country” against Wirex",
+    keywords: ["wirex", "country not supported", "closed", "deleted", "repair", "bulk"],
+  }),
   section("/bulk#stuck-cashback", "Stuck cashback", "Config › Bulk", BadgeDollarSign, {
     description: "Re-send cashback that gave up after five payout attempts",
     keywords: ["permanently failed", "failed cashback", "re-send", "retry", "payout", "bulk"],
@@ -438,6 +450,7 @@ const USER_TARGETS: UserTarget[] = [
 
   { key: "freeze-card", kind: "action", label: "Freeze or unfreeze card", tab: "card", anchor: "user-card", icon: Snowflake, keywords: ["lock card", "block card"] },
   { key: "issue-card", kind: "action", label: "Issue or replace card", tab: "card", anchor: "user-card", icon: CreditCard, keywords: ["new card", "reissue", "compromised", "cancel card"] },
+  { key: "card-issuer-recheck", kind: "action", label: "Re-check card partner account", tab: "card", anchor: "user-card", icon: ShieldCheck, keywords: ["wirex", "closed by issuer", "deleted", "blocked", "not available in your country", "country not supported", "reorder"] },
   { key: "unblock-spend", kind: "action", label: "Unblock card spend", tab: "card", anchor: "user-card", icon: ShieldCheck, keywords: ["spend block", "arrears", "sweep failed"] },
   { key: "card-holds", kind: "action", label: "Release card hold or collect settlement", tab: "card", anchor: "user-card", icon: Receipt, keywords: ["hold", "uncollected", "settlement"] },
   { key: "reset-kyc", kind: "action", label: "Reset KYC", tab: "card", anchor: "user-kyc", icon: RefreshCw, keywords: ["redo verification", "kyc retry"] },
@@ -446,6 +459,8 @@ const USER_TARGETS: UserTarget[] = [
   { key: "reevaluate-cashback", kind: "action", label: "Re-evaluate failed cashback", tab: "rewards", anchor: "user-rewards-cashback", icon: RefreshCw, keywords: ["retry cashback", "missing cashback"] },
   { key: "gift-trial", kind: "action", label: "Gift a tier trial", tab: "rewards", anchor: "user-tier-trial", icon: Sparkles, keywords: ["prime", "ultra", "extend", "revoke"] },
   { key: "reevaluate-tier", kind: "action", label: "Re-evaluate tier lock", tab: "rewards", anchor: "user-tier", icon: RefreshCw, keywords: ["tier lock", "downgrade"] },
+  { key: "end-tier-membership", kind: "action", label: "End membership and refund", tab: "rewards", anchor: "user-tier", icon: BadgeDollarSign, keywords: ["cancel membership", "refund", "prime", "ultra", "prorated", "money back"] },
+  { key: "record-tier-refund", kind: "action", label: "Record membership refund payout", tab: "rewards", anchor: "user-tier", icon: BadgeDollarSign, keywords: ["refund paid", "payout", "transaction hash"] },
   { key: "reevaluate-tier-balance", kind: "action", label: "Re-evaluate Hold in Earn route", tab: "rewards", anchor: "user-tier-balance", icon: RefreshCw, keywords: ["earn balance", "prime", "ultra", "grace"] },
   { key: "reevaluate-referral", kind: "action", label: "Re-evaluate referral reward", tab: "rewards", anchor: "user-referrals", icon: RefreshCw, keywords: ["referral reward", "reversed", "expired"] },
   { key: "recover-account", kind: "action", label: "Recover closed account", tab: "overview", anchor: "user-profile", icon: LifeBuoy, keywords: ["reopen", "deleted account", "undelete"] },

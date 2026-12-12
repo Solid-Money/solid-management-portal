@@ -1852,6 +1852,11 @@ export interface TierSubscriptionView {
   replacedAt?: string | null;
   /** The id of the membership that replaced it. */
   replacedBy?: string | null;
+  /**
+   * When support ended this membership before its period was up (Users →
+   * Tier membership → End & refund). Absent from a backend older than it.
+   */
+  endedEarlyAt?: string | null;
   currentPeriodStart: string;
   currentPeriodEnd: string;
   /** When the next renewal is attempted. Null once it will not renew. */

@@ -28,6 +28,7 @@ import RelinkCardDialog from "@/components/user/relink-card-dialog";
 import UnblockCardSpendDialog from "@/components/user/unblock-card-spend-dialog";
 import CardHoldsSection from "@/components/user/card-holds-section";
 import CardUncollectedSection from "@/components/user/card-uncollected-section";
+import CardIssuerRecheckDialog from "@/components/user/card-issuer-recheck-dialog";
 
 const PROVIDER_LABELS: Record<string, string> = {
   rain: "Rain",
@@ -431,6 +432,10 @@ export default function UserCardPanel({
             {!isLoading && !card?.hasCard && (
               <RelinkCardDialog userId={userId} username={username} />
             )}
+            {/* Offered with or without a card: a cardholder whose account
+                Wirex closed has none, and "not available in your country"
+                on a card that was issued before is the question it answers. */}
+            {!isLoading && <CardIssuerRecheckDialog userId={userId} />}
             {!isLoading && (
               <IssueCardDialog
                 userId={userId}
