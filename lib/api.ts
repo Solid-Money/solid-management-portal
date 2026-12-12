@@ -85,6 +85,17 @@ import {
   CashbackBandsUserView,
 } from "@/types";
 
+import type {
+  BrevoListPurpose,
+  BrevoListSyncOverview,
+  BrevoListSyncPatch,
+  BrevoListSyncPreview,
+  BrevoListSyncRunPreview,
+  BrevoListSyncRunRequest,
+  BrevoListSyncSaveRequest,
+  CohortEmailExport,
+} from "@/types/brevo-sync";
+
 declare module "axios" {
   interface AxiosRequestConfig {
     /**
@@ -1474,10 +1485,63 @@ export const sendTierEmail = (tier: number, templateId: number) =>
 export const getLatestCohortSnapshots = () =>
   api.get("/admin/v1/cohort-snapshots/latest");
 
-export const getCohortEmails = (cohortId: string) =>
-  api.get(`/admin/v1/cohort-snapshots/${cohortId}/emails`);
+/**
+ * A cohort's addresses under the rules of a Brevo list of `purpose`:
+ * `marketing` holds only open accounts whose owners agreed to marketing,
+ * `service` every open account (account notices only).
+ */
+export const getCohortEmails = (cohortId: string, purpose: BrevoListPurpose) =>
+  api.get<CohortEmailExport>(
+    `/admin/v1/cohort-snapshots/${encodeURIComponent(cohortId)}/emails`,
+    { params: { purpose } },
+  );
 
 export const triggerCohortSnapshots = () =>
   api.post("/admin/v1/cohort-snapshots/trigger");
+
+// --- Cohorts → Brevo list sync ----------------------------------------------
+
+/** The sync settings, the cohorts they can map, and the last run. */
+export const getBrevoListSync = () =>
+  api.get<{ data: BrevoListSyncOverview }>(
+    "/admin/v1/cohort-snapshots/brevo-sync",
+  );
+
+/**
+ * What saving these changes would do to every list, without saving. Reads
+ * every enabled list from Brevo, so it can take a few seconds.
+ */
+export const previewBrevoListSync = (patch: BrevoListSyncPatch) =>
+  api.post<{ data: BrevoListSyncPreview }>(
+    "/admin/v1/cohort-snapshots/brevo-sync/preview",
+    patch,
+  );
+
+/**
+ * Save exactly what was previewed, quoting its `revision` and
+ * `confirmation`. 409: the settings changed since, or this is not the change
+ * that was previewed. The admin comes from the Firebase token server-side.
+ */
+export const saveBrevoListSync = (body: BrevoListSyncSaveRequest) =>
+  api.patch<{ data: BrevoListSyncOverview }>(
+    "/admin/v1/cohort-snapshots/brevo-sync",
+    body,
+  );
+
+/** What a run now would add and remove, without running. */
+export const previewBrevoListSyncRun = () =>
+  api.post<{ data: BrevoListSyncRunPreview }>(
+    "/admin/v1/cohort-snapshots/brevo-sync/run-preview",
+  );
+
+/**
+ * Start a previewed run. It runs in the background; its outcome shows as
+ * `lastRun` on the overview. 409: settings moved, or a run is going.
+ */
+export const runBrevoListSync = (body: BrevoListSyncRunRequest) =>
+  api.post<{ data: BrevoListSyncOverview }>(
+    "/admin/v1/cohort-snapshots/brevo-sync/run",
+    body,
+  );
 
 export default api;
