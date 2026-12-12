@@ -20,17 +20,26 @@ export const getWithdrawQueues = () =>
     .get<WithdrawQueuesView>(BASE, { quietErrors: true })
     .then((r) => r.data);
 
-export const proposeSolve = (solverId: string, assetOut: string) =>
+/**
+ * The three actions carry `actionId`, one per confirmation: the backend acts
+ * once per id and answers a repeat with the first result.
+ */
+export const proposeSolve = (input: {
+  solverId: string;
+  assetOut: string;
+  actionId: string;
+}) =>
   api
     .post<ProposeSolveResult>(
-      `${BASE}/${encodeURIComponent(solverId)}/propose`,
-      { assetOut }
+      `${BASE}/${encodeURIComponent(input.solverId)}/propose`,
+      { assetOut: input.assetOut, actionId: input.actionId }
     )
     .then((r) => r.data);
 
 export const withdrawFromProtocols = (input: {
   tokenId: string;
   withdrawals: Array<{ protocolId: string; share: number }>;
+  actionId: string;
 }) =>
   api
     .post<StartedVaultFundsRun>(`${BASE}/withdraw-from-protocols`, input)
@@ -41,6 +50,7 @@ export const bridgeVaultFunds = (input: {
   fromChain: number;
   toChain: number;
   amount: string;
+  actionId: string;
 }) =>
   api.post<StartedVaultFundsRun>(`${BASE}/bridge`, input).then((r) => r.data);
 

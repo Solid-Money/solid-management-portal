@@ -41,6 +41,7 @@ import {
 import type { VaultFundsView } from "@/types/withdraw-queues";
 
 import { WITHDRAW_QUEUES_KEY } from "./query-keys";
+import { useConfirmedAction } from "./use-confirmed-action";
 
 /**
  * Ways to raise a queue's chain balance when its vault cannot pay: bridge
@@ -111,24 +112,27 @@ function BridgeForm({
   const shownText =
     amountText ?? (suggested > BigInt(0) ? formatPlain(suggested, funds.decimals) : "");
   const amount = parseUnits(shownText, funds.decimals);
-  const [confirming, setConfirming] = useState(false);
+  const confirm = useConfirmedAction();
 
   const bridge = useMutation({
     mutationFn: bridgeVaultFunds,
     onSuccess: ({ run }) => {
+      confirm.close();
       toast.success("Bridge started", { description: run.summary });
       setAmountText(null);
       void queryClient.invalidateQueries({ queryKey: WITHDRAW_QUEUES_KEY });
     },
-    onSettled: () => setConfirming(false),
+    onError: confirm.settleError,
   });
 
   const inTransit = toBigInt(queueChain?.inboundInTransit);
   const queueChainSupported = queueChain?.bridgeSupported ?? false;
+  // A refresh can take the picked chain off the list: no source, no bridge.
   const invalid =
+    source === null ||
     amount === null ||
     amount <= BigInt(0) ||
-    (source !== null && amount > toBigInt(source.idle));
+    amount > toBigInt(source.idle);
 
   return (
     <section className="space-y-3">
@@ -212,7 +216,7 @@ function BridgeForm({
           </div>
           <Button
             disabled={!canAct || invalid || bridge.isPending || inTransit > BigInt(0)}
-            onClick={() => setConfirming(true)}
+            onClick={confirm.open}
           >
             {bridge.isPending ? <Loader2 className="animate-spin" /> : null}
             Bridge
@@ -227,7 +231,7 @@ function BridgeForm({
       )}
 
       <ConfirmationModal
-        isOpen={confirming && source !== null && amount !== null}
+        isOpen={confirm.isOpen && source !== null && amount !== null}
         title={`Bridge to ${chainName(queueChainId)}?`}
         message={
           source && amount !== null ? (
@@ -248,15 +252,16 @@ function BridgeForm({
         confirmText="Bridge"
         confirmDisabled={bridge.isPending}
         onConfirm={() => {
-          if (!source || amount === null) return;
+          if (!source || amount === null || !confirm.actionId) return;
           bridge.mutate({
             tokenId: funds.tokenId,
             fromChain: source.chainId,
             toChain: queueChainId,
             amount: amount.toString(),
+            actionId: confirm.actionId,
           });
         }}
-        onCancel={() => setConfirming(false)}
+        onCancel={confirm.close}
       />
     </section>
   );
@@ -278,7 +283,7 @@ function ProtocolPicker({
   const [targetText, setTargetText] = useState<string | null>(null);
   // Per-protocol percentages the admin typed over the computed one.
   const [overrides, setOverrides] = useState<Record<string, string>>({});
-  const [confirming, setConfirming] = useState(false);
+  const confirm = useConfirmedAction();
 
   const target =
     targetText === null ? shortfall : parseUnits(targetText, funds.decimals);
@@ -317,12 +322,13 @@ function ProtocolPicker({
   const withdraw = useMutation({
     mutationFn: withdrawFromProtocols,
     onSuccess: ({ run }) => {
+      confirm.close();
       toast.success("Withdraw started", { description: run.summary });
       setPicked(new Set());
       setOverrides({});
       void queryClient.invalidateQueries({ queryKey: WITHDRAW_QUEUES_KEY });
     },
-    onSettled: () => setConfirming(false),
+    onError: confirm.settleError,
   });
 
   const toggle = (protocolId: string, on: boolean) =>
@@ -478,7 +484,7 @@ function ProtocolPicker({
           ) : null}
           <Button
             disabled={!canAct || invalid || withdraw.isPending}
-            onClick={() => setConfirming(true)}
+            onClick={confirm.open}
           >
             {withdraw.isPending ? <Loader2 className="animate-spin" /> : null}
             Withdraw
@@ -487,7 +493,7 @@ function ProtocolPicker({
       ) : null}
 
       <ConfirmationModal
-        isOpen={confirming && !invalid}
+        isOpen={confirm.isOpen && !invalid}
         title="Withdraw from these protocols?"
         message={
           <div className="space-y-2 text-sm text-gray-700">
@@ -517,16 +523,18 @@ function ProtocolPicker({
         }
         confirmText="Withdraw"
         confirmDisabled={withdraw.isPending}
-        onConfirm={() =>
+        onConfirm={() => {
+          if (!confirm.actionId) return;
           withdraw.mutate({
             tokenId: funds.tokenId,
             withdrawals: plan.map((row) => ({
               protocolId: row.protocol.protocolId,
               share: row.bps as number,
             })),
-          })
-        }
-        onCancel={() => setConfirming(false)}
+            actionId: confirm.actionId,
+          });
+        }}
+        onCancel={confirm.close}
       />
     </section>
   );

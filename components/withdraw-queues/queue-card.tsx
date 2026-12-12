@@ -123,7 +123,7 @@ export default function QueueCard({
       {queue.expiredCount > 0 || queue.untrackedCount > 0 ? (
         <p className="text-xs text-gray-500">
           {queue.expiredCount > 0
-            ? `${queue.expiredCount} request${queue.expiredCount === 1 ? " is" : "s are"} past the deadline and cannot be solved: the cancel run (06:00 and 18:00 UTC) returns their shares. `
+            ? `${queue.expiredCount} request${queue.expiredCount === 1 ? " is" : "s are"} past the deadline and cannot be solved: the solver's twice-daily cancel run returns their shares. `
             : ""}
           {queue.untrackedCount > 0
             ? `${queue.untrackedCount} request${queue.untrackedCount === 1 ? " was" : "s were"} made while on-chain tracking was off; their details are unknown here.`

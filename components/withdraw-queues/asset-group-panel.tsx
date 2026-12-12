@@ -30,6 +30,7 @@ import type {
 } from "@/types/withdraw-queues";
 
 import FreeFundsPanel from "./free-funds-panel";
+import { useConfirmedAction } from "./use-confirmed-action";
 import { WITHDRAW_QUEUES_KEY } from "./query-keys";
 
 /**
@@ -48,17 +49,18 @@ export default function AssetGroupPanel({
   canAct: boolean;
 }) {
   const queryClient = useQueryClient();
-  const [confirming, setConfirming] = useState(false);
+  const confirm = useConfirmedAction();
   const [result, setResult] = useState<ProposeSolveResult | null>(null);
   const { asset } = group;
 
   const propose = useMutation({
-    mutationFn: () => proposeSolve(queue.solverId, asset.address),
+    mutationFn: proposeSolve,
     onSuccess: (proposed) => {
+      confirm.close();
       setResult(proposed);
       void queryClient.invalidateQueries({ queryKey: WITHDRAW_QUEUES_KEY });
     },
-    onSettled: () => setConfirming(false),
+    onError: confirm.settleError,
   });
 
   const shortfall = toBigInt(group.shortfall);
@@ -104,7 +106,7 @@ export default function AssetGroupPanel({
           )}
           <Button
             disabled={!canAct || !group.covered || propose.isPending}
-            onClick={() => setConfirming(true)}
+            onClick={confirm.open}
           >
             {propose.isPending ? (
               <Loader2 className="animate-spin" />
@@ -207,7 +209,7 @@ export default function AssetGroupPanel({
       ) : null}
 
       <ConfirmationModal
-        isOpen={confirming}
+        isOpen={confirm.isOpen}
         title={`Propose a solve of ${group.matured.count} request${group.matured.count === 1 ? "" : "s"}?`}
         message={
           <div className="space-y-2 text-sm text-gray-700">
@@ -229,8 +231,15 @@ export default function AssetGroupPanel({
         }
         confirmText="Propose"
         confirmDisabled={propose.isPending}
-        onConfirm={() => propose.mutate()}
-        onCancel={() => setConfirming(false)}
+        onConfirm={() => {
+          if (!confirm.actionId) return;
+          propose.mutate({
+            solverId: queue.solverId,
+            assetOut: asset.address,
+            actionId: confirm.actionId,
+          });
+        }}
+        onCancel={confirm.close}
       />
 
       <Dialog open={!!result} onOpenChange={(open) => !open && setResult(null)}>

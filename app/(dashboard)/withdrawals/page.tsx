@@ -77,13 +77,23 @@ export default function WithdrawalsPage() {
           <Loader2 className="h-6 w-6 animate-spin text-indigo-600" /> Reading
           every queue on its chain…
         </div>
-      ) : error || !data ? (
+      ) : !data ? (
         <p className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
           Could not load the withdrawal queues
           {error instanceof Error ? `: ${error.message}` : ""}.
         </p>
       ) : (
         <>
+          {/* A failed background refresh keeps the cards (and any form or
+              result open in them) on the last good read. */}
+          {error ? (
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              The latest refresh failed
+              {error instanceof Error ? ` (${error.message})` : ""}: showing
+              the read from {formatDateTime(data.checkedAt)}. Propose re-reads
+              the queue live, so it never acts on these figures.
+            </p>
+          ) : null}
           {data.fundsError ? (
             <p className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
               Could not read the vaults&apos; funds from the vault-manager (
