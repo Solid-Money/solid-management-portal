@@ -54,6 +54,10 @@ import {
   BulkReevaluateFailedCashbackResult,
   PartialRefundRestoreResult,
   PartialRefundVoidedList,
+  CategoryRecheckApplyResult,
+  CategoryRecheckFilters,
+  CategoryRecheckPlan,
+  SubscriptionMerchantSyncResult,
   StuckCashbackList,
   WithholdCashbackResult,
   TrialCashbackCorrectionPlan,
@@ -636,6 +640,52 @@ export const restorePartialRefundVoidedCashback = (
   api.post<{ data: PartialRefundRestoreResult }>(
     "/admin/v1/cashback/partial-refund-voided/restore",
     { cashbackIds, reason: reason || undefined },
+  );
+
+/**
+ * Held card cashback that today's subscription category list would have paid
+ * at a category rate. Read-only: nothing is written until an apply.
+ */
+export const previewCategoryRecheck = (filters: CategoryRecheckFilters) =>
+  api.post<{ data: CategoryRecheckPlan }>(
+    "/admin/v1/cashback/category-recheck/preview",
+    filters,
+  );
+
+/**
+ * Correct the rows approved in the preview: held rows become the subscription
+ * discount they should have been, paid rows (only when the preview included
+ * them) get a top-up. The backend recomputes the plan with the same filters
+ * first, so a row that changed since comes back as skipped.
+ */
+export const applyCategoryRecheck = (
+  filters: CategoryRecheckFilters,
+  cashbackIds: string[],
+  reason?: string,
+) =>
+  api.post<{ data: CategoryRecheckApplyResult }>(
+    "/admin/v1/cashback/category-recheck/apply",
+    { ...filters, cashbackIds, reason: reason || undefined },
+  );
+
+/**
+ * What it would take to bring the stored merchant aliases in line with the
+ * shipped list. Read-only.
+ */
+export const previewSubscriptionMerchantSync = () =>
+  api.post<SubscriptionMerchantSyncResult>(
+    "/admin/v1/rewards-config/subscription-discount/sync-merchants",
+    {},
+  );
+
+/**
+ * Write the ticked changes from the preview. The backend recomputes the plan
+ * against live config first and reports ids no longer in it as stale.
+ */
+export const applySubscriptionMerchantSync = (changeIds: string[]) =>
+  api.post<SubscriptionMerchantSyncResult>(
+    "/admin/v1/rewards-config/subscription-discount/sync-merchants",
+    { apply: true, changeIds },
   );
 
 /**
