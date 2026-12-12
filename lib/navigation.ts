@@ -1,5 +1,6 @@
 import {
   Activity,
+  ArrowDownToLine,
   BadgePercent,
   AlertTriangle,
   BarChart2,
@@ -230,6 +231,13 @@ export const NAV_GROUPS: NavGroup[] = [
         description:
           "Every production wallet's balance, refills and auto-refill",
         icon: Wallet,
+      },
+      {
+        href: "/withdrawals",
+        label: "Withdrawals",
+        description:
+          "Earn withdrawal queues: free funds in protocols or by bridge, then propose the solve to the Safe",
+        icon: ArrowDownToLine,
       },
       {
         href: "/stuck-transfers",

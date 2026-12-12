@@ -1,5 +1,6 @@
 import {
   Activity,
+  ArrowDownToLine,
   AlertTriangle,
   ArrowRightLeft,
   BadgeDollarSign,
@@ -226,6 +227,10 @@ const SUPPORT_ENTRIES: SearchEntry[] = [
 ];
 
 const TREASURY_ENTRIES: SearchEntry[] = [
+  action("/withdrawals", "Propose a withdrawal solve", "Treasury › Withdrawals", ArrowDownToLine, {
+    description: "Pay a queue's matured Earn withdrawals through the Safe",
+    keywords: ["solver", "solve", "queue", "earn", "safe", "sign", "bridge", "protocols", "soUSD", "soETH", "pending withdrawals", "cron"],
+  }),
   section("/wallets?tab=auto-refill", "Auto-refill runs", "Treasury › Wallets", Receipt, {
     description: "Every auto-refill sent from the master wallet, before and after",
     keywords: ["top up", "master wallet", "refills", "log"],
