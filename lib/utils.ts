@@ -153,6 +153,15 @@ export function getExplorerTxUrl(
   return `${base}/tx/${hash}`;
 }
 
+/** An address on its chain's explorer. No chain, or an unknown one, reads as Fuse. */
+export function getExplorerAddressUrl(
+  address: string,
+  chainId: number | null | undefined
+): string {
+  const base = EXPLORER_URLS[chainId ?? 122] ?? EXPLORER_URLS[122];
+  return `${base}/address/${address}`;
+}
+
 /**
  * A date and time in en-US, for the same reason as {@link formatUsd}: a
  * timestamp that reads `9/8/2026` for one operator and `08/09/2026` for another
