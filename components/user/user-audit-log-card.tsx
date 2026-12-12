@@ -19,6 +19,10 @@ type BadgeVariant = "warning" | "success" | "info" | "danger" | "muted";
 const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
   {
     account_recovered: { label: "Account recovered", variant: "success" },
+    card_spend_closure_block_lifted: {
+      label: "Leftover closure block lifted",
+      variant: "success",
+    },
     account_suspended: { label: "Account suspended", variant: "danger" },
     account_unsuspended: { label: "Suspension lifted", variant: "success" },
     account_security_closed: {
@@ -223,6 +227,19 @@ function detailFor(entry: AdminAuditEntry): string | null {
     const parts = [
       closedAt ? `closed ${formatDateTime(closedAt)}` : null,
       stillBlocked ? `card spend still blocked: ${stillBlocked}` : null,
+    ].filter(Boolean);
+    return parts.length ? parts.join(" · ") : null;
+  }
+
+  if (entry.action === "card_spend_closure_block_lifted") {
+    const declines = entry.metadata?.declinesInWindow;
+    const days = entry.metadata?.declineWindowDays;
+    const lastAt = stringField(entry, "lastDeclineAt");
+    const parts = [
+      typeof declines === "number" && typeof days === "number"
+        ? `${declines} decline${declines === 1 ? "" : "s"} in the ${days} days before`
+        : null,
+      lastAt ? `last ${formatDateTime(lastAt)}` : null,
     ].filter(Boolean);
     return parts.length ? parts.join(" · ") : null;
   }

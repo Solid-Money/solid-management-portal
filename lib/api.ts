@@ -130,6 +130,12 @@ import type {
   BulkRevokeResult,
   BulkSessionPreview,
 } from "@/types/bulk-session";
+import type {
+  CardSpendBlockList,
+  CardSpendBlockListQuery,
+  ClosureBlockLiftPreview,
+  LiftClosureBlockResult,
+} from "@/types/card-spend-blocks";
 
 const api = axios.create({
   baseURL:
@@ -364,6 +370,42 @@ export const setUserCardFreeze = (
 export const unblockCardSpend = (safeAddress: string) =>
   api.post<{ unblocked: boolean }>(
     `/admin/v1/cash-ops/safes/${safeAddress}/unblock`,
+  );
+
+/**
+ * Every card blocked from spending, the ones that need support first. Closed
+ * accounts, whose closure block is expected, only when `includeClosed` is set.
+ */
+export const getCardSpendBlocks = (query: CardSpendBlockListQuery) =>
+  api.get<{ data: CardSpendBlockList }>(`/admin/v1/users/card-spend-blocks`, {
+    params: {
+      ...(query.includeClosed ? { includeClosed: true } : {}),
+      ...(query.windowDays ? { windowDays: query.windowDays } : {}),
+    },
+    // The page shows its own error and a retry, so no second toast.
+    quietErrors: true,
+  });
+
+/**
+ * What lifting this user's leftover closure block would do, and whether it
+ * may. Read-only; the lift re-checks everything.
+ */
+export const getClosureBlockPreview = (userId: string, windowDays?: number) =>
+  api.get<{ data: ClosureBlockLiftPreview }>(
+    `/admin/v1/users/${userId}/card/closure-block`,
+    // The dialog shows its own error and a retry, so no second toast.
+    { params: windowDays ? { windowDays } : {}, quietErrors: true },
+  );
+
+/**
+ * Lift the card-spend block a closure left on an account that is open again.
+ * The admin identity comes from the Firebase token server-side, and the lift
+ * is written to the audit trail and posted to Slack with the reason.
+ */
+export const liftClosureBlock = (userId: string, reason: string) =>
+  api.post<{ data: LiftClosureBlockResult }>(
+    `/admin/v1/users/${userId}/card/closure-block/lift`,
+    { reason },
   );
 
 /**
