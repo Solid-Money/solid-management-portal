@@ -53,6 +53,7 @@ import {
   TIER_REFUND_SETTLE_OUTCOMES,
   TIER_REFUND_STATUS_LABEL,
   TIER_REFUND_STATUS_VARIANT,
+  tierRefundNotPaidCheckKey,
   tierRefundTxHashes,
   usd,
 } from "@/lib/tier-refunds";
@@ -245,16 +246,25 @@ export function TierRefundActions({
   const [action, setAction] = useState<Action | null>(null);
   const [reason, setReason] = useState("");
   const [outcome, setOutcome] = useState<TierRefundSettleOutcome | "">("");
-  const [checkedNotPaid, setCheckedNotPaid] = useState(false);
+  // The approval round the admin checked: taken when the dialog opens, and
+  // moved on only when they say they checked the refund again as it is now.
+  const [reviewedRound, setReviewedRound] = useState(0);
+  // The failure and transfers "none of them paid the user" was ticked for.
+  const [notPaidCheckedFor, setNotPaidCheckedFor] = useState<string | null>(
+    null,
+  );
   const needsNotPaidCheck = retryNeedsNotPaidCheck(refund);
+  const currentRound = refund.approvalRound ?? 0;
+  const roundChanged = action === "approve" && reviewedRound !== currentRound;
+  const notPaidCheckKey = tierRefundNotPaidCheckKey(refund);
+  const checkedNotPaid = notPaidCheckedFor === notPaidCheckKey;
 
   const mutation = useMutation({
     mutationFn: async (which: Action) => {
       if (which === "approve") {
-        // The round this refund was shown in: one that came back for
-        // approval since is refused, to be checked again as it is now.
-        return (await approveTierRefund(refund.id, refund.approvalRound ?? 0))
-          .data.data;
+        // The round the admin checked: one that came back for approval
+        // since is refused, to be checked again as it is now.
+        return (await approveTierRefund(refund.id, reviewedRound)).data.data;
       }
       if (which === "retry") {
         return (
@@ -275,7 +285,7 @@ export function TierRefundActions({
       setAction(null);
       setReason("");
       setOutcome("");
-      setCheckedNotPaid(false);
+      setNotPaidCheckedFor(null);
       void queryClient.invalidateQueries({ queryKey: ["tier-refunds"] });
       void queryClient.invalidateQueries({
         queryKey: ["user-tier-refunds", refund.userId],
@@ -306,7 +316,7 @@ export function TierRefundActions({
       setAction(null);
       setReason("");
       setOutcome("");
-      setCheckedNotPaid(false);
+      setNotPaidCheckedFor(null);
     }
   };
 
@@ -315,7 +325,10 @@ export function TierRefundActions({
       {approvable && (
         <Button
           size="sm"
-          onClick={() => setAction("approve")}
+          onClick={() => {
+            setReviewedRound(currentRound);
+            setAction("approve");
+          }}
           className="cursor-pointer"
         >
           <ShieldCheck className="h-3.5 w-3.5" />
@@ -395,6 +408,25 @@ export function TierRefundActions({
             <TierRefundTrail refund={refund} />
           </div>
 
+          {roundChanged && (
+            <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+              <p>
+                This refund came back for approval while this was open, with
+                something new to check (above). Check it again as it is now
+                before approving it.
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setReviewedRound(currentRound)}
+                disabled={mutation.isPending}
+                className="cursor-pointer"
+              >
+                I checked it again
+              </Button>
+            </div>
+          )}
+
           {action === "retry" && needsNotPaidCheck && (
             <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
               <p>
@@ -415,7 +447,9 @@ export function TierRefundActions({
                 <Checkbox
                   id={`not-paid-${refund.id}`}
                   checked={checkedNotPaid}
-                  onCheckedChange={(value) => setCheckedNotPaid(value === true)}
+                  onCheckedChange={(value) =>
+                    setNotPaidCheckedFor(value === true ? notPaidCheckKey : null)
+                  }
                   disabled={mutation.isPending}
                   className="mt-0.5"
                 />
@@ -504,6 +538,7 @@ export function TierRefundActions({
               onClick={() => action && mutation.mutate(action)}
               disabled={
                 mutation.isPending ||
+                roundChanged ||
                 (action === "reject" && !noteReady) ||
                 (action === "settle" && (!outcome || !noteReady)) ||
                 (action === "retry" && needsNotPaidCheck && !checkedNotPaid)

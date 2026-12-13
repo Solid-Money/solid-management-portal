@@ -7,6 +7,7 @@ import {
   canSettleTierRefund,
   formatTierRefundValue,
   retryNeedsNotPaidCheck,
+  tierRefundNotPaidCheckKey,
   tierRefundTxHashes,
   percent,
   shortAddress,
@@ -102,6 +103,27 @@ describe("tier refunds", () => {
         refund({ previousTxHashes: ["0xa", "0xb"], txHash: "0xb" }),
       ),
     ).toEqual(["0xa", "0xb"]);
+  });
+
+  it("asks for the explorer check again when another failure or transfer shows up", () => {
+    const failed = refund({
+      status: "failed",
+      failureKind: "replaced",
+      failedAt: "2026-12-03T10:00:00.000Z",
+      previousTxHashes: ["0xa"],
+      txHash: "0xb",
+    });
+    const key = tierRefundNotPaidCheckKey(failed);
+    expect(tierRefundNotPaidCheckKey({ ...failed })).toBe(key);
+    expect(
+      tierRefundNotPaidCheckKey({ ...failed, txHash: "0xc" }),
+    ).not.toBe(key);
+    expect(
+      tierRefundNotPaidCheckKey({
+        ...failed,
+        failedAt: "2026-12-03T11:00:00.000Z",
+      }),
+    ).not.toBe(key);
   });
 
   it("formats settings and amounts as the preview shows them", () => {

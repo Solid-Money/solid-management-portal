@@ -206,6 +206,15 @@ export function tierRefundTxHashes(refund: TierRefundView): string[] {
 }
 
 /**
+ * What "none of them paid the user" was ticked for: the failure and the
+ * transfers listed. A refresh that shows another failure or another
+ * transfer asks for the check again.
+ */
+export function tierRefundNotPaidCheckKey(refund: TierRefundView): string {
+  return `${refund.failedAt ?? ""}|${tierRefundTxHashes(refund).join(",")}`;
+}
+
+/**
  * Its transfer paid but its membership could not be ended for it, and new
  * refunds wait: "Settle as paid" records what the team decided.
  */
