@@ -94,6 +94,7 @@ export const CASHBACK_ASSET_BOUNDS = {
   maxSlippagePercent: [0.05, 5] as const,
   maxPriceGapPercent: [0.1, 50] as const,
   fuseMaxClaimUsd: [0, 100000] as const,
+  gasMarginPercent: [0, 200] as const,
   /** The most swaps a route may chain from USDC. */
   maxHops: 3,
   /** An Aero pool's tick spacing. */
@@ -126,6 +127,7 @@ export const CASHBACK_ASSET_PAYOUT_LABELS: Record<
   maxPriceGapPercent: "Max gap to market price",
   offHoursRule: "Stocks outside market hours",
   fuseMaxClaimUsd: "FUSE claim cap",
+  gasMarginPercent: "Gas margin over estimate",
   router: "Aero SwapRouter",
   quoter: "Aero Metaquoter",
   usdc: "USDC on Base",
@@ -920,11 +922,16 @@ export type CashbackAssetPayoutDraft = Omit<
   | "maxSlippagePercent"
   | "maxPriceGapPercent"
   | "fuseMaxClaimUsd"
+  | "gasMarginPercent"
   | "legacyPayoutsEndAt"
 > & {
   maxSlippagePercent: string;
   maxPriceGapPercent: string;
   fuseMaxClaimUsd: string;
+  /** "" from an older backend, which does not send it. */
+  gasMarginPercent: string;
+  /** The backend sends the gas margin: false from an older one, which is not sent it. */
+  supportsGasMargin: boolean;
   /** A `datetime-local` value read in UTC, "" for never. */
   legacyPayoutsEndAt: string;
   /** The backend sends the date: false from an older one, which is not sent it. */
@@ -979,6 +986,11 @@ export function toCashbackAssetDraft(
           maxSlippagePercent: String(config.payout.maxSlippagePercent),
           maxPriceGapPercent: String(config.payout.maxPriceGapPercent),
           fuseMaxClaimUsd: String(config.payout.fuseMaxClaimUsd),
+          gasMarginPercent:
+            config.payout.gasMarginPercent === undefined
+              ? ""
+              : String(config.payout.gasMarginPercent),
+          supportsGasMargin: config.payout.gasMarginPercent !== undefined,
           legacyPayoutsEndAt: isoToUtcInput(config.payout.legacyPayoutsEndAt),
           supportsCutoff: config.payout.legacyPayoutsEndAt !== undefined,
         }
@@ -1297,7 +1309,9 @@ function payoutErrors(
       errors[`payout.${field}`] = "A contract address (0x…).";
     }
   }
-  const percent = (field: "maxSlippagePercent" | "maxPriceGapPercent") => {
+  const percent = (
+    field: "maxSlippagePercent" | "maxPriceGapPercent" | "gasMarginPercent",
+  ) => {
     const [min, max] = CASHBACK_ASSET_BOUNDS[field];
     const text = payout[field].trim();
     const value = Number(text);
@@ -1307,6 +1321,7 @@ function payoutErrors(
   };
   percent("maxSlippagePercent");
   percent("maxPriceGapPercent");
+  if (payout.supportsGasMargin) percent("gasMarginPercent");
   const [capMin, capMax] = CASHBACK_ASSET_BOUNDS.fuseMaxClaimUsd;
   const capText = payout.fuseMaxClaimUsd.trim();
   const cap = Number(capText);
@@ -1443,7 +1458,13 @@ export function fromCashbackAssetDraft(
 function payoutFromDraft(
   draft: CashbackAssetPayoutDraft,
 ): CashbackAssetPayoutSettings {
-  const { supportsCutoff, legacyPayoutsEndAt, ...payout } = draft;
+  const {
+    supportsCutoff,
+    legacyPayoutsEndAt,
+    supportsGasMargin,
+    gasMarginPercent,
+    ...payout
+  } = draft;
   return {
     ...payout,
     router: payout.router.trim(),
@@ -1452,6 +1473,9 @@ function payoutFromDraft(
     maxSlippagePercent: Number(payout.maxSlippagePercent.trim()),
     maxPriceGapPercent: Number(payout.maxPriceGapPercent.trim()),
     fuseMaxClaimUsd: Number(payout.fuseMaxClaimUsd.trim()),
+    ...(supportsGasMargin && {
+      gasMarginPercent: Number(gasMarginPercent.trim()),
+    }),
     // Sent only to a backend that knows it, which would refuse it otherwise.
     ...(supportsCutoff && {
       legacyPayoutsEndAt: utcInputToIso(legacyPayoutsEndAt.trim()),
@@ -1662,7 +1686,8 @@ export function formatCashbackAssetValue(
   if (value === null || value === undefined) return "—";
   if (
     (field === "payout.maxSlippagePercent" ||
-      field === "payout.maxPriceGapPercent") &&
+      field === "payout.maxPriceGapPercent" ||
+      field === "payout.gasMarginPercent") &&
     typeof value === "number"
   ) {
     return `${value}%`;

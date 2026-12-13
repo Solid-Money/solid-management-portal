@@ -2597,6 +2597,12 @@ export interface CashbackAssetPayoutSettings {
   maxPriceGapPercent: number;
   /** The most FUSE one claim pays, USD; 0 is no cap. */
   fuseMaxClaimUsd: number;
+  /**
+   * How far above the gas estimate each payout transaction's gas limit is
+   * set, in percent (0–200). Aero's pools revert a swap with too little gas
+   * left; only the gas used is paid. Absent from an older backend.
+   */
+  gasMarginPercent?: number;
   /** Card cashback, referral rewards and AI API cashback of users who picked an asset go to the ledger. */
   recordRewards: boolean;
   /**

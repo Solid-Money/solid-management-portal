@@ -791,6 +791,57 @@ describe("cashback asset payouts and routes", () => {
   });
 });
 
+describe("cashback asset payout gas margin", () => {
+  const withMargin: CashbackAssetConfig = {
+    ...routed,
+    payout: routed.payout && { ...routed.payout, gasMarginPercent: 50 },
+  };
+
+  it("opens the saved margin and sends nothing while it is left alone", () => {
+    const draft = toCashbackAssetDraft(withMargin);
+    expect(draft.payout?.gasMarginPercent).toBe("50");
+    expect(draft.payout?.supportsGasMargin).toBe(true);
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    expect(
+      cashbackAssetPatch(withMargin, fromCashbackAssetDraft(draft)),
+    ).toEqual({});
+  });
+
+  it("sends a changed margin as a number, and refuses one out of range", () => {
+    const draft = toCashbackAssetDraft(withMargin);
+    if (!draft.payout) throw new Error("no payout");
+    draft.payout.gasMarginPercent = "75";
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    expect(
+      cashbackAssetPatch(withMargin, fromCashbackAssetDraft(draft)),
+    ).toEqual({ payout: { gasMarginPercent: 75 } });
+    draft.payout.gasMarginPercent = "0";
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    for (const bad of ["201", "-1", "", "lots"]) {
+      draft.payout.gasMarginPercent = bad;
+      expect(cashbackAssetFieldErrors(draft)["payout.gasMarginPercent"]).toBe(
+        "Between 0% and 200%.",
+      );
+    }
+  });
+
+  it("never asks for or sends the margin to a backend that does not know it", () => {
+    const draft = toCashbackAssetDraft(routed);
+    expect(draft.payout?.supportsGasMargin).toBe(false);
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    expect(fromCashbackAssetDraft(draft).payout).not.toHaveProperty(
+      "gasMarginPercent",
+    );
+  });
+
+  it("reads as a percent in a change", () => {
+    expect(describeCashbackAssetField("payout.gasMarginPercent")).toBe(
+      "Gas margin over estimate",
+    );
+    expect(formatCashbackAssetValue("payout.gasMarginPercent", 50)).toBe("50%");
+  });
+});
+
 describe("cashback asset old payouts cutoff", () => {
   const withCutoff: CashbackAssetConfig = {
     ...routed,

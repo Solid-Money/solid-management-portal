@@ -1375,6 +1375,17 @@ function PayoutSection({
           error={errors["payout.fuseMaxClaimUsd"]}
           help="The most FUSE one claim pays while its pool is thin, oldest rewards first. 0: no cap."
         />
+        {payout.supportsGasMargin && (
+          <NumberBox
+            id="cashback-asset-gas-margin"
+            label={CASHBACK_ASSET_PAYOUT_LABELS.gasMarginPercent}
+            value={payout.gasMarginPercent}
+            onChange={(value) => setPayout("gasMarginPercent", value)}
+            suffix="%"
+            error={errors["payout.gasMarginPercent"]}
+            help="How far above the gas estimate each claim transaction's gas limit is set. Aero's pools revert a swap with less than 250,000 gas left, so too little fails claims on-chain. Only the gas used is paid."
+          />
+        )}
         <div className="space-y-1.5">
           <Label htmlFor="cashback-asset-off-hours">
             {CASHBACK_ASSET_PAYOUT_LABELS.offHoursRule}
