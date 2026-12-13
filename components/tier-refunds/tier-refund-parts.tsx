@@ -94,6 +94,8 @@ export function TierRefundEffectsList({
   effects: TierRefundEffects | null;
 }) {
   const rows = [
+    ["Membership", effects?.membership],
+    ["Activity", effects?.activity],
     ["Held cashback", effects?.cashback],
     ["Referrer bonus", effects?.referralBonus],
     ["User told", effects?.notification],

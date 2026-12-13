@@ -23,6 +23,10 @@ export interface TierRefundEffectResult {
 }
 
 export interface TierRefundEffects {
+  /** The membership marked refunded and paid, so its benefits stop. */
+  membership?: TierRefundEffectResult;
+  /** The refund's row in the user's activity, settled as paid. */
+  activity?: TierRefundEffectResult;
   cashback?: TierRefundEffectResult;
   referralBonus?: TierRefundEffectResult;
   notification?: TierRefundEffectResult;
