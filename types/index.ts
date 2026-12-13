@@ -4832,6 +4832,196 @@ export interface UpdateRainSunsetConfig {
   closesAt?: string | null;
 }
 
+/**
+ * Config → General → Wirex questionnaire: Wirex's KYC questionnaire
+ * (`onboarding_survey_baas_v1` today). Same layered settings as RTF, plus how
+ * the dashboard edits each one.
+ */
+export type WirexQuestionnaireSettingKind =
+  | "switch"
+  | "date"
+  | "integer"
+  | "text"
+  | "longText"
+  | "statuses";
+
+export type WirexQuestionnaireSettingGroup =
+  | "rollout"
+  | "app"
+  | "delivery"
+  | "reminders";
+
+export interface WirexQuestionnaireSetting extends RainRtfSetting {
+  group: WirexQuestionnaireSettingGroup;
+  kind: WirexQuestionnaireSettingKind;
+  /** Bounds of an integer setting. */
+  min?: number;
+  max?: number;
+  /** Choices of a `statuses` setting. */
+  options?: string[];
+  /** Longest a `text` or `longText` setting may be. */
+  maxLength?: number;
+}
+
+export interface WirexQuestionnaireCondition {
+  sectionId: string;
+  itemId: string;
+  operator: "equals" | "notEquals";
+  value: string;
+  raw: string;
+}
+
+export interface WirexQuestionnaireItem {
+  id: string;
+  title: string;
+  description: string;
+  placeholder: string;
+  type: "select" | "selectDropdown" | "multiSelect" | "text" | "textArea";
+  required: boolean;
+  condition: WirexQuestionnaireCondition | null;
+  options: Array<{ value: string; title: string }>;
+}
+
+export interface WirexQuestionnaireSection {
+  id: string;
+  title: string;
+  description: string;
+  condition: WirexQuestionnaireCondition | null;
+  items: WirexQuestionnaireItem[];
+}
+
+export interface WirexQuestionnaireDefinition {
+  id: string;
+  title: string;
+  sections: WirexQuestionnaireSection[];
+}
+
+export type WirexQuestionnaireSubmissionStatus =
+  | "awaiting"
+  | "pending"
+  | "submitted"
+  | "failed";
+
+/** The settings in force, after the database → environment → default layering. */
+export interface WirexQuestionnaireResolvedSettings {
+  enabled: boolean;
+  autoSubmit: boolean;
+  promptEnabled: boolean;
+  dismissible: boolean;
+  targetStatuses: string[];
+  mandatoryFrom: string | null;
+  graceDays: number | null;
+  /** YYYY-MM-DD: the mandatory date plus the grace days. */
+  deadline: string | null;
+  promptTitle: string;
+  promptBody: string;
+  textMaxLength: number;
+  autoRetryEnabled: boolean;
+  maxAttempts: number;
+  retryDelayMinutes: number;
+  batchSize: number;
+  remindersEnabled: boolean;
+  reminderIntervalDays: number;
+  reminderMaxCount: number;
+  reminderTitle: string;
+  reminderBody: string;
+}
+
+export interface WirexQuestionnaireOverview {
+  settings: {
+    settings: WirexQuestionnaireSetting[];
+    resolved: WirexQuestionnaireResolvedSettings;
+  };
+  definition: {
+    questionnaire: WirexQuestionnaireDefinition | null;
+    hash: string | null;
+    updatedAt: string | null;
+    error: string | null;
+  };
+  stats: {
+    counts: Record<WirexQuestionnaireSubmissionStatus, number>;
+    /** Users in the target statuses with no answers on record. */
+    outstanding: number;
+    /** What "Retry failed" would send. */
+    retryable: number;
+  } | null;
+  /** What stops the settings from taking effect, in plain words. */
+  readiness: string[];
+  copyPreview: {
+    promptTitle: string;
+    promptBody: string;
+    reminderTitle: string;
+    reminderBody: string;
+  };
+}
+
+/** Settings by name; null clears a stored value. */
+export interface UpdateWirexQuestionnaireSettings {
+  values: Record<string, string | null>;
+}
+
+export type WirexQuestionnaireDefinitionSource =
+  | { source: "json"; json: string }
+  | { source: "sumsub"; questionnaireId: string };
+
+export interface WirexQuestionnaireDefinitionPreview {
+  source: "json" | "sumsub";
+  sourceLabel: string;
+  definition: WirexQuestionnaireDefinition | null;
+  hash: string | null;
+  errors: string[];
+  warnings: string[];
+  changes: Array<{ field: string; from: string; to: string }>;
+  summary: {
+    sections: number;
+    items: number;
+    required: number;
+    conditional: number;
+  } | null;
+  current: { id: string; hash: string; updatedAt: string | null } | null;
+  expectedWriteId: string | null;
+}
+
+export type WirexQuestionnaireAction = "retry" | "backfill" | "reminders";
+
+export interface WirexQuestionnaireActionPreview {
+  action: WirexQuestionnaireAction;
+  count: number;
+  batchSize: number;
+  willProcess: number;
+  blockers: string[];
+  push?: { title: string; body: string };
+}
+
+export interface WirexQuestionnaireActionResult {
+  action: WirexQuestionnaireAction;
+  processed: number;
+  outcomes: Record<string, number>;
+  remaining: number;
+}
+
+export interface WirexQuestionnaireSubmission {
+  id: string;
+  userId: string;
+  status: WirexQuestionnaireSubmissionStatus;
+  source: "app" | "sumsub" | null;
+  attempts: number;
+  lastError: { status?: number; reason?: string; message?: string } | null;
+  lastAttemptAt: string | null;
+  submittedAt: string | null;
+  remindersSent: number;
+  lastReminderAt: string | null;
+  lastAdminAction: { by: string; action: string; at: string } | null;
+  updatedAt: string;
+}
+
+export interface WirexQuestionnaireSubmissionPage {
+  items: WirexQuestionnaireSubmission[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 /** One user's Rain sunset, for the user page's card tab. */
 export interface UserRainSunsetState {
   /** Holds a Rain card, or a Rain verification that can no longer lead to one. */
