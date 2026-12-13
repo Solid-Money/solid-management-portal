@@ -1578,13 +1578,16 @@ export const rejectTierRefund = (refundId: string, reason: string) =>
 
 /**
  * Send an approved refund still waiting, or a failed one again.
- * `confirmNotPaid`: for one whose transfer failed on readings alone, the
- * team member checked on the explorer that it did not pay the user.
+ * `checkedTxHashes`: for one whose transfer failed on readings alone, the
+ * transfers the team member checked on the explorer and found did not pay
+ * the user. The server refuses it if the refund's transfers are others.
  */
-export const retryTierRefund = (refundId: string, confirmNotPaid = false) =>
+export const retryTierRefund = (refundId: string, checkedTxHashes?: string[]) =>
   api.post<{ data: TierRefundActionResult }>(
     `/admin/v1/tier-refunds/${refundId}/retry`,
-    { confirmNotPaid },
+    checkedTxHashes
+      ? { confirmNotPaid: true, checkedTxHashes }
+      : { confirmNotPaid: false },
   );
 
 /**

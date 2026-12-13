@@ -267,8 +267,15 @@ export function TierRefundActions({
         return (await approveTierRefund(refund.id, reviewedRound)).data.data;
       }
       if (which === "retry") {
+        // The transfers listed when "none of them paid the user" was ticked:
+        // the tick is cleared when a refresh lists others.
         return (
-          await retryTierRefund(refund.id, needsNotPaidCheck && checkedNotPaid)
+          await retryTierRefund(
+            refund.id,
+            needsNotPaidCheck && checkedNotPaid
+              ? tierRefundTxHashes(refund)
+              : undefined,
+          )
         ).data.data;
       }
       if (which === "settle") {
@@ -378,7 +385,7 @@ export function TierRefundActions({
         open={action !== null}
         onOpenChange={(open) => (open ? null : close())}
       >
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>
               {action === "approve"
