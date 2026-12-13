@@ -78,6 +78,7 @@ export default function RefundTierMembershipDialog({
   userId,
   open,
   onOpenChange,
+  returnFocusTo,
 }: {
   userId: string;
   /**
@@ -87,6 +88,12 @@ export default function RefundTierMembershipDialog({
    */
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /**
+   * Where keyboard focus goes when the dialog closes. It is opened from
+   * state, with no trigger for Radix to return focus to, so without this
+   * focus would fall to the page body.
+   */
+  returnFocusTo?: () => HTMLElement | null;
 }) {
   const [choice, setChoice] = useState<AmountChoice>("full");
   const [custom, setCustom] = useState("");
@@ -212,7 +219,16 @@ export default function RefundTierMembershipDialog({
         open={open}
         onOpenChange={(next) => (next ? onOpenChange(true) : close())}
       >
-        <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-3xl">
+        <DialogContent
+          className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-3xl"
+          onCloseAutoFocus={(event) => {
+            const target = returnFocusTo?.();
+            if (target) {
+              event.preventDefault();
+              target.focus();
+            }
+          }}
+        >
           {result ? (
             <>
               <DialogHeader>

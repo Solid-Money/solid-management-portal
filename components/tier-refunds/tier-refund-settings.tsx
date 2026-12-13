@@ -276,10 +276,12 @@ export default function TierRefundSettings({
           changes={preview.changes}
           preview={preview.result}
           onClose={() => setPreview(null)}
-          onSaved={(next) => {
-            queryClient.setQueryData(["tier-refunds"], next);
+          onSaved={() => {
             setPreview(null);
             setDraft({});
+            // Refetched rather than written from the response: an overview
+            // read meanwhile may be newer than what this save returned.
+            void queryClient.invalidateQueries({ queryKey: ["tier-refunds"] });
           }}
           onStale={() => {
             setPreview(null);
@@ -301,7 +303,7 @@ function ConfirmSettingsDialog({
   changes: Partial<TierRefundConfig>;
   preview: TierRefundConfigPreview;
   onClose: () => void;
-  onSaved: (next: TierRefundOverview) => void;
+  onSaved: () => void;
   onStale: () => void;
 }) {
   const [reason, setReason] = useState("");
@@ -314,7 +316,7 @@ function ConfirmSettingsDialog({
           ...(reason.trim() ? { reason: reason.trim() } : {}),
         })
       ).data.data,
-    onSuccess: (next) => {
+    onSuccess: () => {
       if (preview.needsApproval) {
         toast.success("Waiting for a second team member", {
           description:
@@ -325,7 +327,7 @@ function ConfirmSettingsDialog({
           description: "They apply to the next refund.",
         });
       }
-      onSaved(next);
+      onSaved();
     },
     onError: (error) => {
       const status = (error as { response?: { status?: number } })?.response
@@ -467,7 +469,7 @@ function PendingSettingsChange({
         ? (await approveTierRefundConfig(request.id)).data.data
         : (await rejectTierRefundConfig(request.id, note.trim() || undefined))
             .data.data,
-    onSuccess: (next, which) => {
+    onSuccess: (_next, which) => {
       toast.success(
         which === "approve"
           ? "Refund settings changed"
@@ -481,7 +483,9 @@ function PendingSettingsChange({
               : "The settings stay as they are.",
         },
       );
-      queryClient.setQueryData(["tier-refunds"], next);
+      // Refetched, not written from the response, which may be older than an
+      // overview read meanwhile.
+      void queryClient.invalidateQueries({ queryKey: ["tier-refunds"] });
       setAction(null);
       setNote("");
     },

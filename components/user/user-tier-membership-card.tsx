@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ExternalLink,
@@ -201,6 +201,15 @@ export default function UserTierMembershipCard({
   userId: string;
 }) {
   const [refundOpen, setRefundOpen] = useState(false);
+  const refundButtonRef = useRef<HTMLButtonElement>(null);
+  const titleRef = useRef<HTMLDivElement>(null);
+  // Where focus returns when the refund dialog closes: the Refund button while
+  // it is still there and usable, else the card's title, which stays mounted
+  // whatever the refund did to the membership.
+  const refundFocusTarget = (): HTMLElement | null => {
+    const button = refundButtonRef.current;
+    return button?.isConnected && !button.disabled ? button : titleRef.current;
+  };
   const { data, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ["user-tier-membership", userId],
     queryFn: async () => {
@@ -225,7 +234,11 @@ export default function UserTierMembershipCard({
   return (
     <Card className="@container">
       <CardHeader className="flex flex-row items-center justify-between space-y-0">
-        <CardTitle className="flex items-center gap-2">
+        <CardTitle
+          ref={titleRef}
+          tabIndex={-1}
+          className="flex items-center gap-2 outline-none"
+        >
           <KeyRound className="h-4 w-4 text-emerald-600" />
           Tier membership
         </CardTitle>
@@ -248,9 +261,14 @@ export default function UserTierMembershipCard({
             Reading the chain…
           </div>
         ) : isError || !state ? (
-          <p className="text-sm text-gray-500">
-            Could not read this user&apos;s membership.
-          </p>
+          <div className="space-y-4">
+            <p className="text-sm text-gray-500">
+              Could not read this user&apos;s membership.
+            </p>
+            {/* Its own query: the refund history and its Retry stay up when
+                only the membership read failed. */}
+            <UserTierRefunds userId={userId} />
+          </div>
         ) : (
           <div className="space-y-4">
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 @lg:grid-cols-4">
@@ -329,6 +347,7 @@ export default function UserTierMembershipCard({
                   </div>
                   {REFUNDABLE_STATUSES.includes(subscription.status) && (
                     <Button
+                      ref={refundButtonRef}
                       size="sm"
                       variant="outline"
                       onClick={() => setRefundOpen(true)}
@@ -416,6 +435,7 @@ export default function UserTierMembershipCard({
           userId={userId}
           open={refundOpen}
           onOpenChange={setRefundOpen}
+          returnFocusTo={refundFocusTarget}
         />
       </CardContent>
     </Card>
