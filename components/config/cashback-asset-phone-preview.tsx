@@ -99,6 +99,8 @@ export function CashbackAssetPhonePreview({
   const pendingStock = pendingEntry ? STOCKS.includes(pendingEntry.key) : false;
   const copy = draft.copy;
   const fill = fillCashbackAssetCopy;
+  // The app shows the cutoff notice only once a cutoff is set.
+  const cutoff = utcInputToIso(draft.payout?.legacyPayoutsEndAt.trim() ?? "");
   const label = CASHBACK_ASSET_COPY_GROUPS.find((g) => g.key === group)?.label;
 
   const pickerScreen = (variant: "settings" | "onboarding" | "unavailable") => {
@@ -396,11 +398,13 @@ export function CashbackAssetPhonePreview({
       ...(aiApi
         ? [
             {
+              // Held: in no asset until one is picked, so none is shown.
               source: "ai",
-              entry: fallback,
+              entry: undefined,
               usd: 2.5,
               status: copy.statusHeld,
               pending: true,
+              held: true,
             },
           ]
         : []),
@@ -455,7 +459,11 @@ export function CashbackAssetPhonePreview({
               <div className="text-right">
                 <p className="text-[11px] font-semibold">{usd(row.usd)}</p>
                 <p className="text-[8px] text-white/40">
-                  {row.pending ? nameOf(row.entry) : row.entry?.payoutToken}
+                  {row.held
+                    ? ""
+                    : row.pending
+                      ? nameOf(row.entry)
+                      : row.entry?.payoutToken}
                 </p>
               </div>
             </div>
@@ -605,15 +613,16 @@ export function CashbackAssetPhonePreview({
     held: () => (
       <div className="flex flex-col gap-2">
         <TopBar title={copy.rewardsTitle} />
-        <p className="text-[10px] text-white/50">Before the date</p>
+        <p className="text-[10px] text-white/50">
+          {cutoff
+            ? "Before the date"
+            : "No cutoff is set, so the app shows no notice. Once one is, before the date (example date):"}
+        </p>
         <Row>
           <Clock className="h-3 w-3 shrink-0 text-amber-400" />
           <p className="flex-1 text-[10px] leading-snug text-white/70">
             {fill(copy.cutoffNotice, {
-              date: formatUtc(
-                utcInputToIso(draft.payout?.legacyPayoutsEndAt.trim() ?? "") ??
-                  SAMPLE_CUTOFF,
-              ),
+              date: formatUtc(cutoff ?? SAMPLE_CUTOFF),
             })}
           </p>
         </Row>
@@ -714,7 +723,9 @@ export function CashbackAssetPhonePreview({
         )}
       </div>
       <p className="text-[11px] text-gray-500">
-        Amounts are samples. Everything else is this form.
+        {cutoff
+          ? "Amounts are samples. Everything else is this form."
+          : "Amounts and the cutoff date are samples. Everything else is this form."}
       </p>
     </div>
   );

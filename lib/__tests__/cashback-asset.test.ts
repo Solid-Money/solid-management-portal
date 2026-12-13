@@ -395,6 +395,32 @@ describe("cashback asset helpers", () => {
     expect(draft.claimEnabled).toBe(!config.claimEnabled);
   });
 
+  it("drops an edit of a copy line the latest save does not serve", () => {
+    const base = toCashbackAssetDraft(config);
+    const older: Partial<CashbackAssetCopy> = { ...config.copy };
+    delete older.settingsRowTitle;
+    const olderConfig = { ...config, copy: older as CashbackAssetCopy };
+    const latest = toCashbackAssetDraft(olderConfig);
+    const edited = {
+      ...base,
+      copy: {
+        ...base.copy,
+        settingsRowTitle: "Edited row",
+        rewardsTitle: "Edited title",
+      },
+    };
+    const { draft, conflicts } = rebaseCashbackAssetDraft(base, latest, edited);
+    expect(draft.copyNotServed).toEqual(["settingsRowTitle"]);
+    expect(draft.copy.settingsRowTitle).toBe("");
+    // An edit of a line the backend does serve is kept.
+    expect(draft.copy.rewardsTitle).toBe("Edited title");
+    expect(conflicts).toEqual([]);
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    expect(
+      cashbackAssetPatch(olderConfig, fromCashbackAssetDraft(draft)),
+    ).toEqual({ copy: { rewardsTitle: "Edited title" } });
+  });
+
   it("tells an outage apart from a backend that does not serve it yet", () => {
     const failed = (status: number) => ({ response: { status } });
     expect(isCashbackAssetNotDeployed(failed(404))).toBe(true);

@@ -1053,7 +1053,8 @@ const formChanged = (a: unknown, b: unknown) =>
  * every other field takes `latest`, so a preview never undoes the other save.
  * Assets merge by key, field by field; the admin's order wins only if they
  * reordered. `conflicts` names the fields both admins changed differently,
- * where this admin's value was kept.
+ * where this admin's value was kept. An edit of a copy line the latest backend
+ * does not serve is dropped, since that line is neither shown nor sent.
  */
 export function rebaseCashbackAssetDraft(
   base: CashbackAssetDraft,
@@ -1088,6 +1089,12 @@ export function rebaseCashbackAssetDraft(
 
   const copy = { ...latest.copy };
   for (const { field } of CASHBACK_ASSET_COPY_FIELDS) {
+    // A line the latest backend does not serve is hidden and never sent, so
+    // an edit of it is dropped rather than kept out of sight.
+    if (latest.copyNotServed.includes(field)) {
+      copy[field] = latest.copy[field];
+      continue;
+    }
     copy[field] = pick(
       `copy.${field}`,
       base.copy[field],
