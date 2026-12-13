@@ -8,6 +8,7 @@ import {
   formatTierRefundValue,
   retryNeedsNotPaidCheck,
   tierRefundNotPaidCheckKey,
+  tierRefundSettlePeriodMoved,
   tierRefundTxHashes,
   percent,
   shortAddress,
@@ -15,6 +16,7 @@ import {
   TIER_REFUND_SETTLE_OUTCOMES,
   usd,
 } from "@/lib/tier-refunds";
+import { formatDateTime } from "@/lib/utils";
 import type { TierRefundView } from "@/types/tier-refunds";
 
 const refund = (overrides: Partial<TierRefundView> = {}): TierRefundView =>
@@ -86,9 +88,11 @@ describe("tier refunds", () => {
     expect(
       TIER_REFUND_SETTLE_OUTCOMES.ended_membership.preview(paid),
     ).toContain("prime membership ends now");
+    // Shown as the same formatter shows it, so the machine's time zone (the
+    // period starts at midnight UTC) does not change what is expected.
     expect(
       TIER_REFUND_SETTLE_OUTCOMES.ended_membership.preview(paid),
-    ).toContain("2027");
+    ).toContain(formatDateTime("2027-01-01T00:00:00.000Z"));
     // Ending it is sent with the period shown; without one it cannot be.
     expect(canSubmitTierRefundSettlement(paid, "ended_membership")).toBe(true);
     expect(canSubmitTierRefundSettlement(paid, "")).toBe(false);
@@ -99,6 +103,28 @@ describe("tier refunds", () => {
     expect(canSubmitTierRefundSettlement(noPeriod, "kept_membership")).toBe(
       true,
     );
+
+    // Only the period checked when the dialog opened is ever sent: one a
+    // refresh brought in since holds ending it until it is checked again.
+    const checked = "2027-01-01T00:00:00.000Z";
+    expect(tierRefundSettlePeriodMoved(paid, "ended_membership", checked)).toBe(
+      false,
+    );
+    const renewed = {
+      ...paid,
+      endBlockedPeriodStart: "2028-01-01T00:00:00.000Z",
+    };
+    expect(
+      tierRefundSettlePeriodMoved(renewed, "ended_membership", checked),
+    ).toBe(true);
+    expect(
+      tierRefundSettlePeriodMoved(noPeriod, "ended_membership", checked),
+    ).toBe(true);
+    // Keeping it sends no period, so a move never holds it.
+    expect(
+      tierRefundSettlePeriodMoved(renewed, "kept_membership", checked),
+    ).toBe(false);
+    expect(tierRefundSettlePeriodMoved(renewed, "", checked)).toBe(false);
   });
 
   it("asks for an explorer check before sending again a refund with no proof it did not pay", () => {

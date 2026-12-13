@@ -55,6 +55,7 @@ import {
   TIER_REFUND_STATUS_LABEL,
   TIER_REFUND_STATUS_VARIANT,
   tierRefundNotPaidCheckKey,
+  tierRefundSettlePeriodMoved,
   tierRefundTxHashes,
   usd,
 } from "@/lib/tier-refunds";
@@ -164,8 +165,8 @@ export function TierRefundTrail({ refund }: { refund: TierRefundView }) {
       {refund.heldTransfer && (
         <div className="space-y-0.5 rounded-md border border-amber-200 bg-amber-50 p-2 text-amber-900">
           <p className="font-medium">
-            Came back for approval {formatDateTime(refund.heldTransfer.heldAt)}
-            : nonce {refund.heldTransfer.nonce} of payout wallet{" "}
+            Came back for approval {formatDateTime(refund.heldTransfer.heldAt)}:
+            nonce {refund.heldTransfer.nonce} of payout wallet{" "}
             <AddressLink address={refund.heldTransfer.payoutWallet} /> was used
             by a transaction the backend did not send.
           </p>
@@ -250,6 +251,9 @@ export function TierRefundActions({
   // The approval round the admin checked: taken when the dialog opens, and
   // moved on only when they say they checked the refund again as it is now.
   const [reviewedRound, setReviewedRound] = useState(0);
+  // The membership period the admin checked for ending it: taken when the
+  // settle dialog opens, and moved on only when they check it again.
+  const [reviewedPeriod, setReviewedPeriod] = useState<string | null>(null);
   // The failure and transfers "none of them paid the user" was ticked for.
   const [notPaidCheckedFor, setNotPaidCheckedFor] = useState<string | null>(
     null,
@@ -257,6 +261,10 @@ export function TierRefundActions({
   const needsNotPaidCheck = retryNeedsNotPaidCheck(refund);
   const currentRound = refund.approvalRound ?? 0;
   const roundChanged = action === "approve" && reviewedRound !== currentRound;
+  const currentPeriod = refund.endBlockedPeriodStart ?? null;
+  const periodMoved =
+    action === "settle" &&
+    tierRefundSettlePeriodMoved(refund, outcome, reviewedPeriod);
   const notPaidCheckKey = tierRefundNotPaidCheckKey(refund);
   const checkedNotPaid = notPaidCheckedFor === notPaidCheckKey;
 
@@ -281,13 +289,14 @@ export function TierRefundActions({
       }
       if (which === "settle") {
         if (!outcome) throw new Error("Choose how to settle it");
-        // Ending the membership: the period the preview showed.
+        // Ending the membership: the period the admin checked, never one a
+        // refresh brought in since (the server refuses any other).
         return (
           await settleTierRefundPaid(
             refund.id,
             outcome,
             reason.trim(),
-            refund.endBlockedPeriodStart ?? undefined,
+            reviewedPeriod ?? undefined,
           )
         ).data.data;
       }
@@ -300,6 +309,7 @@ export function TierRefundActions({
       setAction(null);
       setReason("");
       setOutcome("");
+      setReviewedPeriod(null);
       setNotPaidCheckedFor(null);
       void queryClient.invalidateQueries({ queryKey: ["tier-refunds"] });
       void queryClient.invalidateQueries({
@@ -331,6 +341,7 @@ export function TierRefundActions({
       setAction(null);
       setReason("");
       setOutcome("");
+      setReviewedPeriod(null);
       setNotPaidCheckedFor(null);
     }
   };
@@ -370,7 +381,10 @@ export function TierRefundActions({
         <Button
           size="sm"
           variant="outline"
-          onClick={() => setAction("settle")}
+          onClick={() => {
+            setReviewedPeriod(currentPeriod);
+            setAction("settle");
+          }}
           className="cursor-pointer"
         >
           <HandCoins className="h-3.5 w-3.5" />
@@ -513,6 +527,25 @@ export function TierRefundActions({
                   {TIER_REFUND_SETTLE_OUTCOMES[outcome].preview(refund)}
                 </p>
               )}
+              {periodMoved && currentPeriod && (
+                <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                  <p>
+                    The membership moved to another period while this was
+                    open: the one it is in now started{" "}
+                    {formatDateTime(currentPeriod)}. Check it again before
+                    ending it.
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setReviewedPeriod(currentPeriod)}
+                    disabled={mutation.isPending}
+                    className="cursor-pointer"
+                  >
+                    I checked it again
+                  </Button>
+                </div>
+              )}
               <Label htmlFor={`settle-note-${refund.id}`}>Note</Label>
               <Textarea
                 id={`settle-note-${refund.id}`}
@@ -554,6 +587,7 @@ export function TierRefundActions({
               disabled={
                 mutation.isPending ||
                 roundChanged ||
+                periodMoved ||
                 (action === "reject" && !noteReady) ||
                 (action === "settle" &&
                   (!canSubmitTierRefundSettlement(refund, outcome) ||

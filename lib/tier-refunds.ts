@@ -253,7 +253,25 @@ export function canSubmitTierRefundSettlement(
   outcome: TierRefundSettleOutcome | "",
 ): boolean {
   if (outcome === "kept_membership") return true;
-  return outcome === "ended_membership" && Boolean(refund.endBlockedPeriodStart);
+  return (
+    outcome === "ended_membership" && Boolean(refund.endBlockedPeriodStart)
+  );
+}
+
+/**
+ * Whether ending the membership would now be for another period than the
+ * one the team member checked when the dialog opened (`reviewedPeriod`): the
+ * list refreshes while it is open, and only the period they checked is sent.
+ */
+export function tierRefundSettlePeriodMoved(
+  refund: TierRefundView,
+  outcome: TierRefundSettleOutcome | "",
+  reviewedPeriod: string | null,
+): boolean {
+  return (
+    outcome === "ended_membership" &&
+    (refund.endBlockedPeriodStart ?? null) !== reviewedPeriod
+  );
 }
 
 /** A short address: 0x54fb…d144. */
