@@ -144,6 +144,9 @@ export default function TierRefundSettings({
     }),
     onSuccess: setPreview,
   });
+  // The draft is frozen from Preview until the dialog closes (the dialog is
+  // modal), so a save clears exactly what was reviewed and no later edit.
+  const locked = previewMutation.isPending;
 
   const setNumber = (field: TierRefundNumberField, value: string) =>
     setDraft((current) => ({ ...current, [field]: value }));
@@ -170,7 +173,7 @@ export default function TierRefundSettings({
             variant="outline"
             size="sm"
             onClick={() => setDraft({})}
-            disabled={Object.keys(draft).length === 0}
+            disabled={Object.keys(draft).length === 0 || locked}
             className="cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
@@ -220,6 +223,7 @@ export default function TierRefundSettings({
                     step={field === "requestExpiryHours" ? "1" : "any"}
                     value={String(shown(draft, config, field))}
                     onChange={(event) => setNumber(field, event.target.value)}
+                    disabled={locked}
                     aria-invalid={error ? true : undefined}
                     aria-describedby={`${id}-help`}
                   />
@@ -258,6 +262,7 @@ export default function TierRefundSettings({
                   id={id}
                   checked={shown(draft, config, field) === true}
                   onCheckedChange={(value) => setBoolean(field, value)}
+                  disabled={locked}
                   aria-describedby={`${id}-help`}
                 />
               </div>

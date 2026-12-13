@@ -29,34 +29,39 @@ export default function UserTierRefunds({ userId }: { userId: string }) {
         : false,
   });
 
-  if (error && !data) {
-    return (
-      <div className="flex flex-wrap items-center gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-        <span>Could not load this user&apos;s refunds: {describeApiError(error)}</span>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => void refetch()}
-          disabled={isFetching}
-          className="cursor-pointer"
-        >
-          {isFetching ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <RefreshCw className="h-3.5 w-3.5" />
-          )}
-          Retry
-        </Button>
-      </div>
-    );
-  }
-  if (!data || data.length === 0) return null;
+  // A failed refresh keeps the cached history (and its actions) on screen,
+  // with the failure and a Retry beside it.
+  const failure = error ? (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+      <span>
+        {data ? "Could not refresh" : "Could not load"} this user&apos;s
+        refunds: {describeApiError(error)}
+      </span>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => void refetch()}
+        disabled={isFetching}
+        className="cursor-pointer"
+      >
+        {isFetching ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        ) : (
+          <RefreshCw className="h-3.5 w-3.5" />
+        )}
+        Retry
+      </Button>
+    </div>
+  ) : null;
+
+  if (!data || data.length === 0) return failure;
 
   return (
     <div>
       <h4 className="mb-1 text-xs font-medium text-gray-500 uppercase">
         Refunds
       </h4>
+      {failure && <div className="mb-2">{failure}</div>}
       <ul className="space-y-2">
         {data.map((refund) => (
           <li

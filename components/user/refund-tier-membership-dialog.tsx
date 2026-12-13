@@ -199,6 +199,7 @@ export default function RefundTierMembershipDialog({
   const canConfirm =
     !loading &&
     preview.isSuccess &&
+    Boolean(data?.subscription) &&
     !blocked &&
     !amountError &&
     reason.trim().length >= 3 &&
@@ -310,6 +311,9 @@ export default function RefundTierMembershipDialog({
                     {choice === "custom" && (
                       <div className="flex max-w-xs items-center gap-2">
                         <Input
+                          id="tier-refund-custom-amount"
+                          aria-label="Other amount, in USDC"
+                          aria-describedby="tier-refund-amount-help"
                           type="number"
                           inputMode="decimal"
                           min="0.01"
@@ -324,15 +328,20 @@ export default function RefundTierMembershipDialog({
                       </div>
                     )}
                     <p
+                      id="tier-refund-amount-help"
                       className={cn(
                         "text-xs",
                         amountError ? "text-red-600" : "text-gray-500",
                       )}
                     >
                       {amountError ??
-                        `Up to ${usd(data.refundableUsd)} (what paid for the current period). The unused share runs to ${formatDateTime(
-                          data.subscription!.currentPeriodEnd,
-                        )}.`}
+                        `Up to ${usd(data.refundableUsd)} (what paid for the current period).${
+                          data.subscription
+                            ? ` The unused share runs to ${formatDateTime(
+                                data.subscription.currentPeriodEnd,
+                              )}.`
+                            : ""
+                        }`}
                     </p>
                   </div>
 

@@ -388,13 +388,6 @@ export default function UserTierMembershipCard({
             )}
 
             <UserTierRefunds userId={userId} />
-            {/* Outside the membership branch, so the result view stays up
-                after the refund ends the membership and the card refreshes. */}
-            <RefundTierMembershipDialog
-              userId={userId}
-              open={refundOpen}
-              onOpenChange={setRefundOpen}
-            />
 
             {membership && membership.history.length > 0 && (
               <div>
@@ -416,6 +409,14 @@ export default function UserTierMembershipCard({
             )}
           </div>
         )}
+        {/* Outside every branch above, so the result view stays up until
+            Done, even when the refund ends the membership and the card's
+            refresh comes back empty or fails. */}
+        <RefundTierMembershipDialog
+          userId={userId}
+          open={refundOpen}
+          onOpenChange={setRefundOpen}
+        />
       </CardContent>
     </Card>
   );
