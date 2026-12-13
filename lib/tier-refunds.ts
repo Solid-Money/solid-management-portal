@@ -37,6 +37,8 @@ export const TIER_REFUND_APPROVAL_REASON_LABEL: Record<
 > = {
   above_threshold: "Above the approval threshold",
   benefits_paid: "The tier has already paid out benefits",
+  nonce_used_elsewhere:
+    "A payout wallet transaction this system did not send took its transfer's place; approve only once you have checked it did not pay the user",
 };
 
 /** Each setting's label and what it does, for the settings card and its preview. */

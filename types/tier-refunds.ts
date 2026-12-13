@@ -14,7 +14,15 @@ export type TierRefundStatus =
   | "rejected"
   | "expired";
 
-export type TierRefundApprovalReason = "above_threshold" | "benefits_paid";
+/**
+ * Why a refund needs a second team member. `nonce_used_elsewhere`: its
+ * transfer was being cancelled when a transaction the backend did not send
+ * used that place in the payout wallet, which may have paid the user by hand.
+ */
+export type TierRefundApprovalReason =
+  | "above_threshold"
+  | "benefits_paid"
+  | "nonce_used_elsewhere";
 
 export interface TierRefundEffectResult {
   ok: boolean;

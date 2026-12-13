@@ -156,9 +156,13 @@ export function TierRefundTrail({ refund }: { refund: TierRefundView }) {
       {refund.status === "expired" && refund.rejectReason && (
         <p>{refund.rejectReason}</p>
       )}
-      {refund.lastSendError && refund.status === "approved" && (
-        <p className="text-amber-700">Not sent yet: {refund.lastSendError}</p>
-      )}
+      {refund.lastSendError &&
+        (refund.status === "approved" ||
+          refund.status === "pending_approval") && (
+          <p className="text-amber-700">
+            Not sent yet: {refund.lastSendError}
+          </p>
+        )}
       {refund.failureReason && refund.status === "failed" && (
         <p className="text-red-700">{refund.failureReason}</p>
       )}
