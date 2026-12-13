@@ -37,6 +37,8 @@ import {
   VirtualAccountProvider,
   VirtualAccountRemovalResult,
   VirtualAccountRemovalState,
+  WirexBankAccountsAdminRefresh,
+  WirexBankAccountsAdminState,
   RecoverAccountResult,
   SuspendAccountResult,
   UnsuspendAccountResult,
@@ -851,6 +853,26 @@ export const removeVirtualAccountData = (
   api.post<{ data: VirtualAccountRemovalResult }>(
     `/admin/v1/users/${userId}/virtual-account/remove`,
     { provider, reason },
+  );
+
+/**
+ * The user's Wirex bank accounts as last read from Wirex, and any rail still
+ * being watched. Read-only; asks Wirex nothing.
+ */
+export const getWirexBankAccounts = (userId: string) =>
+  api.get<{ data: WirexBankAccountsAdminState }>(
+    `/admin/v1/users/${userId}/wirex-bank-accounts`,
+  );
+
+/**
+ * Read the user's Wirex bank accounts from Wirex now. Wirex sends nothing when
+ * an account fails, is blocked or is closed, so this is how a ticket checks.
+ * Changes nothing at Wirex: it never re-opens an account.
+ */
+export const refreshWirexBankAccounts = (userId: string) =>
+  api.post<{ data: WirexBankAccountsAdminRefresh }>(
+    `/admin/v1/users/${userId}/wirex-bank-accounts/refresh`,
+    {},
   );
 
 /** Every admin action taken on this user, newest first. */
