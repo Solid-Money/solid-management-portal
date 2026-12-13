@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bot, Loader2, Search } from "lucide-react";
 
+import AiApiModelListEditor from "@/components/ai-api/model-list-editor";
 import AiApiSettingsEditor from "@/components/ai-api/settings-editor";
 import AiApiUsageChart from "@/components/ai-api/usage-chart";
 import { Badge } from "@/components/ui/badge";
@@ -464,6 +465,13 @@ export default function AiApiPage() {
         description={`Ordered by what they have been billed this month. Open one to see their keys and charges. A key at ${NEAR_LIMIT_PERCENT}% of its monthly limit is flagged so support can reach out: only the user can raise a limit.`}
       >
         <UsersTable />
+      </Section>
+
+      <Section
+        title="App model list"
+        description="How the AI agents screen in the app groups the models: Paid and Free tabs, a card per company, each company's logo and best saving. Saved separately from the settings below."
+      >
+        <AiApiModelListEditor />
       </Section>
 
       <Section title="Settings">

@@ -324,6 +324,37 @@ export interface AiApiUpstreamCatalog {
   fetchedAt: string;
 }
 
+/**
+ * One company on the app's Models card. Matched to the models' provider
+ * whatever its case; anything unset falls back (the logo to the company's
+ * first model's, the initials to its first letter, the colour to grey).
+ */
+export interface AiApiCompanyConfig {
+  name: string;
+  /** Uploaded to Vercel Blob from this page. */
+  logoUrl?: string;
+  /** `#D97757`: behind the initials when there is no logo. */
+  color?: string;
+  /** One or two characters, shown when there is no logo: `Mi`. */
+  initials?: string;
+}
+
+/** The request the app prices savings on, in million tokens. */
+export interface AiApiSavingsBasis {
+  inputMTok: number;
+  outputMTok: number;
+}
+
+/** How the app's Models card lays out the models (`ai_api.model_list`). */
+export interface AiApiModelListConfig {
+  companies: AiApiCompanyConfig[];
+  /** Companies first on the Paid tab, in this order; the rest follow, most used first. */
+  paidOrder: string[];
+  /** The same for the Free tab. */
+  freeOrder: string[];
+  savingsBasis: AiApiSavingsBasis;
+}
+
 /** One tier's AI cashback. Tier 1 is Core, 2 Prime, 3 Ultra. */
 export interface AiApiTierCashback {
   tier: 1 | 2 | 3;
@@ -372,6 +403,8 @@ export interface AiApiSettings {
   freeUpstreamConfigured?: boolean;
   upstreamBaseUrl: string;
   publicBaseUrl: string | null;
+  /** How the app's Models card groups and orders the models. Absent from older backends. */
+  modelList?: AiApiModelListConfig;
 }
 
 export interface AiApiSettingsPatch {
@@ -384,6 +417,7 @@ export interface AiApiSettingsPatch {
   balanceHeadroomUsd?: number;
   defaultMarkup?: number;
   models?: AiApiModelConfig[];
+  modelList?: AiApiModelListConfig;
 }
 
 export type AiApiKeyAction = "disable" | "enable" | "revoke";
