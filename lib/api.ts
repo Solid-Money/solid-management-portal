@@ -10,6 +10,7 @@ import type {
   TierRefundOverview,
   TierRefundPreview,
   TierRefundRequest,
+  TierRefundSettleOutcome,
   TierRefundView,
 } from "@/types/tier-refunds";
 import {
@@ -1554,10 +1555,18 @@ export const requestTierRefund = (userId: string, body: TierRefundRequest) =>
     body,
   );
 
-/** A second team member approves a refund waiting for one; it is sent. */
-export const approveTierRefund = (refundId: string) =>
+/**
+ * A second team member approves a refund waiting for one; it is sent. Names
+ * the approval round they were shown: a refund that came back for approval
+ * since is refused, so it is checked again as it is now.
+ */
+export const approveTierRefund = (
+  refundId: string,
+  expectedApprovalRound: number,
+) =>
   api.post<{ data: TierRefundActionResult }>(
     `/admin/v1/tier-refunds/${refundId}/approve`,
+    { expectedApprovalRound },
   );
 
 /** Reject (or withdraw) a refund not yet sent. */
@@ -1571,6 +1580,20 @@ export const rejectTierRefund = (refundId: string, reason: string) =>
 export const retryTierRefund = (refundId: string) =>
   api.post<{ data: TierRefundActionResult }>(
     `/admin/v1/tier-refunds/${refundId}/retry`,
+  );
+
+/**
+ * Settle as paid a refund whose transfer went out but whose membership could
+ * not be ended for it: end the membership for it, or keep it. Nothing is sent.
+ */
+export const settleTierRefundPaid = (
+  refundId: string,
+  outcome: TierRefundSettleOutcome,
+  note: string,
+) =>
+  api.post<{ data: TierRefundActionResult }>(
+    `/admin/v1/tier-refunds/${refundId}/settle-paid`,
+    { outcome, note },
   );
 
 export default api;

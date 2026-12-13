@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2,
   ExternalLink,
+  HandCoins,
   Loader2,
   Send,
   ShieldCheck,
@@ -24,20 +25,30 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
   approveTierRefund,
   rejectTierRefund,
   retryTierRefund,
+  settleTierRefundPaid,
 } from "@/lib/api";
 import {
   canApproveTierRefund,
   canRejectTierRefund,
   canRetryTierRefund,
+  canSettleTierRefund,
   FUSE_EXPLORER,
   sameAdmin,
   shortAddress,
   TIER_REFUND_APPROVAL_REASON_LABEL,
+  TIER_REFUND_SETTLE_OUTCOMES,
   TIER_REFUND_STATUS_LABEL,
   TIER_REFUND_STATUS_VARIANT,
   usd,
@@ -46,6 +57,7 @@ import { formatDateTime } from "@/lib/utils";
 import type {
   TierRefundActionResult,
   TierRefundEffects,
+  TierRefundSettleOutcome,
   TierRefundView,
 } from "@/types/tier-refunds";
 
@@ -139,7 +151,27 @@ export function TierRefundTrail({ refund }: { refund: TierRefundView }) {
           {refund.status === "pending_approval" && refund.expiresAt
             ? ` — lapses ${formatDateTime(refund.expiresAt)}`
             : ""}
+          {refund.status === "pending_approval" && refund.approvalRound > 0
+            ? ` — back for approval (round ${refund.approvalRound + 1}): check it as it is now`
+            : ""}
         </p>
+      )}
+      {refund.heldTransfer && (
+        <div className="space-y-0.5 rounded-md border border-amber-200 bg-amber-50 p-2 text-amber-900">
+          <p className="font-medium">
+            Came back for approval {formatDateTime(refund.heldTransfer.heldAt)}
+            : nonce {refund.heldTransfer.nonce} of payout wallet{" "}
+            <AddressLink address={refund.heldTransfer.payoutWallet} /> was used
+            by a transaction the backend did not send.
+          </p>
+          <p>
+            Not its transfer <TxLink hash={refund.heldTransfer.txHash} />, nor
+            the one cancelling it{" "}
+            <TxLink hash={refund.heldTransfer.voidTxHash} />. Find that
+            transaction on the wallet&apos;s explorer page at this nonce; approve
+            only if it did not pay the user.
+          </p>
+        </div>
       )}
       {refund.approvedBy && (
         <p>
@@ -166,6 +198,24 @@ export function TierRefundTrail({ refund }: { refund: TierRefundView }) {
       {refund.failureReason && refund.status === "failed" && (
         <p className="text-red-700">{refund.failureReason}</p>
       )}
+      {refund.awaitingSettlement && (
+        <p className="text-amber-700">
+          Its transfer paid the user, but the membership changed before it
+          could be ended for it, so new refunds wait. Settle it as paid: end
+          the membership for it, or keep it and recover the amount by hand.
+        </p>
+      )}
+      {refund.settlement && (
+        <p>
+          Settled as paid by{" "}
+          <span className="font-medium">{refund.settlement.by}</span>{" "}
+          {formatDateTime(refund.settlement.at)},{" "}
+          {refund.settlement.outcome === "ended_membership"
+            ? "ending the membership for it"
+            : "keeping the membership (amount to recover by hand)"}
+          : “{refund.settlement.note}”
+        </p>
+      )}
       {refund.confirmedAt && (
         <p>Confirmed {formatDateTime(refund.confirmedAt)}</p>
       )}
@@ -173,11 +223,12 @@ export function TierRefundTrail({ refund }: { refund: TierRefundView }) {
   );
 }
 
-type Action = "approve" | "reject" | "retry";
+type Action = "approve" | "reject" | "retry" | "settle";
 
 /**
- * Approve, Reject and Send now for one refund, each confirmed in a dialog.
- * The server enforces every rule; buttons it would refuse are not shown.
+ * Approve, Reject, Send now and Settle as paid for one refund, each
+ * confirmed in a dialog. The server enforces every rule; buttons it would
+ * refuse are not shown.
  */
 export function TierRefundActions({
   refund,
@@ -190,14 +241,23 @@ export function TierRefundActions({
   const queryClient = useQueryClient();
   const [action, setAction] = useState<Action | null>(null);
   const [reason, setReason] = useState("");
+  const [outcome, setOutcome] = useState<TierRefundSettleOutcome | "">("");
 
   const mutation = useMutation({
     mutationFn: async (which: Action) => {
       if (which === "approve") {
-        return (await approveTierRefund(refund.id)).data.data;
+        // The round this refund was shown in: one that came back for
+        // approval since is refused, to be checked again as it is now.
+        return (await approveTierRefund(refund.id, refund.approvalRound ?? 0))
+          .data.data;
       }
       if (which === "retry") {
         return (await retryTierRefund(refund.id)).data.data;
+      }
+      if (which === "settle") {
+        if (!outcome) throw new Error("Choose how to settle it");
+        return (await settleTierRefundPaid(refund.id, outcome, reason.trim()))
+          .data.data;
       }
       return (await rejectTierRefund(refund.id, reason.trim())).data.data;
     },
@@ -207,6 +267,7 @@ export function TierRefundActions({
       });
       setAction(null);
       setReason("");
+      setOutcome("");
       void queryClient.invalidateQueries({ queryKey: ["tier-refunds"] });
       void queryClient.invalidateQueries({
         queryKey: ["user-tier-refunds", refund.userId],
@@ -226,12 +287,17 @@ export function TierRefundActions({
   const ownRequest = sameAdmin(refund.requestedBy, user?.email);
   const rejectable = canRejectTierRefund(refund);
   const retryable = canRetryTierRefund(refund);
-  if (!approvable && !rejectable && !retryable && !ownRequest) return null;
+  const settleable = canSettleTierRefund(refund);
+  if (!approvable && !rejectable && !retryable && !settleable && !ownRequest) {
+    return null;
+  }
+  const noteReady = reason.trim().length >= 3;
 
   const close = () => {
     if (!mutation.isPending) {
       setAction(null);
       setReason("");
+      setOutcome("");
     }
   };
 
@@ -263,6 +329,17 @@ export function TierRefundActions({
           Send now
         </Button>
       )}
+      {settleable && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => setAction("settle")}
+          className="cursor-pointer"
+        >
+          <HandCoins className="h-3.5 w-3.5" />
+          Settle as paid
+        </Button>
+      )}
       {rejectable && (
         <Button
           size="sm"
@@ -286,22 +363,75 @@ export function TierRefundActions({
                 ? `Approve and send ${usd(refund.amountUsd)}?`
                 : action === "retry"
                   ? `Send ${usd(refund.amountUsd)} now?`
-                  : ownRequest
-                    ? "Withdraw this refund request?"
-                    : "Reject this refund?"}
+                  : action === "settle"
+                    ? `Settle ${usd(refund.amountUsd)} as paid?`
+                    : ownRequest
+                      ? "Withdraw this refund request?"
+                      : "Reject this refund?"}
             </DialogTitle>
             <DialogDescription>
               {action === "reject"
                 ? "Nothing is sent and the membership is left as it is. The reason goes on the user's audit trail."
-                : `${usd(refund.amountUsd)} USDC goes from the Tier Refund Payout Wallet to ${shortAddress(
-                    refund.safeAddress,
-                  )} on Fuse and the ${refund.tier} membership ends at once. This cannot be undone.`}
+                : action === "settle"
+                  ? `Its transfer of ${usd(refund.amountUsd)} to ${shortAddress(
+                      refund.safeAddress,
+                    )} was mined, but the membership changed before it could be ended for it. The chain is checked again before anything is saved, and nothing is sent either way. This cannot be undone.`
+                  : `${usd(refund.amountUsd)} USDC goes from the Tier Refund Payout Wallet to ${shortAddress(
+                      refund.safeAddress,
+                    )} on Fuse and the ${refund.tier} membership ends at once. This cannot be undone.`}
             </DialogDescription>
           </DialogHeader>
 
           <div className="rounded-md border border-gray-200 p-3">
             <TierRefundTrail refund={refund} />
           </div>
+
+          {action === "settle" && (
+            <div className="space-y-2">
+              <Label htmlFor={`settle-outcome-${refund.id}`}>
+                How to settle it
+              </Label>
+              <Select
+                value={outcome}
+                onValueChange={(value) =>
+                  setOutcome(value as TierRefundSettleOutcome)
+                }
+                disabled={mutation.isPending}
+              >
+                <SelectTrigger
+                  id={`settle-outcome-${refund.id}`}
+                  className="w-full"
+                >
+                  <SelectValue placeholder="Choose what the team decided" />
+                </SelectTrigger>
+                <SelectContent>
+                  {(
+                    Object.keys(
+                      TIER_REFUND_SETTLE_OUTCOMES,
+                    ) as TierRefundSettleOutcome[]
+                  ).map((key) => (
+                    <SelectItem key={key} value={key}>
+                      {TIER_REFUND_SETTLE_OUTCOMES[key].label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {outcome && (
+                <p className="rounded-md border border-gray-200 bg-gray-50 p-2 text-xs text-gray-700">
+                  {TIER_REFUND_SETTLE_OUTCOMES[outcome].preview(refund)}
+                </p>
+              )}
+              <Label htmlFor={`settle-note-${refund.id}`}>Note</Label>
+              <Textarea
+                id={`settle-note-${refund.id}`}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                maxLength={500}
+                placeholder="e.g. Renewed on 10 Oct; recovering the refund from the user by hand"
+                disabled={mutation.isPending}
+              />
+            </div>
+          )}
 
           {action === "reject" && (
             <div className="space-y-2">
@@ -331,7 +461,8 @@ export function TierRefundActions({
               onClick={() => action && mutation.mutate(action)}
               disabled={
                 mutation.isPending ||
-                (action === "reject" && reason.trim().length < 3)
+                (action === "reject" && !noteReady) ||
+                (action === "settle" && (!outcome || !noteReady))
               }
               className="cursor-pointer"
             >
@@ -340,9 +471,11 @@ export function TierRefundActions({
                 ? "Approve and send"
                 : action === "retry"
                   ? "Send now"
-                  : ownRequest
-                    ? "Withdraw"
-                    : "Reject"}
+                  : action === "settle"
+                    ? "Settle as paid"
+                    : ownRequest
+                      ? "Withdraw"
+                      : "Reject"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,6 +1,7 @@
 import type {
   TierRefundApprovalReason,
   TierRefundConfig,
+  TierRefundSettleOutcome,
   TierRefundStatus,
   TierRefundView,
 } from "@/types/tier-refunds";
@@ -183,6 +184,31 @@ export function canRejectTierRefund(refund: TierRefundView): boolean {
 export function canRetryTierRefund(refund: TierRefundView): boolean {
   return refund.status === "approved" || refund.status === "failed";
 }
+
+/**
+ * Its transfer paid but its membership could not be ended for it, and new
+ * refunds wait: "Settle as paid" records what the team decided.
+ */
+export function canSettleTierRefund(refund: TierRefundView): boolean {
+  return refund.status === "submitted" && refund.awaitingSettlement === true;
+}
+
+/** The choices "Settle as paid" offers, and what each does. */
+export const TIER_REFUND_SETTLE_OUTCOMES: Record<
+  TierRefundSettleOutcome,
+  { label: string; preview: (refund: TierRefundView) => string }
+> = {
+  ended_membership: {
+    label: "End the membership for this refund",
+    preview: (refund) =>
+      `The ${refund.tier} membership ends now for this refund, in whatever period it is in, including a year the user has paid for since. The user is told, and what the tier set in motion is undone as for any refund. Nothing is sent.`,
+  },
+  kept_membership: {
+    label: "Keep the membership, recover the amount by hand",
+    preview: (refund) =>
+      `The membership stays as it is and the user keeps the tier. The ${usd(refund.amountUsd)} already sent stays with them until the team recovers it by hand. Only the refund's activity row is written. Nothing is sent.`,
+  },
+};
 
 /** A short address: 0x54fb…d144. */
 export function shortAddress(address?: string | null): string {

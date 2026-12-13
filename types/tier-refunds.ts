@@ -24,6 +24,14 @@ export type TierRefundApprovalReason =
   | "benefits_paid"
   | "nonce_used_elsewhere";
 
+/**
+ * How a team member settled a refund whose transfer paid but whose
+ * membership could no longer be ended for it: `ended_membership` ended the
+ * membership as it is now; `kept_membership` left it, the amount to be
+ * recovered by hand.
+ */
+export type TierRefundSettleOutcome = "ended_membership" | "kept_membership";
+
 export interface TierRefundEffectResult {
   ok: boolean;
   summary: string;
@@ -53,6 +61,11 @@ export interface TierRefundView {
   status: TierRefundStatus;
   approvalRequired: boolean;
   approvalReasons: TierRefundApprovalReason[];
+  /**
+   * How many times it came back for approval. An approval names the round
+   * it was given for; one given before the refund came back is refused.
+   */
+  approvalRound: number;
   requestedBy: string;
   requestedAt: string;
   expiresAt: string | null;
@@ -70,6 +83,31 @@ export interface TierRefundView {
   previousTxHashes: string[];
   submittedAt: string | null;
   membershipEndedAt: string | null;
+  /**
+   * The transfer it held when a transaction the backend did not send used
+   * its nonce and it came back for approval: what the approver checks.
+   */
+  heldTransfer: {
+    payoutWallet: string | null;
+    nonce: number;
+    txHash: string;
+    voidTxHash: string;
+    heldAt: string;
+  } | null;
+  /** When its transfer was seen mined while it was being cancelled. */
+  minedAt: string | null;
+  /**
+   * Its transfer paid but its membership could not be ended for it: new
+   * refunds wait until a team member settles it (Settle as paid).
+   */
+  awaitingSettlement: boolean;
+  /** How a team member settled it by hand, when they did. */
+  settlement: {
+    outcome: TierRefundSettleOutcome;
+    by: string;
+    at: string;
+    note: string;
+  } | null;
   confirmedAt: string | null;
   failedAt: string | null;
   failureReason: string | null;

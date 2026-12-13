@@ -4,9 +4,11 @@ import {
   canApproveTierRefund,
   canRejectTierRefund,
   canRetryTierRefund,
+  canSettleTierRefund,
   formatTierRefundValue,
   percent,
   shortAddress,
+  TIER_REFUND_SETTLE_OUTCOMES,
   usd,
 } from "@/lib/tier-refunds";
 import type { TierRefundView } from "@/types/tier-refunds";
@@ -50,6 +52,32 @@ describe("tier refunds", () => {
     ).toBe(false);
     expect(canRetryTierRefund(refund({ status: "failed" }))).toBe(true);
     expect(canRetryTierRefund(refund({ status: "confirmed" }))).toBe(false);
+  });
+
+  it("offers Settle as paid only for a paid refund whose membership could not be ended", () => {
+    expect(
+      canSettleTierRefund(
+        refund({ status: "submitted", awaitingSettlement: true }),
+      ),
+    ).toBe(true);
+    expect(
+      canSettleTierRefund(
+        refund({ status: "submitted", awaitingSettlement: false }),
+      ),
+    ).toBe(false);
+    expect(
+      canSettleTierRefund(
+        refund({ status: "confirmed", awaitingSettlement: true }),
+      ),
+    ).toBe(false);
+    // Each choice says what it does before it is confirmed.
+    const paid = refund({ status: "submitted", awaitingSettlement: true });
+    expect(TIER_REFUND_SETTLE_OUTCOMES.kept_membership.preview(paid)).toContain(
+      "$199.00",
+    );
+    expect(
+      TIER_REFUND_SETTLE_OUTCOMES.ended_membership.preview(paid),
+    ).toContain("prime membership ends now");
   });
 
   it("formats settings and amounts as the preview shows them", () => {
