@@ -1576,10 +1576,15 @@ export const rejectTierRefund = (refundId: string, reason: string) =>
     { reason },
   );
 
-/** Send an approved refund still waiting, or a failed one again. */
-export const retryTierRefund = (refundId: string) =>
+/**
+ * Send an approved refund still waiting, or a failed one again.
+ * `confirmNotPaid`: for one whose transfer failed on readings alone, the
+ * team member checked on the explorer that it did not pay the user.
+ */
+export const retryTierRefund = (refundId: string, confirmNotPaid = false) =>
   api.post<{ data: TierRefundActionResult }>(
     `/admin/v1/tier-refunds/${refundId}/retry`,
+    { confirmNotPaid },
   );
 
 /**

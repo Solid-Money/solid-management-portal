@@ -32,6 +32,14 @@ export type TierRefundApprovalReason =
  */
 export type TierRefundSettleOutcome = "ended_membership" | "kept_membership";
 
+/**
+ * How a transfer was found not to have paid. `reverted`: its receipt was
+ * read, so it provably moved nothing. `replaced`: its nonce was used
+ * elsewhere and no receipt was found, which a lagging node could also
+ * cause, so Send now asks the team member to confirm they checked it.
+ */
+export type TierRefundFailureKind = "reverted" | "replaced";
+
 export interface TierRefundEffectResult {
   ok: boolean;
   summary: string;
@@ -111,6 +119,8 @@ export interface TierRefundView {
   confirmedAt: string | null;
   failedAt: string | null;
   failureReason: string | null;
+  /** Null unless failed. */
+  failureKind: TierRefundFailureKind | null;
   lastSendError: string | null;
   attempts: number;
   effectsAppliedAt: string | null;

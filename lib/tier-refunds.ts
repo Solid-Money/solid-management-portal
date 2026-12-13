@@ -186,6 +186,26 @@ export function canRetryTierRefund(refund: TierRefundView): boolean {
 }
 
 /**
+ * A failed refund with no proof its transfer did not pay (failed on
+ * readings alone): Send now needs the team member to confirm they checked
+ * its transfers on the explorer. Unknown counts as unproven.
+ */
+export function retryNeedsNotPaidCheck(refund: TierRefundView): boolean {
+  return refund.status === "failed" && refund.failureKind !== "reverted";
+}
+
+/** Every transfer a refund has signed, earliest first, each once. */
+export function tierRefundTxHashes(refund: TierRefundView): string[] {
+  return [
+    ...new Set(
+      [...(refund.previousTxHashes ?? []), refund.txHash].filter(
+        (hash): hash is string => Boolean(hash),
+      ),
+    ),
+  ];
+}
+
+/**
  * Its transfer paid but its membership could not be ended for it, and new
  * refunds wait: "Settle as paid" records what the team decided.
  */

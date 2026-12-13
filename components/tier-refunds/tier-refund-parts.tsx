@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/components/auth-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -45,12 +46,14 @@ import {
   canRetryTierRefund,
   canSettleTierRefund,
   FUSE_EXPLORER,
+  retryNeedsNotPaidCheck,
   sameAdmin,
   shortAddress,
   TIER_REFUND_APPROVAL_REASON_LABEL,
   TIER_REFUND_SETTLE_OUTCOMES,
   TIER_REFUND_STATUS_LABEL,
   TIER_REFUND_STATUS_VARIANT,
+  tierRefundTxHashes,
   usd,
 } from "@/lib/tier-refunds";
 import { formatDateTime } from "@/lib/utils";
@@ -242,6 +245,8 @@ export function TierRefundActions({
   const [action, setAction] = useState<Action | null>(null);
   const [reason, setReason] = useState("");
   const [outcome, setOutcome] = useState<TierRefundSettleOutcome | "">("");
+  const [checkedNotPaid, setCheckedNotPaid] = useState(false);
+  const needsNotPaidCheck = retryNeedsNotPaidCheck(refund);
 
   const mutation = useMutation({
     mutationFn: async (which: Action) => {
@@ -252,7 +257,9 @@ export function TierRefundActions({
           .data.data;
       }
       if (which === "retry") {
-        return (await retryTierRefund(refund.id)).data.data;
+        return (
+          await retryTierRefund(refund.id, needsNotPaidCheck && checkedNotPaid)
+        ).data.data;
       }
       if (which === "settle") {
         if (!outcome) throw new Error("Choose how to settle it");
@@ -268,6 +275,7 @@ export function TierRefundActions({
       setAction(null);
       setReason("");
       setOutcome("");
+      setCheckedNotPaid(false);
       void queryClient.invalidateQueries({ queryKey: ["tier-refunds"] });
       void queryClient.invalidateQueries({
         queryKey: ["user-tier-refunds", refund.userId],
@@ -298,6 +306,7 @@ export function TierRefundActions({
       setAction(null);
       setReason("");
       setOutcome("");
+      setCheckedNotPaid(false);
     }
   };
 
@@ -386,6 +395,40 @@ export function TierRefundActions({
             <TierRefundTrail refund={refund} />
           </div>
 
+          {action === "retry" && needsNotPaidCheck && (
+            <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+              <p>
+                This refund failed because its nonce was used by another
+                transaction and no receipt for its transfer was found. A node
+                that lagged could also cause that, so check each transfer on
+                the explorer first; sending again while one of them paid would
+                pay the user twice.
+              </p>
+              <ul className="space-y-0.5">
+                {tierRefundTxHashes(refund).map((hash) => (
+                  <li key={hash}>
+                    <TxLink hash={hash} />
+                  </li>
+                ))}
+              </ul>
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id={`not-paid-${refund.id}`}
+                  checked={checkedNotPaid}
+                  onCheckedChange={(value) => setCheckedNotPaid(value === true)}
+                  disabled={mutation.isPending}
+                  className="mt-0.5"
+                />
+                <Label
+                  htmlFor={`not-paid-${refund.id}`}
+                  className="text-xs leading-snug font-normal"
+                >
+                  I checked these on the explorer: none of them paid the user.
+                </Label>
+              </div>
+            </div>
+          )}
+
           {action === "settle" && (
             <div className="space-y-2">
               <Label htmlFor={`settle-outcome-${refund.id}`}>
@@ -462,7 +505,8 @@ export function TierRefundActions({
               disabled={
                 mutation.isPending ||
                 (action === "reject" && !noteReady) ||
-                (action === "settle" && (!outcome || !noteReady))
+                (action === "settle" && (!outcome || !noteReady)) ||
+                (action === "retry" && needsNotPaidCheck && !checkedNotPaid)
               }
               className="cursor-pointer"
             >

@@ -6,6 +6,8 @@ import {
   canRetryTierRefund,
   canSettleTierRefund,
   formatTierRefundValue,
+  retryNeedsNotPaidCheck,
+  tierRefundTxHashes,
   percent,
   shortAddress,
   TIER_REFUND_SETTLE_OUTCOMES,
@@ -78,6 +80,28 @@ describe("tier refunds", () => {
     expect(
       TIER_REFUND_SETTLE_OUTCOMES.ended_membership.preview(paid),
     ).toContain("prime membership ends now");
+  });
+
+  it("asks for an explorer check before sending again a refund with no proof it did not pay", () => {
+    expect(
+      retryNeedsNotPaidCheck(
+        refund({ status: "failed", failureKind: "replaced" }),
+      ),
+    ).toBe(true);
+    expect(
+      retryNeedsNotPaidCheck(refund({ status: "failed", failureKind: null })),
+    ).toBe(true);
+    expect(
+      retryNeedsNotPaidCheck(
+        refund({ status: "failed", failureKind: "reverted" }),
+      ),
+    ).toBe(false);
+    expect(retryNeedsNotPaidCheck(refund({ status: "approved" }))).toBe(false);
+    expect(
+      tierRefundTxHashes(
+        refund({ previousTxHashes: ["0xa", "0xb"], txHash: "0xb" }),
+      ),
+    ).toEqual(["0xa", "0xb"]);
   });
 
   it("formats settings and amounts as the preview shows them", () => {
