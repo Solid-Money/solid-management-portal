@@ -109,6 +109,12 @@ export interface TierRefundView {
    * refunds wait until a team member settles it (Settle as paid).
    */
   awaitingSettlement: boolean;
+  /**
+   * The period its membership is in, as last checked, while it awaits
+   * settling: "End the membership" is sent with it, and refused if the
+   * membership moved to another period since.
+   */
+  endBlockedPeriodStart: string | null;
   /** How a team member settled it by hand, when they did. */
   settlement: {
     outcome: TierRefundSettleOutcome;

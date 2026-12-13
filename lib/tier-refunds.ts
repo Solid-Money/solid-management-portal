@@ -5,6 +5,7 @@ import type {
   TierRefundStatus,
   TierRefundView,
 } from "@/types/tier-refunds";
+import { formatDateTime } from "@/lib/utils";
 
 type BadgeVariant = "success" | "warning" | "danger" | "info" | "muted";
 
@@ -230,7 +231,11 @@ export const TIER_REFUND_SETTLE_OUTCOMES: Record<
   ended_membership: {
     label: "End the membership for this refund",
     preview: (refund) =>
-      `The ${refund.tier} membership ends now for this refund, in whatever period it is in, including a year the user has paid for since. The user is told, and what the tier set in motion is undone as for any refund. Nothing is sent.`,
+      refund.endBlockedPeriodStart
+        ? `The ${refund.tier} membership ends now for this refund, in the period it is in: the one that started ${formatDateTime(
+            refund.endBlockedPeriodStart,
+          )}, which may be a year the user has paid for since. If it moved to another period meanwhile, nothing is changed and you check it again. The user is told, and what the tier set in motion is undone as for any refund. Nothing is sent.`
+        : "Its membership was not found, so it cannot be ended: keep it instead.",
   },
   kept_membership: {
     label: "Keep the membership, recover the amount by hand",
@@ -238,6 +243,18 @@ export const TIER_REFUND_SETTLE_OUTCOMES: Record<
       `The membership stays as it is and the user keeps the tier. The ${usd(refund.amountUsd)} already sent stays with them until the team recovers it by hand. Only the refund's activity row is written. Nothing is sent.`,
   },
 };
+
+/**
+ * Whether the chosen way to settle it can be sent: ending the membership
+ * needs the period it is in, which the server checks it is still in.
+ */
+export function canSubmitTierRefundSettlement(
+  refund: TierRefundView,
+  outcome: TierRefundSettleOutcome | "",
+): boolean {
+  if (outcome === "kept_membership") return true;
+  return outcome === "ended_membership" && Boolean(refund.endBlockedPeriodStart);
+}
 
 /** A short address: 0x54fb…d144. */
 export function shortAddress(address?: string | null): string {

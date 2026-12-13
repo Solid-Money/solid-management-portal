@@ -1598,10 +1598,14 @@ export const settleTierRefundPaid = (
   refundId: string,
   outcome: TierRefundSettleOutcome,
   note: string,
+  /** Ending the membership: the period start the team member checked. */
+  expectedPeriodStart?: string,
 ) =>
   api.post<{ data: TierRefundActionResult }>(
     `/admin/v1/tier-refunds/${refundId}/settle-paid`,
-    { outcome, note },
+    outcome === "ended_membership"
+      ? { outcome, note, expectedPeriodStart }
+      : { outcome, note },
   );
 
 export default api;

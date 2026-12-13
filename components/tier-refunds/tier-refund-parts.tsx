@@ -45,6 +45,7 @@ import {
   canRejectTierRefund,
   canRetryTierRefund,
   canSettleTierRefund,
+  canSubmitTierRefundSettlement,
   FUSE_EXPLORER,
   retryNeedsNotPaidCheck,
   sameAdmin,
@@ -280,8 +281,15 @@ export function TierRefundActions({
       }
       if (which === "settle") {
         if (!outcome) throw new Error("Choose how to settle it");
-        return (await settleTierRefundPaid(refund.id, outcome, reason.trim()))
-          .data.data;
+        // Ending the membership: the period the preview showed.
+        return (
+          await settleTierRefundPaid(
+            refund.id,
+            outcome,
+            reason.trim(),
+            refund.endBlockedPeriodStart ?? undefined,
+          )
+        ).data.data;
       }
       return (await rejectTierRefund(refund.id, reason.trim())).data.data;
     },
@@ -547,7 +555,9 @@ export function TierRefundActions({
                 mutation.isPending ||
                 roundChanged ||
                 (action === "reject" && !noteReady) ||
-                (action === "settle" && (!outcome || !noteReady)) ||
+                (action === "settle" &&
+                  (!canSubmitTierRefundSettlement(refund, outcome) ||
+                    !noteReady)) ||
                 (action === "retry" && needsNotPaidCheck && !checkedNotPaid)
               }
               className="cursor-pointer"

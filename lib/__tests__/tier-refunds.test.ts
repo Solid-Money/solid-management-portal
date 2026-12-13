@@ -11,6 +11,7 @@ import {
   tierRefundTxHashes,
   percent,
   shortAddress,
+  canSubmitTierRefundSettlement,
   TIER_REFUND_SETTLE_OUTCOMES,
   usd,
 } from "@/lib/tier-refunds";
@@ -74,13 +75,30 @@ describe("tier refunds", () => {
       ),
     ).toBe(false);
     // Each choice says what it does before it is confirmed.
-    const paid = refund({ status: "submitted", awaitingSettlement: true });
+    const paid = refund({
+      status: "submitted",
+      awaitingSettlement: true,
+      endBlockedPeriodStart: "2027-01-01T00:00:00.000Z",
+    });
     expect(TIER_REFUND_SETTLE_OUTCOMES.kept_membership.preview(paid)).toContain(
       "$199.00",
     );
     expect(
       TIER_REFUND_SETTLE_OUTCOMES.ended_membership.preview(paid),
     ).toContain("prime membership ends now");
+    expect(
+      TIER_REFUND_SETTLE_OUTCOMES.ended_membership.preview(paid),
+    ).toContain("2027");
+    // Ending it is sent with the period shown; without one it cannot be.
+    expect(canSubmitTierRefundSettlement(paid, "ended_membership")).toBe(true);
+    expect(canSubmitTierRefundSettlement(paid, "")).toBe(false);
+    const noPeriod = { ...paid, endBlockedPeriodStart: null };
+    expect(canSubmitTierRefundSettlement(noPeriod, "ended_membership")).toBe(
+      false,
+    );
+    expect(canSubmitTierRefundSettlement(noPeriod, "kept_membership")).toBe(
+      true,
+    );
   });
 
   it("asks for an explorer check before sending again a refund with no proof it did not pay", () => {
