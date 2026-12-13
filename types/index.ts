@@ -665,6 +665,7 @@ export const ACTIVITY_TYPES = [
   { value: TransactionType.DEPOSIT_BONUS, label: "Deposit Bonus" },
   { value: TransactionType.MERKL_CLAIM, label: "Merkl Claim" },
   { value: TransactionType.YIELD_BOOST_CLAIM, label: "Yield Boost Claim" },
+  { value: TransactionType.REWARD_CLAIM, label: "Rewards Claimed" },
   { value: TransactionType.GOODDOLLAR_CLAIM, label: "GoodDollar Claim" },
   { value: TransactionType.GOODDOLLAR_SWEEP, label: "GoodDollar Sweep" },
   { value: TransactionType.AGENT_X402_PAYMENT, label: "Agent x402 Payment" },

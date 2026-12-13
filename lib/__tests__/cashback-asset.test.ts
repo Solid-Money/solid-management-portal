@@ -356,17 +356,43 @@ describe("cashback asset helpers", () => {
     }
   });
 
-  it("opens settings missing a copy line, with that line flagged", () => {
+  it("leaves out copy lines an older backend does not send, so they never block a save", () => {
     const older: Partial<CashbackAssetCopy> = { ...config.copy };
     delete older.settingsRowTitle;
-    const draft = toCashbackAssetDraft({
+    const saved = { ...config, copy: older as CashbackAssetCopy };
+    const draft = toCashbackAssetDraft(saved);
+    expect(draft.copy.settingsRowTitle).toBe("");
+    expect(draft.copyNotServed).toEqual(["settingsRowTitle"]);
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    expect(cashbackAssetPatch(saved, fromCashbackAssetDraft(draft))).toEqual(
+      {},
+    );
+    // An unrelated change still saves, without the line the backend lacks.
+    draft.claimEnabled = !config.claimEnabled;
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    expect(cashbackAssetPatch(saved, fromCashbackAssetDraft(draft))).toEqual({
+      claimEnabled: !config.claimEnabled,
+    });
+    // A line the backend sends is still required.
+    draft.copy.rewardsTitle = " ";
+    expect(cashbackAssetFieldErrors(draft)["copy.rewardsTitle"]).toBeTruthy();
+  });
+
+  it("takes which copy lines are served from the latest save", () => {
+    const older: Partial<CashbackAssetCopy> = { ...config.copy };
+    delete older.settingsRowTitle;
+    const base = toCashbackAssetDraft({
       ...config,
       copy: older as CashbackAssetCopy,
     });
-    expect(draft.copy.settingsRowTitle).toBe("");
-    expect(
-      cashbackAssetFieldErrors(draft)["copy.settingsRowTitle"],
-    ).toBeTruthy();
+    const latest = toCashbackAssetDraft(config);
+    const { draft } = rebaseCashbackAssetDraft(base, latest, {
+      ...base,
+      claimEnabled: !config.claimEnabled,
+    });
+    expect(draft.copyNotServed).toEqual([]);
+    expect(draft.copy.settingsRowTitle).toBe(config.copy.settingsRowTitle);
+    expect(draft.claimEnabled).toBe(!config.claimEnabled);
   });
 
   it("tells an outage apart from a backend that does not serve it yet", () => {

@@ -955,6 +955,12 @@ export interface CashbackAssetDraft {
   maxClaimUsd: string;
   assets: CashbackAssetEntryDraft[];
   copy: CashbackAssetCopy;
+  /**
+   * Copy lines the backend does not send: an older one, which does not use
+   * them (a current one sends every line it knows, defaults included). They
+   * are not shown, checked or sent.
+   */
+  copyNotServed: CashbackAssetCopyField[];
   /** Null from a backend without Aero payouts: nothing to edit or send. */
   payout: CashbackAssetPayoutDraft | null;
 }
@@ -995,14 +1001,17 @@ export function toCashbackAssetDraft(
           supportsCutoff: config.payout.legacyPayoutsEndAt !== undefined,
         }
       : null,
-    // A line an older backend does not send yet arrives as nothing: the form
-    // still opens, with that line empty and flagged until it is filled in.
+    // A line an older backend does not send arrives as nothing: the form still
+    // opens, with that line empty and left out (`copyNotServed`).
     copy: Object.fromEntries(
       CASHBACK_ASSET_COPY_FIELDS.map(({ field }) => {
         const line: unknown = config.copy?.[field];
         return [field, typeof line === "string" ? line : ""];
       }),
     ) as unknown as CashbackAssetCopy,
+    copyNotServed: CASHBACK_ASSET_COPY_FIELDS.filter(
+      ({ field }) => typeof config.copy?.[field] !== "string",
+    ).map(({ field }) => field),
   };
 }
 
@@ -1060,7 +1069,15 @@ export function rebaseCashbackAssetDraft(
 
   const next = { ...latest };
   for (const key of Object.keys(latest) as (keyof CashbackAssetDraft)[]) {
-    if (key === "assets" || key === "copy" || key === "payout") continue;
+    // Which copy lines the backend sends is the latest backend's, not an edit.
+    if (
+      key === "assets" ||
+      key === "copy" ||
+      key === "copyNotServed" ||
+      key === "payout"
+    ) {
+      continue;
+    }
     (next as Record<string, unknown>)[key] = pick(
       key,
       base[key],
@@ -1281,6 +1298,7 @@ export function cashbackAssetFieldErrors(
   }
 
   for (const { field } of CASHBACK_ASSET_COPY_FIELDS) {
+    if (draft.copyNotServed.includes(field)) continue;
     const line = (draft.copy[field] ?? "").trim();
     if (!line || line.length > CASHBACK_ASSET_BOUNDS.copyMax) {
       errors[`copy.${field}`] =
@@ -1580,6 +1598,8 @@ export function cashbackAssetPatch(
   const savedCopy: Partial<CashbackAssetCopy> = saved.copy ?? {};
   const copy: Partial<CashbackAssetCopy> = {};
   for (const { field } of CASHBACK_ASSET_COPY_FIELDS) {
+    // A line the backend never sent, left empty, is not sent to it either.
+    if (savedCopy[field] === undefined && next.copy[field] === "") continue;
     if (next.copy[field] !== savedCopy[field]) copy[field] = next.copy[field];
   }
   if (Object.keys(copy).length > 0) patch.copy = copy;

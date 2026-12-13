@@ -369,6 +369,8 @@ export function CashbackAssetPhonePreview({
   };
 
   const historyScreen = () => {
+    // An older backend sends no AI API lines: its history has no such rows.
+    const aiApi = !draft.copyNotServed.includes("sourceAiApi");
     const rows = [
       {
         source: "card",
@@ -391,13 +393,17 @@ export function CashbackAssetPhonePreview({
         status: copy.statusReady,
         ready: true,
       },
-      {
-        source: "ai",
-        entry: fallback,
-        usd: 2.5,
-        status: copy.statusHeld,
-        pending: true,
-      },
+      ...(aiApi
+        ? [
+            {
+              source: "ai",
+              entry: fallback,
+              usd: 2.5,
+              status: copy.statusHeld,
+              pending: true,
+            },
+          ]
+        : []),
       {
         source: "card",
         entry: ready[1]?.entry,
@@ -412,7 +418,9 @@ export function CashbackAssetPhonePreview({
           <Pill className="bg-white px-2 text-black">{copy.filterAll}</Pill>
           <Pill className="bg-white/10 px-2">{copy.filterCard}</Pill>
           <Pill className="bg-white/10 px-2">{copy.filterReferral}</Pill>
-          <Pill className="bg-white/10 px-2">{copy.filterAiApi}</Pill>
+          {aiApi && (
+            <Pill className="bg-white/10 px-2">{copy.filterAiApi}</Pill>
+          )}
         </div>
         <div className="divide-y divide-white/5 rounded-xl bg-white/5">
           {rows.map((row, i) => (

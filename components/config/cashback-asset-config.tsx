@@ -371,8 +371,15 @@ function CashbackAssetBody({
   const fuseSharePct = errors.fuseShare ? null : Number(draft.fuseShare);
   const exampleUsd = errors.exampleUsd ? 10 : Number(draft.exampleUsd);
   const [copyGroup, setCopyGroup] = useState<CashbackAssetCopyGroup>("picker");
+  // Lines an older backend does not send are not shown, nor screens left empty.
+  const servedCopyFields = CASHBACK_ASSET_COPY_FIELDS.filter(
+    (spec) => !draft.copyNotServed.includes(spec.field),
+  );
+  const copyGroups = CASHBACK_ASSET_COPY_GROUPS.filter((group) =>
+    servedCopyFields.some((spec) => spec.group === group.key),
+  );
   const copyErrorsIn = (group: CashbackAssetCopyGroup) =>
-    CASHBACK_ASSET_COPY_FIELDS.filter(
+    servedCopyFields.filter(
       (spec) => spec.group === group && errors[`copy.${spec.field}`],
     ).length;
   const rewards = overview.status.rewards;
@@ -1013,7 +1020,7 @@ function CashbackAssetBody({
             role="tablist"
             aria-label="Screens"
           >
-            {CASHBACK_ASSET_COPY_GROUPS.map((group) => {
+            {copyGroups.map((group) => {
               const problems = copyErrorsIn(group.key);
               return (
                 <Button
@@ -1045,56 +1052,56 @@ function CashbackAssetBody({
                 }
               </p>
               <div className="grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">
-                {CASHBACK_ASSET_COPY_FIELDS.filter(
-                  (spec) => spec.group === copyGroup,
-                ).map((spec) => {
-                  const id = `cashback-asset-copy-${spec.field}`;
-                  const value = draft.copy[spec.field];
-                  const missing = missingPlaceholders(spec.field, value);
-                  const error = errors[`copy.${spec.field}`];
-                  return (
-                    <div
-                      key={spec.field}
-                      className={cn(
-                        "space-y-1.5",
-                        spec.multiline && "md:col-span-2",
-                      )}
-                    >
-                      <Label htmlFor={id}>{spec.label}</Label>
-                      {spec.multiline ? (
-                        <Textarea
-                          id={id}
-                          value={value}
-                          maxLength={CASHBACK_ASSET_BOUNDS.copyMax}
-                          onChange={(event) =>
-                            setCopy(spec.field, event.target.value)
+                {servedCopyFields
+                  .filter((spec) => spec.group === copyGroup)
+                  .map((spec) => {
+                    const id = `cashback-asset-copy-${spec.field}`;
+                    const value = draft.copy[spec.field];
+                    const missing = missingPlaceholders(spec.field, value);
+                    const error = errors[`copy.${spec.field}`];
+                    return (
+                      <div
+                        key={spec.field}
+                        className={cn(
+                          "space-y-1.5",
+                          spec.multiline && "md:col-span-2",
+                        )}
+                      >
+                        <Label htmlFor={id}>{spec.label}</Label>
+                        {spec.multiline ? (
+                          <Textarea
+                            id={id}
+                            value={value}
+                            maxLength={CASHBACK_ASSET_BOUNDS.copyMax}
+                            onChange={(event) =>
+                              setCopy(spec.field, event.target.value)
+                            }
+                            rows={2}
+                            aria-invalid={error ? true : undefined}
+                          />
+                        ) : (
+                          <Input
+                            id={id}
+                            value={value}
+                            maxLength={CASHBACK_ASSET_BOUNDS.copyMax}
+                            onChange={(event) =>
+                              setCopy(spec.field, event.target.value)
+                            }
+                            aria-invalid={error ? true : undefined}
+                          />
+                        )}
+                        <FieldHelp
+                          error={error}
+                          warning={
+                            missing.length > 0
+                              ? `Missing ${missing.join(" and ")}: the app will not fill that in.`
+                              : undefined
                           }
-                          rows={2}
-                          aria-invalid={error ? true : undefined}
+                          help={spec.help || undefined}
                         />
-                      ) : (
-                        <Input
-                          id={id}
-                          value={value}
-                          maxLength={CASHBACK_ASSET_BOUNDS.copyMax}
-                          onChange={(event) =>
-                            setCopy(spec.field, event.target.value)
-                          }
-                          aria-invalid={error ? true : undefined}
-                        />
-                      )}
-                      <FieldHelp
-                        error={error}
-                        warning={
-                          missing.length > 0
-                            ? `Missing ${missing.join(" and ")}: the app will not fill that in.`
-                            : undefined
-                        }
-                        help={spec.help || undefined}
-                      />
-                    </div>
-                  );
-                })}
+                      </div>
+                    );
+                  })}
               </div>
             </div>
             <CashbackAssetPhonePreview draft={draft} group={copyGroup} />
