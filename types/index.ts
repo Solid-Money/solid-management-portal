@@ -4632,6 +4632,11 @@ export interface TurnkeyOtpUsageCounts {
 
 export interface TurnkeyOtpUsage {
   days: number;
+  /**
+   * False when the server could not read the counts: they are all zero then
+   * and mean "unknown", not "none". Missing on servers that predate the flag.
+   */
+  available?: boolean;
   totals: TurnkeyOtpUsageCounts;
   byFlow: Record<TurnkeyOtpFlow, TurnkeyOtpUsageCounts>;
   /** One row per UTC day, oldest first, including days with no codes. */

@@ -31,12 +31,14 @@ import {
   switchShown,
   textShown,
   type TurnkeyOtpDraft,
+  usageMeasured,
 } from "@/lib/turnkey-otp";
 import { formatNumber } from "@/lib/utils";
 import type {
   TurnkeyOtpConfig,
   TurnkeyOtpPreview,
   TurnkeyOtpSetting,
+  TurnkeyOtpUsage,
   TurnkeyOtpWarning,
   UpdateTurnkeyOtpSettings,
 } from "@/types";
@@ -125,28 +127,39 @@ export function TurnkeyOtpConfigEditor({ config }: TurnkeyOtpConfigEditorProps) 
 
   const { usage, resolved } = config;
   const share = olderBuildShare(usage);
+  // Unreadable counts arrive as zeros; show them as unknown, never as none.
+  const measured = usageMeasured(usage);
+  const tally = (value: number) => (measured ? count(value) : "—");
+  const trend = (pick: (day: TurnkeyOtpUsage["byDay"][number]) => number) =>
+    measured ? usage.byDay.map(pick) : undefined;
   const critical = reviewed ? criticalWarnings(reviewed.preview.warnings) : [];
 
   return (
     <div className="space-y-6">
+      {!measured && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+          The code counts could not be read, so how many codes came from older app builds is
+          unknown. Reload the page to try again.
+        </p>
+      )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <AnalyticsKpiCard
           title="Encrypted on the device"
-          value={count(usage.totals.encrypted)}
+          value={tally(usage.totals.encrypted)}
           scope={`Codes, last ${usage.days} days`}
-          sparkline={usage.byDay.map((day) => day.encrypted)}
+          sparkline={trend((day) => day.encrypted)}
         />
         <AnalyticsKpiCard
           title="From older app builds"
-          value={count(usage.totals.bridged)}
+          value={tally(usage.totals.bridged)}
           scope="Sent as typed, accepted"
-          sparkline={usage.byDay.map((day) => day.bridged)}
+          sparkline={trend((day) => day.bridged)}
         />
         <AnalyticsKpiCard
           title="Older builds turned away"
-          value={count(usage.totals.refused)}
+          value={tally(usage.totals.refused)}
           scope="Sent as typed, told to update"
-          sparkline={usage.byDay.map((day) => day.refused)}
+          sparkline={trend((day) => day.refused)}
         />
         <AnalyticsKpiCard
           title="Share from older builds"
@@ -171,9 +184,9 @@ export function TurnkeyOtpConfigEditor({ config }: TurnkeyOtpConfigEditorProps) 
               return (
                 <tr key={flow}>
                   <td className="px-4 py-2">{FLOW_LABEL[flow]}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">{count(counts.encrypted)}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">{count(counts.bridged)}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">{count(counts.refused)}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{tally(counts.encrypted)}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{tally(counts.bridged)}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{tally(counts.refused)}</td>
                 </tr>
               );
             })}

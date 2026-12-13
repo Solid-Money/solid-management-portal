@@ -9,6 +9,7 @@ import {
   olderBuildShare,
   switchShown,
   textShown,
+  usageMeasured,
 } from "@/lib/turnkey-otp";
 import type { TurnkeyOtpSetting, TurnkeyOtpUsage } from "@/types";
 
@@ -188,6 +189,15 @@ describe("older app builds", () => {
   it("says when there is nothing to count yet", () => {
     expect(olderBuildShare(usage({ encrypted: 0, bridged: 0, refused: 0 }))).toBeNull();
     expect(formatShare(null)).toBe("—");
+  });
+
+  it("shows unreadable counts as unknown, not as none", () => {
+    const unread = { ...usage({ encrypted: 0, bridged: 0, refused: 0 }), available: false };
+
+    expect(usageMeasured(unread)).toBe(false);
+    expect(formatShare(olderBuildShare(unread))).toBe("—");
+    // A server that predates the flag still counts as measured.
+    expect(usageMeasured(usage({ encrypted: 1, bridged: 0, refused: 0 }))).toBe(true);
   });
 
   it("never rounds a few older-build codes down to none", () => {
