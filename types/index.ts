@@ -376,6 +376,8 @@ export enum TransactionType {
   MERKL_CLAIM = "merkl_claim",
   /** A tiered yield boost payout, in soFUSE from the yield boost payout wallet. */
   YIELD_BOOST_CLAIM = "yield_boost_claim",
+  /** A cashback asset claim, paid from the Cashback Asset Payout Wallet on Base ("Rewards claimed"). */
+  REWARD_CLAIM = "reward_claim",
   CARD_WELCOME_BONUS = "card_welcome_bonus",
   DEPOSIT_BONUS = "deposit_bonus",
   FAST_WITHDRAW = "fast_withdraw",
@@ -547,6 +549,10 @@ export const TRANSACTION_DETAILS: Record<TransactionType, TransactionDetails> =
       sign: TransactionDirection.IN,
       category: TransactionCategory.REWARD,
     },
+    [TransactionType.REWARD_CLAIM]: {
+      sign: TransactionDirection.IN,
+      category: TransactionCategory.REWARD,
+    },
     [TransactionType.CARD_WELCOME_BONUS]: {
       sign: TransactionDirection.IN,
       category: TransactionCategory.REWARD,
@@ -694,6 +700,7 @@ export const ACTIVITY_TYPES = [
   { value: TransactionType.DEPOSIT_BONUS, label: "Deposit Bonus" },
   { value: TransactionType.MERKL_CLAIM, label: "Merkl Claim" },
   { value: TransactionType.YIELD_BOOST_CLAIM, label: "Yield Boost Claim" },
+  { value: TransactionType.REWARD_CLAIM, label: "Rewards Claimed" },
   { value: TransactionType.GOODDOLLAR_CLAIM, label: "GoodDollar Claim" },
   { value: TransactionType.GOODDOLLAR_SWEEP, label: "GoodDollar Sweep" },
   { value: TransactionType.AGENT_X402_PAYMENT, label: "Agent x402 Payment" },
@@ -2740,8 +2747,20 @@ export interface CashbackAssetPayoutSettings {
   maxPriceGapPercent: number;
   /** The most FUSE one claim pays, USD; 0 is no cap. */
   fuseMaxClaimUsd: number;
-  /** Card cashback and referral rewards of users who picked an asset go to the ledger. */
+  /**
+   * How far above the gas estimate each payout transaction's gas limit is
+   * set, in percent (0–200). Aero's pools revert a swap with too little gas
+   * left; only the gas used is paid. Absent from an older backend.
+   */
+  gasMarginPercent?: number;
+  /** Card cashback, referral rewards and AI API cashback of users who picked an asset go to the ledger. */
   recordRewards: boolean;
+  /**
+   * When the old payouts end (ISO 8601, UTC); null never. From then, rewards
+   * of users offered the picker who have not picked an asset are held until
+   * they pick one. Absent from an older backend.
+   */
+  legacyPayoutsEndAt?: string | null;
 }
 
 /**
@@ -2828,6 +2847,14 @@ export interface CashbackAssetCopy {
   marketClosedBody: string;
   convertingBody: string;
   gotItLabel: string;
+  filterAiApi: string;
+  sourceAiApi: string;
+  statusHeld: string;
+  heldTitle: string;
+  heldBody: string;
+  heldButton: string;
+  cutoffNotice: string;
+  claimActivityTitle: string;
 }
 
 export type CashbackAssetCopyField = keyof CashbackAssetCopy;
@@ -2928,6 +2955,8 @@ export interface CashbackAssetOwedView {
   poolUsd: number;
   /** The Cashback Asset Payout Wallet on Base; null fields are unknown. */
   wallet: { address: string | null; usdc: string | null; eth: string | null };
+  /** Rewards held until their users pick an asset; absent from an older backend. */
+  held?: { count: number; users: number; usd: number };
 }
 
 /** One enabled asset's route, checked on chain by the preview. */
@@ -2961,16 +2990,22 @@ export interface CashbackAssetSaveResult extends CashbackAssetOverview {
 
 /** A rewards ledger row's state. */
 export type CashbackAssetRewardStatus =
+  | "held"
   | "pending"
   | "claimable"
   | "claiming"
   | "claimed"
   | "refunded";
 
-export type CashbackAssetRewardSource = "card_cashback" | "referral";
+export type CashbackAssetRewardSource =
+  | "card_cashback"
+  | "referral"
+  | "ai_api_cashback";
 
 /** The rewards ledger added up, everyone's or one user's (T-506). */
 export interface CashbackAssetRewardTotals {
+  /** Held until the user picks an asset (after the old payouts end); absent from an older backend. */
+  heldUsd?: number;
   /** Waiting to be converted, or for the market to open. */
   pendingUsd: number;
   /** Converted, waiting for the user to claim. */
@@ -2996,7 +3031,7 @@ export interface CashbackAssetRewardItem {
   usd: number;
   /** The token amount, a decimal string; null until converted. */
   tokenAmount: string | null;
-  status: "pending" | "ready" | "processing" | "claimed";
+  status: "held" | "pending" | "ready" | "processing" | "claimed";
   pendingReason: "converting" | "market_closed" | null;
   earnedAt: string;
   claimedAt: string | null;
@@ -3028,6 +3063,40 @@ export interface CashbackAssetPreview {
   affectedChoices: number | null;
   /** Every enabled asset's route, checked on chain; absent from an older backend. */
   routeChecks?: CashbackAssetRouteCheck[];
+  /** What ending the old payouts would hold; null with no date, absent from an older backend. */
+  cutoffImpact?: CashbackAssetCutoffImpact | null;
+}
+
+/** Unpaid rewards of users who have not picked an asset, as the preview counts them. */
+export interface CashbackAssetCutoffUnpaid {
+  users: number;
+  rows: number;
+  /** In dollars (dollar cardholders and AI API). */
+  usd: number;
+  /** In euros (euro cardholders). */
+  eur: number;
+}
+
+/** What ending the old payouts on the proposed date would hold. */
+export interface CashbackAssetCutoffImpact {
+  /** ISO 8601. */
+  endsAt: string;
+  /** The date has already passed. */
+  ended: boolean;
+  /** Who is held: tagged team members, everyone, or nobody (the picker is off). */
+  audience: "team" | "everyone" | "nobody";
+  /** Users offered the picker who have not picked an asset. */
+  usersWithoutPick: number;
+  /** Card cashback due on or after the date (all of it, once it has passed). */
+  cardHeld: CashbackAssetCutoffUnpaid;
+  /** Card cashback due before the date: paid the old way if paid by then. */
+  cardDueBefore: CashbackAssetCutoffUnpaid;
+  aiApiHeld: CashbackAssetCutoffUnpaid;
+  aiApiDueBefore: CashbackAssetCutoffUnpaid;
+  /** Rewards already held now. */
+  heldNow: { count: number; users: number; usd: number };
+  /** More unpaid card cashback than the preview reads: the sums are partial. */
+  truncated: boolean;
 }
 
 export type CashbackAssetAccessReason =

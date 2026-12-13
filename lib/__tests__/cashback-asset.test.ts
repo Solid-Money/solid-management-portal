@@ -356,17 +356,69 @@ describe("cashback asset helpers", () => {
     }
   });
 
-  it("opens settings missing a copy line, with that line flagged", () => {
+  it("leaves out copy lines an older backend does not send, so they never block a save", () => {
     const older: Partial<CashbackAssetCopy> = { ...config.copy };
     delete older.settingsRowTitle;
-    const draft = toCashbackAssetDraft({
+    const saved = { ...config, copy: older as CashbackAssetCopy };
+    const draft = toCashbackAssetDraft(saved);
+    expect(draft.copy.settingsRowTitle).toBe("");
+    expect(draft.copyNotServed).toEqual(["settingsRowTitle"]);
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    expect(cashbackAssetPatch(saved, fromCashbackAssetDraft(draft))).toEqual(
+      {},
+    );
+    // An unrelated change still saves, without the line the backend lacks.
+    draft.claimEnabled = !config.claimEnabled;
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    expect(cashbackAssetPatch(saved, fromCashbackAssetDraft(draft))).toEqual({
+      claimEnabled: !config.claimEnabled,
+    });
+    // A line the backend sends is still required.
+    draft.copy.rewardsTitle = " ";
+    expect(cashbackAssetFieldErrors(draft)["copy.rewardsTitle"]).toBeTruthy();
+  });
+
+  it("takes which copy lines are served from the latest save", () => {
+    const older: Partial<CashbackAssetCopy> = { ...config.copy };
+    delete older.settingsRowTitle;
+    const base = toCashbackAssetDraft({
       ...config,
       copy: older as CashbackAssetCopy,
     });
+    const latest = toCashbackAssetDraft(config);
+    const { draft } = rebaseCashbackAssetDraft(base, latest, {
+      ...base,
+      claimEnabled: !config.claimEnabled,
+    });
+    expect(draft.copyNotServed).toEqual([]);
+    expect(draft.copy.settingsRowTitle).toBe(config.copy.settingsRowTitle);
+    expect(draft.claimEnabled).toBe(!config.claimEnabled);
+  });
+
+  it("drops an edit of a copy line the latest save does not serve", () => {
+    const base = toCashbackAssetDraft(config);
+    const older: Partial<CashbackAssetCopy> = { ...config.copy };
+    delete older.settingsRowTitle;
+    const olderConfig = { ...config, copy: older as CashbackAssetCopy };
+    const latest = toCashbackAssetDraft(olderConfig);
+    const edited = {
+      ...base,
+      copy: {
+        ...base.copy,
+        settingsRowTitle: "Edited row",
+        rewardsTitle: "Edited title",
+      },
+    };
+    const { draft, conflicts } = rebaseCashbackAssetDraft(base, latest, edited);
+    expect(draft.copyNotServed).toEqual(["settingsRowTitle"]);
     expect(draft.copy.settingsRowTitle).toBe("");
+    // An edit of a line the backend does serve is kept.
+    expect(draft.copy.rewardsTitle).toBe("Edited title");
+    expect(conflicts).toEqual([]);
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
     expect(
-      cashbackAssetFieldErrors(draft)["copy.settingsRowTitle"],
-    ).toBeTruthy();
+      cashbackAssetPatch(olderConfig, fromCashbackAssetDraft(draft)),
+    ).toEqual({ copy: { rewardsTitle: "Edited title" } });
   });
 
   it("tells an outage apart from a backend that does not serve it yet", () => {
@@ -395,13 +447,13 @@ describe("cashback asset helpers", () => {
     const groups = new Set(
       CASHBACK_ASSET_COPY_GROUPS.map((group) => group.key),
     );
-    expect(CASHBACK_ASSET_COPY_FIELDS).toHaveLength(78);
+    expect(CASHBACK_ASSET_COPY_FIELDS).toHaveLength(86);
     expect(
       CASHBACK_ASSET_COPY_FIELDS.every((spec) => groups.has(spec.group)),
     ).toBe(true);
     expect(
       new Set(CASHBACK_ASSET_COPY_FIELDS.map((spec) => spec.field)).size,
-    ).toBe(78);
+    ).toBe(86);
   });
 
   it("fills and checks placeholders", () => {
@@ -457,6 +509,7 @@ describe("cashback asset helpers", () => {
             { status: "claimable", asset: "FUSE", count: 3, rewardUsd: 32.1 },
             { status: "pending", asset: "FUSE", count: 1, rewardUsd: 1.2 },
             { status: "refunded", asset: "FUSE", count: 1, rewardUsd: 9 },
+            { status: "held", asset: "FUSE", count: 4, rewardUsd: 7.5 },
             { status: "claiming", asset: "USD", count: 1, rewardUsd: 0.5 },
           ],
         },
@@ -787,5 +840,137 @@ describe("cashback asset payouts and routes", () => {
       tickSpacing: "",
       tokenOut: CBBTC,
     });
+  });
+});
+
+describe("cashback asset payout gas margin", () => {
+  const withMargin: CashbackAssetConfig = {
+    ...routed,
+    payout: routed.payout && { ...routed.payout, gasMarginPercent: 50 },
+  };
+
+  it("opens the saved margin and sends nothing while it is left alone", () => {
+    const draft = toCashbackAssetDraft(withMargin);
+    expect(draft.payout?.gasMarginPercent).toBe("50");
+    expect(draft.payout?.supportsGasMargin).toBe(true);
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    expect(
+      cashbackAssetPatch(withMargin, fromCashbackAssetDraft(draft)),
+    ).toEqual({});
+  });
+
+  it("sends a changed margin as a number, and refuses one out of range", () => {
+    const draft = toCashbackAssetDraft(withMargin);
+    if (!draft.payout) throw new Error("no payout");
+    draft.payout.gasMarginPercent = "75";
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    expect(
+      cashbackAssetPatch(withMargin, fromCashbackAssetDraft(draft)),
+    ).toEqual({ payout: { gasMarginPercent: 75 } });
+    draft.payout.gasMarginPercent = "0";
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    for (const bad of ["201", "-1", "", "lots"]) {
+      draft.payout.gasMarginPercent = bad;
+      expect(cashbackAssetFieldErrors(draft)["payout.gasMarginPercent"]).toBe(
+        "Between 0% and 200%.",
+      );
+    }
+  });
+
+  it("never asks for or sends the margin to a backend that does not know it", () => {
+    const draft = toCashbackAssetDraft(routed);
+    expect(draft.payout?.supportsGasMargin).toBe(false);
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    expect(fromCashbackAssetDraft(draft).payout).not.toHaveProperty(
+      "gasMarginPercent",
+    );
+  });
+
+  it("reads as a percent in a change", () => {
+    expect(describeCashbackAssetField("payout.gasMarginPercent")).toBe(
+      "Gas margin over estimate",
+    );
+    expect(formatCashbackAssetValue("payout.gasMarginPercent", 50)).toBe("50%");
+  });
+});
+
+describe("cashback asset old payouts cutoff", () => {
+  const withCutoff: CashbackAssetConfig = {
+    ...routed,
+    payout: routed.payout && {
+      ...routed.payout,
+      recordRewards: true,
+      legacyPayoutsEndAt: null,
+    },
+  };
+
+  it("opens with no date and sends nothing while it is left alone", () => {
+    const draft = toCashbackAssetDraft(withCutoff);
+    expect(draft.payout?.legacyPayoutsEndAt).toBe("");
+    expect(draft.payout?.supportsCutoff).toBe(true);
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    expect(
+      cashbackAssetPatch(withCutoff, fromCashbackAssetDraft(draft)),
+    ).toEqual({});
+  });
+
+  it("sends the date in UTC, and null once it is cleared", () => {
+    const draft = toCashbackAssetDraft(withCutoff);
+    if (!draft.payout) throw new Error("no payout");
+    draft.payout.legacyPayoutsEndAt = "2027-01-15T09:30";
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    expect(
+      cashbackAssetPatch(withCutoff, fromCashbackAssetDraft(draft)),
+    ).toEqual({ payout: { legacyPayoutsEndAt: "2027-01-15T09:30:00.000Z" } });
+
+    const saved: CashbackAssetConfig = {
+      ...withCutoff,
+      payout: withCutoff.payout && {
+        ...withCutoff.payout,
+        legacyPayoutsEndAt: "2027-01-15T09:30:00.000Z",
+      },
+    };
+    const reopened = toCashbackAssetDraft(saved);
+    expect(reopened.payout?.legacyPayoutsEndAt).toBe("2027-01-15T09:30");
+    if (!reopened.payout) throw new Error("no payout");
+    reopened.payout.legacyPayoutsEndAt = "";
+    expect(cashbackAssetPatch(saved, fromCashbackAssetDraft(reopened))).toEqual(
+      { payout: { legacyPayoutsEndAt: null } },
+    );
+  });
+
+  it("refuses a date while rewards are not recorded, or out of range", () => {
+    const draft = toCashbackAssetDraft(withCutoff);
+    if (!draft.payout) throw new Error("no payout");
+    draft.payout.legacyPayoutsEndAt = "2027-01-15T09:30";
+    draft.payout.recordRewards = false;
+    expect(
+      cashbackAssetFieldErrors(draft)["payout.legacyPayoutsEndAt"],
+    ).toMatch(/Record rewards in the ledger/);
+    draft.payout.recordRewards = true;
+    draft.payout.legacyPayoutsEndAt = "1999-01-01T00:00";
+    expect(
+      cashbackAssetFieldErrors(draft)["payout.legacyPayoutsEndAt"],
+    ).toMatch(/between 2024 and 2100/);
+  });
+
+  it("never sends the date to a backend that does not know it", () => {
+    const draft = toCashbackAssetDraft(routed);
+    expect(draft.payout?.supportsCutoff).toBe(false);
+    expect(fromCashbackAssetDraft(draft).payout).not.toHaveProperty(
+      "legacyPayoutsEndAt",
+    );
+  });
+
+  it("shows the date in UTC, or Never", () => {
+    expect(
+      formatCashbackAssetValue(
+        "payout.legacyPayoutsEndAt",
+        "2027-01-15T09:30:00.000Z",
+      ),
+    ).toMatch(/2027/);
+    expect(formatCashbackAssetValue("payout.legacyPayoutsEndAt", null)).toBe(
+      "Never",
+    );
   });
 });

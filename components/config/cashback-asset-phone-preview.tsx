@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Clock,
   CreditCard,
+  Sparkles,
   Users,
   X,
 } from "lucide-react";
@@ -22,6 +23,7 @@ import {
   type CashbackAssetDraft,
   type CashbackAssetEntryDraft,
 } from "@/lib/cashback-asset";
+import { formatUtc, utcInputToIso } from "@/lib/referral-v4";
 import { cn } from "@/lib/utils";
 import type { CashbackAssetKey } from "@/types";
 
@@ -34,6 +36,9 @@ const STOCKS: readonly CashbackAssetKey[] = ["ANT", "SPCX", "AAPL", "NVDA"];
  */
 const SAMPLE_READY_USD = [32.1, 10.72, 4.5];
 const SAMPLE_PENDING_USD = 9;
+const SAMPLE_HELD_USD = 12.4;
+/** The date the notice shows when none is set yet. */
+const SAMPLE_CUTOFF = "2027-01-15T00:00:00.000Z";
 const SAMPLE_RESET = "2027-04-01T00:00:00.000Z";
 
 const COLOR = /^#[0-9A-Fa-f]{6}$/;
@@ -94,6 +99,8 @@ export function CashbackAssetPhonePreview({
   const pendingStock = pendingEntry ? STOCKS.includes(pendingEntry.key) : false;
   const copy = draft.copy;
   const fill = fillCashbackAssetCopy;
+  // The app shows the cutoff notice only once a cutoff is set.
+  const cutoff = utcInputToIso(draft.payout?.legacyPayoutsEndAt.trim() ?? "");
   const label = CASHBACK_ASSET_COPY_GROUPS.find((g) => g.key === group)?.label;
 
   const pickerScreen = (variant: "settings" | "onboarding" | "unavailable") => {
@@ -364,6 +371,8 @@ export function CashbackAssetPhonePreview({
   };
 
   const historyScreen = () => {
+    // An older backend sends no AI API lines: its history has no such rows.
+    const aiApi = !draft.copyNotServed.includes("sourceAiApi");
     const rows = [
       {
         source: "card",
@@ -386,6 +395,19 @@ export function CashbackAssetPhonePreview({
         status: copy.statusReady,
         ready: true,
       },
+      ...(aiApi
+        ? [
+            {
+              // Held: in no asset until one is picked, so none is shown.
+              source: "ai",
+              entry: undefined,
+              usd: 2.5,
+              status: copy.statusHeld,
+              pending: true,
+              held: true,
+            },
+          ]
+        : []),
       {
         source: "card",
         entry: ready[1]?.entry,
@@ -400,6 +422,9 @@ export function CashbackAssetPhonePreview({
           <Pill className="bg-white px-2 text-black">{copy.filterAll}</Pill>
           <Pill className="bg-white/10 px-2">{copy.filterCard}</Pill>
           <Pill className="bg-white/10 px-2">{copy.filterReferral}</Pill>
+          {aiApi && (
+            <Pill className="bg-white/10 px-2">{copy.filterAiApi}</Pill>
+          )}
         </div>
         <div className="divide-y divide-white/5 rounded-xl bg-white/5">
           {rows.map((row, i) => (
@@ -407,6 +432,8 @@ export function CashbackAssetPhonePreview({
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10">
                 {row.source === "card" ? (
                   <CreditCard className="h-3 w-3" />
+                ) : row.source === "ai" ? (
+                  <Sparkles className="h-3 w-3" />
                 ) : (
                   <Users className="h-3 w-3" />
                 )}
@@ -415,7 +442,9 @@ export function CashbackAssetPhonePreview({
                 <p className="text-[11px] font-medium">
                   {row.source === "card"
                     ? copy.sourceCard
-                    : copy.sourceReferral}
+                    : row.source === "ai"
+                      ? copy.sourceAiApi
+                      : copy.sourceReferral}
                 </p>
                 <Tag
                   className={cn(
@@ -430,7 +459,11 @@ export function CashbackAssetPhonePreview({
               <div className="text-right">
                 <p className="text-[11px] font-semibold">{usd(row.usd)}</p>
                 <p className="text-[8px] text-white/40">
-                  {row.pending ? nameOf(row.entry) : row.entry?.payoutToken}
+                  {row.held
+                    ? ""
+                    : row.pending
+                      ? nameOf(row.entry)
+                      : row.entry?.payoutToken}
                 </p>
               </div>
             </div>
@@ -577,6 +610,54 @@ export function CashbackAssetPhonePreview({
           <Pill className="bg-white/10">{copy.closeLabel}</Pill>
         </div>,
       ),
+    held: () => (
+      <div className="flex flex-col gap-2">
+        <TopBar title={copy.rewardsTitle} />
+        <p className="text-[10px] text-white/50">
+          {cutoff
+            ? "Before the date"
+            : "No cutoff is set, so the app shows no notice. Once one is, before the date (example date):"}
+        </p>
+        <Row>
+          <Clock className="h-3 w-3 shrink-0 text-amber-400" />
+          <p className="flex-1 text-[10px] leading-snug text-white/70">
+            {fill(copy.cutoffNotice, {
+              date: formatUtc(cutoff ?? SAMPLE_CUTOFF),
+            })}
+          </p>
+        </Row>
+        <p className="text-[10px] text-white/50">
+          After it, with cashback held
+        </p>
+        <div className="space-y-2 rounded-xl bg-white/5 p-3 text-center">
+          <p className="text-sm font-semibold">{copy.heldTitle}</p>
+          <p className="text-[10px] leading-snug text-white/50">
+            {fill(copy.heldBody, { amount: usd(SAMPLE_HELD_USD) })}
+          </p>
+          <Pill className="bg-white text-black">{copy.heldButton}</Pill>
+        </div>
+      </div>
+    ),
+    activity: () => (
+      <div className="flex min-h-[200px] flex-col justify-center">
+        <Row>
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#94F27F]/20">
+            <Check className="h-3 w-3 text-[#94F27F]" />
+          </span>
+          <p className="flex-1 text-[11px] font-medium">
+            {copy.claimActivityTitle}
+          </p>
+          <span className="text-right text-[10px]">
+            <span className="block font-semibold text-[#94F27F]">
+              +{ready[0]?.entry.payoutToken ?? ""}
+            </span>
+            <span className="text-[8px] text-white/40">
+              {usd(ready[0]?.usd ?? 0)}
+            </span>
+          </span>
+        </Row>
+      </div>
+    ),
     pendingSheet: () =>
       sheet(
         <div className="space-y-2 text-center">
@@ -642,7 +723,9 @@ export function CashbackAssetPhonePreview({
         )}
       </div>
       <p className="text-[11px] text-gray-500">
-        Amounts are samples. Everything else is this form.
+        {cutoff
+          ? "Amounts are samples. Everything else is this form."
+          : "Amounts and the cutoff date are samples. Everything else is this form."}
       </p>
     </div>
   );
