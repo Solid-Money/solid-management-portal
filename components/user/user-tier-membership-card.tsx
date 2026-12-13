@@ -1,7 +1,15 @@
 "use client";
 
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, KeyRound, Loader2, Lock, RefreshCw } from "lucide-react";
+import {
+  ExternalLink,
+  KeyRound,
+  Loader2,
+  Lock,
+  RefreshCw,
+  RotateCcw,
+} from "lucide-react";
 
 import { getUserTierMembership } from "@/lib/api";
 import { formatDateTime } from "@/lib/utils";
@@ -12,6 +20,7 @@ import {
   TierSubscriptionView,
 } from "@/types";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import ReevaluateTierLockDialog from "@/components/user/reevaluate-tier-lock-dialog";
 import RefundTierMembershipDialog from "@/components/user/refund-tier-membership-dialog";
@@ -191,6 +200,7 @@ export default function UserTierMembershipCard({
 }: {
   userId: string;
 }) {
+  const [refundOpen, setRefundOpen] = useState(false);
   const { data, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ["user-tier-membership", userId],
     queryFn: async () => {
@@ -318,7 +328,15 @@ export default function UserTierMembershipCard({
                     </Badge>
                   </div>
                   {REFUNDABLE_STATUSES.includes(subscription.status) && (
-                    <RefundTierMembershipDialog userId={userId} />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setRefundOpen(true)}
+                      className="cursor-pointer text-red-700 hover:text-red-800"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Refund
+                    </Button>
                   )}
                 </div>
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-3 @lg:grid-cols-4">
@@ -370,6 +388,13 @@ export default function UserTierMembershipCard({
             )}
 
             <UserTierRefunds userId={userId} />
+            {/* Outside the membership branch, so the result view stays up
+                after the refund ends the membership and the card refreshes. */}
+            <RefundTierMembershipDialog
+              userId={userId}
+              open={refundOpen}
+              onOpenChange={setRefundOpen}
+            />
 
             {membership && membership.history.length > 0 && (
               <div>

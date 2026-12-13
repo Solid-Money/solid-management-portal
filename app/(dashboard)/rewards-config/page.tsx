@@ -30,6 +30,7 @@ import {
   TierGrid,
   ToggleField,
 } from "@/components/config/config-fields";
+import CashbackAssetConfigSection from "@/components/config/cashback-asset-config";
 import CashbackBandsConfigSection, {
   CASHBACK_BANDS_OVERVIEW_KEY,
   CashbackBandsCapsNote,
@@ -1425,6 +1426,10 @@ export default function RewardsConfigPage() {
         {/* Spend bands in place of the caps above (T-284). Their own
             endpoints, with a server preview before every save. */}
         <CashbackBandsConfigSection />
+
+        {/* The asset cashback and referral rewards are paid in (T-505): its
+            own endpoints, previewed by the server before every save. */}
+        <CashbackAssetConfigSection />
 
         {/* Yield Boost */}
         <ConfigSection

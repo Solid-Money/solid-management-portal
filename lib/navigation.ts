@@ -1,5 +1,6 @@
 import {
   Activity,
+  ArrowDownToLine,
   BadgePercent,
   AlertTriangle,
   BarChart2,
@@ -22,10 +23,13 @@ import {
   Image,
   Layers,
   LayoutTemplate,
+  LifeBuoy,
   ListTodo,
   Megaphone,
   Percent,
+  Presentation,
   Receipt,
+  Repeat,
   Share2,
   ShieldAlert,
   ShieldCheck,
@@ -149,6 +153,13 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: Activity,
       },
       {
+        href: "/swaps",
+        label: "Swaps",
+        description:
+          "Successful, failed and stuck swaps over time, and why they failed",
+        icon: Repeat,
+      },
+      {
         href: "/card-transactions",
         label: "Card Transactions",
         description: "Card spend with cashback and the fees charged on it",
@@ -228,6 +239,20 @@ export const NAV_GROUPS: NavGroup[] = [
         description:
           "Refund paid Prime/Ultra memberships, approve and follow refunds",
         icon: Undo2,
+      },
+      {
+        href: "/withdrawals",
+        label: "Withdrawals",
+        description:
+          "Earn withdrawal queues: free funds in protocols or by bridge, then propose the solve to the Safe",
+        icon: ArrowDownToLine,
+      },
+      {
+        href: "/stuck-transfers",
+        label: "Stuck transfers",
+        description:
+          "Pay out failed bank deposits and recover tokens stuck at deposit addresses — preview, then confirm",
+        icon: LifeBuoy,
       },
       {
         href: "/landing-apy",
@@ -378,6 +403,13 @@ export const NAV_GROUPS: NavGroup[] = [
         description:
           "Limited-time multipliers on referral v4 card credit bonuses",
         icon: Zap,
+      },
+      {
+        href: "/investor-room",
+        label: "Investor room",
+        description:
+          "The deck on investors.solid.xyz: a link per investor, who opened it and time per slide",
+        icon: Presentation,
       },
       {
         href: "/kols",

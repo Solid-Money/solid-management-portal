@@ -195,7 +195,12 @@ export default function TierRefundSettings({
       </CardHeader>
       <CardContent className="space-y-6">
         {overview.pendingConfigChange && (
-          <PendingSettingsChange request={overview.pendingConfigChange} />
+          // Keyed by the request: a replacement resets any open confirmation,
+          // so Approve never applies a change the admin did not review.
+          <PendingSettingsChange
+            key={overview.pendingConfigChange.id}
+            request={overview.pendingConfigChange}
+          />
         )}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {TIER_REFUND_NUMBER_FIELDS.map((field) => {
@@ -544,7 +549,7 @@ function PendingSettingsChange({
         open={action !== null}
         onOpenChange={(open) => (open ? null : close())}
       >
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>
               {action === "approve"

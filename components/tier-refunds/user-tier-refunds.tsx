@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { Loader2, RefreshCw } from "lucide-react";
 
 import {
   TierRefundActions,
@@ -9,12 +10,13 @@ import {
   TierRefundTrail,
   TxLink,
 } from "@/components/tier-refunds/tier-refund-parts";
-import { getUserTierRefunds } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { describeApiError, getUserTierRefunds } from "@/lib/api";
 import { usd } from "@/lib/tier-refunds";
 
 /** Every refund this user has had, with what can still be done to each. */
 export default function UserTierRefunds({ userId }: { userId: string }) {
-  const { data } = useQuery({
+  const { data, error, refetch, isFetching } = useQuery({
     queryKey: ["user-tier-refunds", userId],
     queryFn: async () => (await getUserTierRefunds(userId)).data.data,
     enabled: Boolean(userId),
@@ -27,6 +29,27 @@ export default function UserTierRefunds({ userId }: { userId: string }) {
         : false,
   });
 
+  if (error && !data) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <span>Could not load this user&apos;s refunds: {describeApiError(error)}</span>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => void refetch()}
+          disabled={isFetching}
+          className="cursor-pointer"
+        >
+          {isFetching ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <RefreshCw className="h-3.5 w-3.5" />
+          )}
+          Retry
+        </Button>
+      </div>
+    );
+  }
   if (!data || data.length === 0) return null;
 
   return (

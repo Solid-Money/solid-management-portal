@@ -98,12 +98,20 @@ export default function TierRefundsPage() {
         <div className="flex justify-center py-12">
           <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
         </div>
-      ) : error || !data ? (
+      ) : !data ? (
         <p className="text-sm text-red-600">
           Could not load tier refunds: {describeApiError(error)}
         </p>
       ) : (
         <>
+          {/* A failed refresh keeps the last overview on screen, and any
+              settings draft with it. */}
+          {error && (
+            <p className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              Could not refresh: {describeApiError(error)}. Showing what was
+              loaded before.
+            </p>
+          )}
           <WalletCard overview={data} />
           <OpenRefunds refunds={data.open} />
           <RecentRefunds refunds={data.recent} />

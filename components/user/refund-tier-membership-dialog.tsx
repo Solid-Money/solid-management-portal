@@ -6,7 +6,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   Loader2,
-  RotateCcw,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -77,14 +76,24 @@ function cents(amount: string): number {
  */
 export default function RefundTierMembershipDialog({
   userId,
+  open,
+  onOpenChange,
 }: {
   userId: string;
+  /**
+   * Controlled by the membership card, which mounts this outside its
+   * refundable-membership branch: once the refund ends the membership and the
+   * card refreshes, the result view stays up until Done.
+   */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<AmountChoice>("full");
   const [custom, setCustom] = useState("");
   const [reason, setReason] = useState("");
-  const [acknowledged, setAcknowledged] = useState(false);
+  // What the admin acknowledged: an amount on one preview. Changing the
+  // amount, or a fresh preview after a 409, asks for it again.
+  const [acknowledgedFor, setAcknowledgedFor] = useState<string | null>(null);
   const [result, setResult] = useState<TierRefundActionResult | null>(null);
   const queryClient = useQueryClient();
 
@@ -133,6 +142,9 @@ export default function RefundTierMembershipDialog({
     return reasons;
   }, [amount, amountError, data]);
   const needsApproval = approvalReasons.length > 0;
+  const acknowledgement = data ? `${data.revision}:${amount}` : null;
+  const acknowledged =
+    acknowledgement !== null && acknowledgedFor === acknowledgement;
 
   const mutation = useMutation({
     mutationFn: async () =>
@@ -173,12 +185,12 @@ export default function RefundTierMembershipDialog({
     setChoice("full");
     setCustom("");
     setReason("");
-    setAcknowledged(false);
+    setAcknowledgedFor(null);
     setResult(null);
   };
   const close = () => {
     if (mutation.isPending) return;
-    setOpen(false);
+    onOpenChange(false);
     reset();
   };
 
@@ -195,19 +207,9 @@ export default function RefundTierMembershipDialog({
 
   return (
     <>
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() => setOpen(true)}
-        className="cursor-pointer text-red-700 hover:text-red-800"
-      >
-        <RotateCcw className="h-3.5 w-3.5" />
-        Refund
-      </Button>
-
       <Dialog
         open={open}
-        onOpenChange={(next) => (next ? setOpen(true) : close())}
+        onOpenChange={(next) => (next ? onOpenChange(true) : close())}
       >
         <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-3xl">
           {result ? (
@@ -383,7 +385,9 @@ export default function RefundTierMembershipDialog({
                         id="tier-refund-ack"
                         checked={acknowledged}
                         onCheckedChange={(checked) =>
-                          setAcknowledged(checked === true)
+                          setAcknowledgedFor(
+                            checked === true ? acknowledgement : null,
+                          )
                         }
                       />
                       <Label htmlFor="tier-refund-ack" className="text-xs">
