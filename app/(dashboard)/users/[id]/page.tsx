@@ -25,6 +25,7 @@ import DepositSummaryCard from "@/components/deposit-summary-card";
 import UserErrors from "@/components/errors/user-errors";
 import UserCardPanel from "@/components/user/user-card-panel";
 import UserCardCreditCard from "@/components/user/user-card-credit-card";
+import UserCashbackAssetCard from "@/components/user/user-cashback-asset-card";
 import UserCashbackBandsCard from "@/components/user/user-cashback-bands-card";
 import UserCashbackCard from "@/components/user/user-cashback-card";
 import UserRtfCard from "@/components/user/user-rtf-card";
@@ -413,6 +414,11 @@ export default function UserDetailPage({
               this purchase only earn 1%?" is answered here. */}
           <SectionAnchor id="user-cashback-bands">
             <UserCashbackBandsCard userId={id} />
+          </SectionAnchor>
+          {/* What their cashback and referral rewards are paid in, and their
+              picks: "why am I not getting BTC?" is answered here. */}
+          <SectionAnchor id="user-cashback-asset">
+            <UserCashbackAssetCard userId={id} />
           </SectionAnchor>
 
           <SectionAnchor id="user-tier-trial">
