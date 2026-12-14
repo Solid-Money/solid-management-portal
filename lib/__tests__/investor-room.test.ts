@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   draftOf,
   formatSeconds,
+  isInternalEmailRule,
+  isIpRule,
   prepareUpload,
   settingsChanges,
   settingsProblems,
@@ -33,6 +35,9 @@ const SETTINGS: InvestorRoomSettings = {
   slackOnOpen: true,
   slackOnSummary: true,
   skipAutomated: true,
+  requireEmail: true,
+  internalEmails: [],
+  internalIps: [],
   timeZone: "UTC",
   idleMinutes: 15,
   hiddenMinutes: 3,
@@ -42,6 +47,7 @@ const SETTINGS: InvestorRoomSettings = {
   previewMinutes: 60,
   eventRetentionDays: 90,
   maxSecondsPerEvent: 3600,
+  rememberEmailDays: 90,
   slackWebhook: { configured: true, hint: "…abcd" },
   activeVersionId: null,
   version: 4,
@@ -123,6 +129,37 @@ describe("investor room: settings", () => {
       "example.com",
     );
     expect(problems).toHaveLength(4);
+  });
+
+  it("shows the door's settings and the team's lists as changes", () => {
+    const draft = {
+      ...draftOf(SETTINGS),
+      requireEmail: false,
+      rememberEmailDays: 0,
+      internalEmails: ["@fuse.io"],
+    };
+    const { changes, patch } = settingsChanges(SETTINGS, draft);
+    expect(patch).toEqual({ requireEmail: false, rememberEmailDays: 0, internalEmails: ["@fuse.io"] });
+    expect(changes.map((c) => `${c.label}: ${c.from} → ${c.to}`)).toEqual([
+      "Ask for an email before the room opens: On → Off",
+      "Internal emails: none → @fuse.io",
+      "Remember the email on the device for: 90 → 0",
+    ]);
+  });
+
+  it("takes an internal email as an address or a domain, and an IP as an address or a range", () => {
+    for (const ok of ["luka@fuse.io", "@fuse.io"]) expect(isInternalEmailRule(ok)).toBe(true);
+    for (const wrong of ["fuse.io", "luka@", "@fuse", "a b@fuse.io"]) expect(isInternalEmailRule(wrong)).toBe(false);
+    for (const ok of ["203.0.113.7", "203.0.113.0/24", "0.0.0.0/0", "2001:db8::1", "2001:db8::/32", "::ffff:1.2.3.4"])
+      expect(isIpRule(ok)).toBe(true);
+    for (const wrong of ["203.0.113.256", "203.0.113.0/33", "2001:db8::/129", "fuse.io", "1.2.3", "1.2.3.4/8/9", "gggg::1"])
+      expect(isIpRule(wrong)).toBe(false);
+    expect(
+      settingsProblems({ ...draftOf(SETTINGS), internalEmails: ["fuse.io"], internalIps: ["10.0.0.0/40"] }, "example.com"),
+    ).toEqual([
+      "Internal emails are an address or a domain (@fuse.io): fuse.io.",
+      "Not an IP address or a range: 10.0.0.0/40.",
+    ]);
   });
 });
 

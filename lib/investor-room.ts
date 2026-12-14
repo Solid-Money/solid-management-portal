@@ -164,9 +164,9 @@ export const NUMERIC_FIELDS: NumericField[] = [
   },
   {
     key: "eventRetentionDays",
-    label: "Keep the raw event log for",
+    label: "Keep event logs and IP addresses for",
     unit: "days",
-    help: "The page's events as they arrived, shown in a visit's log. Visits and their totals are kept for good.",
+    help: "The page's events as they arrived (a visit's log) and each visit's IP address. Visits, their totals and emails are kept for good.",
     min: 1,
     max: 3650,
   },
@@ -178,7 +178,18 @@ export const NUMERIC_FIELDS: NumericField[] = [
     min: 60,
     max: 86400,
   },
+  {
+    key: "rememberEmailDays",
+    label: "Remember the email on the device for",
+    unit: "days",
+    help: "A visitor who gave their email isn't asked again on that device for this long. 0 = asked every time a link is opened.",
+    min: 0,
+    max: 365,
+  },
 ];
+
+/** Internal emails and IP rules: at most this many of each (as solid-backend). */
+export const MAX_INTERNAL = 100;
 
 export const SETTING_LABELS: Record<keyof InvestorRoomSettingsValues | "slackWebhookUrl", string> = {
   enabled: "Room open to investors",
@@ -188,6 +199,9 @@ export const SETTING_LABELS: Record<keyof InvestorRoomSettingsValues | "slackWeb
   slackOnOpen: "Slack when opened",
   slackOnSummary: "Slack the summary",
   skipAutomated: "Stay quiet about automated browsers",
+  requireEmail: "Ask for an email before the room opens",
+  internalEmails: "Internal emails",
+  internalIps: "Internal IP addresses",
   timeZone: "Time zone in emails",
   slackWebhookUrl: "Slack webhook",
   ...Object.fromEntries(NUMERIC_FIELDS.map((field) => [field.key, field.label])),
@@ -208,6 +222,9 @@ export function draftOf(settings: InvestorRoomSettings): SettingsDraft {
     slackOnOpen: settings.slackOnOpen,
     slackOnSummary: settings.slackOnSummary,
     skipAutomated: settings.skipAutomated,
+    requireEmail: settings.requireEmail,
+    internalEmails: [...settings.internalEmails],
+    internalIps: [...settings.internalIps],
     timeZone: settings.timeZone,
     idleMinutes: settings.idleMinutes,
     hiddenMinutes: settings.hiddenMinutes,
@@ -217,6 +234,7 @@ export function draftOf(settings: InvestorRoomSettings): SettingsDraft {
     previewMinutes: settings.previewMinutes,
     eventRetentionDays: settings.eventRetentionDays,
     maxSecondsPerEvent: settings.maxSecondsPerEvent,
+    rememberEmailDays: settings.rememberEmailDays,
     slackWebhookUrl: "",
     removeWebhook: false,
   };
@@ -229,9 +247,10 @@ export interface SettingChange {
   to: string;
 }
 
-function show(value: unknown): string {
+function show(value: unknown, key?: string): string {
   if (typeof value === "boolean") return value ? "On" : "Off";
-  if (Array.isArray(value)) return value.length ? value.join(", ") : "nobody";
+  if (Array.isArray(value))
+    return value.length ? value.join(", ") : key === "emailRecipients" ? "nobody" : "none";
   return String(value);
 }
 
@@ -254,7 +273,7 @@ export function settingsChanges(
         : before === after;
     if (same) continue;
     (patch as Record<string, unknown>)[key] = after;
-    changes.push({ key, label: SETTING_LABELS[key], from: show(before), to: show(after) });
+    changes.push({ key, label: SETTING_LABELS[key], from: show(before, key), to: show(after, key) });
   }
   const typed = draft.slackWebhookUrl.trim();
   if (draft.removeWebhook && settings.slackWebhook.configured) {
@@ -291,7 +310,43 @@ export function settingsProblems(draft: SettingsDraft, allowedDomain: string): s
   const typed = draft.slackWebhookUrl.trim();
   if (typed && !isSlackWebhook(typed))
     problems.push("The Slack webhook must start with https://hooks.slack.com/.");
+  const wrongEmails = draft.internalEmails.filter((rule) => !isInternalEmailRule(rule));
+  if (wrongEmails.length)
+    problems.push(`Internal emails are an address or a domain (@fuse.io): ${wrongEmails.join(", ")}.`);
+  const wrongIps = draft.internalIps.filter((rule) => !isIpRule(rule));
+  if (wrongIps.length) problems.push(`Not an IP address or a range: ${wrongIps.join(", ")}.`);
+  if (draft.internalEmails.length > MAX_INTERNAL || draft.internalIps.length > MAX_INTERNAL)
+    problems.push(`At most ${MAX_INTERNAL} internal emails and ${MAX_INTERNAL} IP rules.`);
   return problems;
+}
+
+/** An internal email: an address (`luka@fuse.io`) or a whole domain (`@fuse.io`). */
+export function isInternalEmailRule(value: string): boolean {
+  return /^[^\s@]*@[^\s@]+\.[^\s@]+$/.test(value) && value.length <= 254;
+}
+
+function isIpv4(value: string): boolean {
+  const parts = value.split(".");
+  return parts.length === 4 && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255);
+}
+
+function isIpv6(value: string): boolean {
+  if (!/^[0-9a-f:.]+$/i.test(value) || !value.includes(":")) return false;
+  try {
+    // The URL parser knows IPv6 (and the IPv4 it can end with).
+    return new URL(`http://[${value}]/`).hostname.length > 2;
+  } catch {
+    return false;
+  }
+}
+
+/** An IP address or a range (CIDR: `203.0.113.0/24`, `2001:db8::/32`), as the backend checks. */
+export function isIpRule(value: string): boolean {
+  const [address, prefix, extra] = value.trim().split("/");
+  if (extra !== undefined) return false;
+  const max = isIpv4(address) ? 32 : isIpv6(address) ? 128 : 0;
+  if (!max) return false;
+  return prefix === undefined || (/^\d{1,3}$/.test(prefix) && Number(prefix) <= max);
 }
 
 export function isSlackWebhook(url: string): boolean {
