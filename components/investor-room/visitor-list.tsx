@@ -8,7 +8,7 @@ import type { InvestorRoomVisitorTally } from "@/types/investor-room";
 
 /** Whether an email isn't the one the link was made for (a forwarded link shows here). */
 export function isOtherEmail(email: string, linkEmail: string | null): boolean {
-  return !!linkEmail && linkEmail.toLowerCase() !== email;
+  return !!linkEmail && linkEmail.toLowerCase() !== email.toLowerCase();
 }
 
 /**
@@ -17,12 +17,14 @@ export function isOtherEmail(email: string, linkEmail: string | null): boolean {
  * link's investor) came in.
  */
 export function OpenedBy({
-  emails,
+  emails: given,
   linkEmail,
 }: {
-  emails: InvestorRoomVisitorTally[];
+  /** Absent from a backend older than the room's door: nothing to show. */
+  emails: InvestorRoomVisitorTally[] | undefined;
   linkEmail: string | null;
 }) {
+  const emails = given ?? [];
   if (!emails.length) return <span className="text-muted-foreground text-sm">—</span>;
   const others = emails.filter((tally) => isOtherEmail(tally.value, linkEmail)).length;
   return (
@@ -55,18 +57,20 @@ export function OpenedBy({
 export function VisitorTallies({
   title,
   column,
-  tallies,
+  tallies: given,
   linkEmail = null,
   mono = false,
   empty,
 }: {
   title: string;
   column: string;
-  tallies: InvestorRoomVisitorTally[];
+  /** Absent from a backend older than the room's door: the empty state. */
+  tallies: InvestorRoomVisitorTally[] | undefined;
   linkEmail?: string | null;
   mono?: boolean;
   empty: string;
 }) {
+  const tallies = given ?? [];
   return (
     <div>
       <h3 className="text-sm font-semibold text-gray-900">{title}</h3>

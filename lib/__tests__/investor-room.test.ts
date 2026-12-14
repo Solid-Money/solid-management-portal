@@ -147,6 +147,20 @@ describe("investor room: settings", () => {
     ]);
   });
 
+  it("reads settings from a backend without the door's fields as its defaults, and no change", () => {
+    const { requireEmail, internalEmails, internalIps, rememberEmailDays, ...older } = SETTINGS;
+    void [requireEmail, internalEmails, internalIps, rememberEmailDays];
+    const settings = older as unknown as InvestorRoomSettings;
+    expect(draftOf(settings)).toMatchObject({
+      requireEmail: true,
+      rememberEmailDays: 90,
+      internalEmails: [],
+      internalIps: [],
+    });
+    expect(settingsChanges(settings, draftOf(settings)).changes).toEqual([]);
+    expect(settingsProblems(draftOf(settings), "example.com")).toEqual([]);
+  });
+
   it("takes an internal email as an address or a domain, and an IP as an address or a range", () => {
     for (const ok of ["luka@fuse.io", "@fuse.io"]) expect(isInternalEmailRule(ok)).toBe(true);
     for (const wrong of ["fuse.io", "luka@", "@fuse", "a b@fuse.io"]) expect(isInternalEmailRule(wrong)).toBe(false);

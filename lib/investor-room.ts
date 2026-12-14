@@ -213,6 +213,15 @@ export interface SettingsDraft extends InvestorRoomSettingsValues {
   removeWebhook: boolean;
 }
 
+/**
+ * The door's settings as solid-backend defaults them, for settings read from
+ * a backend that doesn't send them yet (deployed after this page).
+ */
+const DOOR_DEFAULTS = {
+  requireEmail: true,
+  rememberEmailDays: 90,
+} as const;
+
 export function draftOf(settings: InvestorRoomSettings): SettingsDraft {
   return {
     enabled: settings.enabled,
@@ -222,9 +231,9 @@ export function draftOf(settings: InvestorRoomSettings): SettingsDraft {
     slackOnOpen: settings.slackOnOpen,
     slackOnSummary: settings.slackOnSummary,
     skipAutomated: settings.skipAutomated,
-    requireEmail: settings.requireEmail,
-    internalEmails: [...settings.internalEmails],
-    internalIps: [...settings.internalIps],
+    requireEmail: settings.requireEmail ?? DOOR_DEFAULTS.requireEmail,
+    internalEmails: [...(settings.internalEmails ?? [])],
+    internalIps: [...(settings.internalIps ?? [])],
     timeZone: settings.timeZone,
     idleMinutes: settings.idleMinutes,
     hiddenMinutes: settings.hiddenMinutes,
@@ -234,7 +243,7 @@ export function draftOf(settings: InvestorRoomSettings): SettingsDraft {
     previewMinutes: settings.previewMinutes,
     eventRetentionDays: settings.eventRetentionDays,
     maxSecondsPerEvent: settings.maxSecondsPerEvent,
-    rememberEmailDays: settings.rememberEmailDays,
+    rememberEmailDays: settings.rememberEmailDays ?? DOOR_DEFAULTS.rememberEmailDays,
     slackWebhookUrl: "",
     removeWebhook: false,
   };
@@ -261,11 +270,14 @@ export function settingsChanges(
 ): { changes: SettingChange[]; patch: Partial<InvestorRoomSettingsValues> & { slackWebhookUrl?: string | null } } {
   const changes: SettingChange[] = [];
   const patch: Partial<InvestorRoomSettingsValues> & { slackWebhookUrl?: string | null } = {};
-  const keys = Object.keys(draftOf(settings)).filter(
+  // Compared with the form as loaded (defaults filled in), so a field the
+  // backend doesn't send yet is no change.
+  const loaded = draftOf(settings);
+  const keys = Object.keys(loaded).filter(
     (key) => key !== "slackWebhookUrl" && key !== "removeWebhook",
   ) as Array<keyof InvestorRoomSettingsValues>;
   for (const key of keys) {
-    const before = settings[key];
+    const before = loaded[key];
     const after = draft[key];
     const same =
       Array.isArray(before) && Array.isArray(after)
