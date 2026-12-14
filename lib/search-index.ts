@@ -44,6 +44,7 @@ import {
   Zap,
   Undo2,
   type LucideIcon,
+  Vault,
 } from "lucide-react";
 
 import { NAV_GROUPS } from "@/lib/navigation";
@@ -229,6 +230,10 @@ const SUPPORT_ENTRIES: SearchEntry[] = [
 ];
 
 const TREASURY_ENTRIES: SearchEntry[] = [
+  action("/vaults?vault=sousd", "Vault strategy", "Treasury › Vaults", Vault, {
+    description: "TVL, flows, allocation, depegged claims, share price, APY and fees per vault",
+    keywords: ["strategy", "metabase", "tvl", "apy", "allocation", "protocols", "depeg", "pending claim", "share price", "fees", "soUSD", "soETH", "soFUSE", "soEUR", "soBTC", "stocks"],
+  }),
   action("/withdrawals", "Propose a withdrawal solve", "Treasury › Withdrawals", ArrowDownToLine, {
     description: "Pay a queue's matured Earn withdrawals through the Safe",
     keywords: ["solver", "solve", "queue", "earn", "safe", "sign", "bridge", "protocols", "soUSD", "soETH", "pending withdrawals", "cron"],
