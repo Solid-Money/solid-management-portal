@@ -2,6 +2,17 @@ import axios from "axios";
 import { auth } from "./firebase";
 import { toast } from "sonner";
 import { formatErrorRef, requestIdOf } from "@/lib/error-ref";
+import type {
+  TierRefundActionResult,
+  TierRefundConfig,
+  TierRefundConfigPreview,
+  TierRefundConfigUpdate,
+  TierRefundOverview,
+  TierRefundPreview,
+  TierRefundRequest,
+  TierRefundSettleOutcome,
+  TierRefundView,
+} from "@/types/tier-refunds";
 import {
   AdminAuditEntry,
   AdminUserReferrals,
@@ -47,6 +58,7 @@ import {
   TwoFactorStatus,
   ReferralReevaluationResult,
   SetTransactionCashbackPercentageResult,
+  TransactionCashbackPercentagePreview,
   SetUserCashbackPercentageResult,
   ReevaluateFailedCashbackResult,
   ActivityResyncResult,
@@ -71,6 +83,12 @@ import {
   TierBalanceRunRequest,
   TierBalanceRunResult,
   TierBalanceUserView,
+  CashbackAssetConfigUpdate,
+  CashbackAssetConfigPatch,
+  CashbackAssetOverview,
+  CashbackAssetSaveResult,
+  CashbackAssetPreview,
+  CashbackAssetUserView,
   CashbackBandsConfigUpdate,
   CashbackBandsOverview,
   CashbackBandsPreview,
@@ -707,6 +725,21 @@ export const setTransactionCashbackPercentage = (
   );
 
 /**
+ * What saving a rate on this purchase, or clearing the one it has, would do
+ * under the per-purchase cashback limit: whether it earns on the part the
+ * limit leaves or on all of the purchase. Writes nothing.
+ *
+ * Quiet: the rate dialog works without it, and says so when it fails.
+ */
+export const previewTransactionCashbackPercentage = (transactionId: string) =>
+  api.get<TransactionCashbackPercentagePreview>(
+    `/admin/v1/card-transactions/${encodeURIComponent(
+      transactionId,
+    )}/cashback-percentage/preview`,
+    { quietErrors: true },
+  );
+
+/**
  * Reopen an account its owner closed with the in-app "Delete account".
  *
  * Closure never removed what the account is made of — the passkeys, the Safe
@@ -899,9 +932,12 @@ export const resetTwoFactor = (userId: string, reason: string) =>
  * out by this call.
  */
 export const bulkSessionPreview = (userIds: string[]) =>
-  api.post<{ data: BulkSessionPreview }>("/admin/v1/security/sessions/preview", {
-    userIds,
-  });
+  api.post<{ data: BulkSessionPreview }>(
+    "/admin/v1/security/sessions/preview",
+    {
+      userIds,
+    },
+  );
 
 /**
  * Revoke every login session for each listed account: their refresh tokens are
@@ -1020,8 +1056,7 @@ export const removeUserCardCredit = async (
   body: CardCreditAdjustment,
 ) =>
   unwrapData<AdminCardCredit>(
-    (await api.post(`/admin/v1/users/${userId}/card-credit/remove`, body))
-      .data,
+    (await api.post(`/admin/v1/users/${userId}/card-credit/remove`, body)).data,
   );
 
 /**
@@ -1041,7 +1076,10 @@ export const getUserReferralsV4 = async (userId: string) =>
  * Cancel a v4 reward that has not been credited yet (on hold, over the bonus
  * limit, or under review). The reason is required.
  */
-export const cancelReferralV4Reward = async (rewardId: string, reason: string) =>
+export const cancelReferralV4Reward = async (
+  rewardId: string,
+  reason: string,
+) =>
   unwrapData<AdminReferralV4Reward>(
     (
       await api.post(
@@ -1221,19 +1259,19 @@ export const removeInternalTeamMember = (userId: string, reason: string) =>
  */
 export const assignInternalTeamFeature = (
   userId: string,
-  feature: InternalTeamFeatureKey
+  feature: InternalTeamFeatureKey,
 ) =>
   api.post<{ data: InternalTeamMember }>(
-    `/admin/v1/internal-team/${userId}/features/${feature}`
+    `/admin/v1/internal-team/${userId}/features/${feature}`,
   );
 
 /** Take a feature off an internal team member. They stay on the team. */
 export const removeInternalTeamFeature = (
   userId: string,
-  feature: InternalTeamFeatureKey
+  feature: InternalTeamFeatureKey,
 ) =>
   api.delete<{ data: InternalTeamMember }>(
-    `/admin/v1/internal-team/${userId}/features/${feature}`
+    `/admin/v1/internal-team/${userId}/features/${feature}`,
   );
 
 /** Put a removed member back on the internal team. */
@@ -1334,6 +1372,55 @@ export const getUserCashbackBands = (userId: string) =>
     { quietErrors: true },
   );
 
+// --- Config → Rewards: Cashback asset (T-505) -------------------------------
+
+/**
+ * The cashback asset settings and where they stand: picks per asset, this
+ * month's changes, tagged team members. A count the server could not read is
+ * null.
+ *
+ * Quiet: the section says so itself when the backend does not serve it yet.
+ */
+export const getCashbackAssetOverview = () =>
+  api.get<{ data: CashbackAssetOverview }>("/admin/v1/cashback-asset", {
+    quietErrors: true,
+  });
+
+/**
+ * What saving these changes would do — the field diff, warnings, a $10 split
+ * per asset and the users whose pick is switched off — without saving.
+ */
+export const previewCashbackAssetConfig = (body: CashbackAssetConfigPatch) =>
+  api.post<{ data: CashbackAssetPreview }>(
+    "/admin/v1/cashback-asset/preview",
+    body,
+  );
+
+/**
+ * Save what was previewed, with the preview's `revision` as
+ * `expectedRevision` and its `confirmation`. 409: the settings changed since,
+ * or what is sent is not the change that was previewed. `auditMissing`: saved,
+ * but the audit log row could not be marked applied yet (a periodic server
+ * check settles it from the save's write id).
+ */
+export const updateCashbackAssetConfig = (body: CashbackAssetConfigUpdate) =>
+  api.patch<{ data: CashbackAssetSaveResult }>(
+    "/admin/v1/cashback-asset",
+    body,
+  );
+
+/**
+ * One user's cashback asset: whether they have the picker and why, what they
+ * are paid in, their picks and the month's change allowance.
+ *
+ * Quiet: a side card on the user page, which shows its own state.
+ */
+export const getUserCashbackAsset = (userId: string) =>
+  api.get<{ data: CashbackAssetUserView }>(
+    `/admin/v1/cashback-asset/users/${encodeURIComponent(userId)}`,
+    { quietErrors: true },
+  );
+
 // --- Config → Countries ----------------------------------------------------
 
 /**
@@ -1403,5 +1490,122 @@ export const getCohortEmails = (cohortId: string) =>
 
 export const triggerCohortSnapshots = () =>
   api.post("/admin/v1/cohort-snapshots/trigger");
+
+// --- Tier refunds (T-453) ---------------------------------------------------
+//
+// Refund a paid Prime/Ultra membership in USDC from the Tier Refund Payout
+// Wallet. The admin named on every refund comes from the Firebase token,
+// verified again by accounts-service, never from these bodies.
+
+/** Settings, the payout wallet, and the refunds open and recent. */
+export const getTierRefundsOverview = () =>
+  api.get<{ data: TierRefundOverview }>("/admin/v1/tier-refunds");
+
+/** What saving these settings would do, without saving. */
+export const previewTierRefundConfig = (changes: Partial<TierRefundConfig>) =>
+  api.post<{ data: TierRefundConfigPreview }>(
+    "/admin/v1/tier-refunds/config/preview",
+    changes,
+  );
+
+/**
+ * Save settings after their preview was confirmed. Only send what was
+ * previewed, with the preview's `revision` as `expectedRevision`: the server
+ * answers 409 when the settings changed since.
+ */
+export const updateTierRefundConfig = (body: TierRefundConfigUpdate) =>
+  api.patch<{ data: TierRefundOverview }>(
+    "/admin/v1/tier-refunds/config",
+    body,
+  );
+
+/**
+ * A second team member applies a settings change waiting for approval (one
+ * that loosens the rules). Refused to the admin who asked for it.
+ */
+export const approveTierRefundConfig = (requestId: string) =>
+  api.post<{ data: TierRefundOverview }>(
+    `/admin/v1/tier-refunds/config/requests/${requestId}/approve`,
+  );
+
+/** Reject, or withdraw, a settings change waiting for approval. */
+export const rejectTierRefundConfig = (requestId: string, reason?: string) =>
+  api.post<{ data: TierRefundOverview }>(
+    `/admin/v1/tier-refunds/config/requests/${requestId}/reject`,
+    reason ? { reason } : {},
+  );
+
+/** What refunding this user's paid membership would mean. Read-only. */
+export const getTierRefundPreview = (userId: string) =>
+  api.get<{ data: TierRefundPreview }>(
+    `/admin/v1/tier-refunds/users/${userId}/preview`,
+  );
+
+/** Every refund this user has had. */
+export const getUserTierRefunds = (userId: string) =>
+  api.get<{ data: TierRefundView[] }>(`/admin/v1/tier-refunds/users/${userId}`);
+
+/**
+ * Ask for a refund, confirmed from the preview (its `revision`). Sent at once
+ * unless a second team member must approve it.
+ */
+export const requestTierRefund = (userId: string, body: TierRefundRequest) =>
+  api.post<{ data: TierRefundActionResult }>(
+    `/admin/v1/tier-refunds/users/${userId}`,
+    body,
+  );
+
+/**
+ * A second team member approves a refund waiting for one; it is sent. Names
+ * the approval round they were shown: a refund that came back for approval
+ * since is refused, so it is checked again as it is now.
+ */
+export const approveTierRefund = (
+  refundId: string,
+  expectedApprovalRound: number,
+) =>
+  api.post<{ data: TierRefundActionResult }>(
+    `/admin/v1/tier-refunds/${refundId}/approve`,
+    { expectedApprovalRound },
+  );
+
+/** Reject (or withdraw) a refund not yet sent. */
+export const rejectTierRefund = (refundId: string, reason: string) =>
+  api.post<{ data: TierRefundActionResult }>(
+    `/admin/v1/tier-refunds/${refundId}/reject`,
+    { reason },
+  );
+
+/**
+ * Send an approved refund still waiting, or a failed one again.
+ * `checkedTxHashes`: for one whose transfer failed on readings alone, the
+ * transfers the team member checked on the explorer and found did not pay
+ * the user. The server refuses it if the refund's transfers are others.
+ */
+export const retryTierRefund = (refundId: string, checkedTxHashes?: string[]) =>
+  api.post<{ data: TierRefundActionResult }>(
+    `/admin/v1/tier-refunds/${refundId}/retry`,
+    checkedTxHashes
+      ? { confirmNotPaid: true, checkedTxHashes }
+      : { confirmNotPaid: false },
+  );
+
+/**
+ * Settle as paid a refund whose transfer went out but whose membership could
+ * not be ended for it: end the membership for it, or keep it. Nothing is sent.
+ */
+export const settleTierRefundPaid = (
+  refundId: string,
+  outcome: TierRefundSettleOutcome,
+  note: string,
+  /** Ending the membership: the period start the team member checked. */
+  expectedPeriodStart?: string,
+) =>
+  api.post<{ data: TierRefundActionResult }>(
+    `/admin/v1/tier-refunds/${refundId}/settle-paid`,
+    outcome === "ended_membership"
+      ? { outcome, note, expectedPeriodStart }
+      : { outcome, note },
+  );
 
 export default api;

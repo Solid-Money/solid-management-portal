@@ -27,8 +27,13 @@ interface NudgeReviewDialogProps {
   warnings?: string[];
   /** Block the save until fixed. */
   errors?: string[];
-  reasonMin: number;
-  reasonMax: number;
+  reasonMin?: number;
+  reasonMax?: number;
+  /**
+   * Leave the reason out, for a change whose endpoint keeps no reason (its
+   * from → to is still logged with the admin's name).
+   */
+  hideReason?: boolean;
   saving: boolean;
   confirmLabel: string;
   destructive?: boolean;
@@ -53,8 +58,9 @@ export function NudgeReviewDialog({
   changes,
   warnings = [],
   errors = [],
-  reasonMin,
-  reasonMax,
+  reasonMin = 0,
+  reasonMax = 500,
+  hideReason = false,
   saving,
   confirmLabel,
   destructive = false,
@@ -72,7 +78,8 @@ export function NudgeReviewDialog({
   }
 
   const trimmed = reason.trim();
-  const reasonOk = trimmed.length >= reasonMin && trimmed.length <= reasonMax;
+  const reasonOk =
+    hideReason || (trimmed.length >= reasonMin && trimmed.length <= reasonMax);
   const canConfirm = reasonOk && errors.length === 0 && !saving && !notice;
 
   return (
@@ -95,7 +102,10 @@ export function NudgeReviewDialog({
               </thead>
               <tbody>
                 {changes.map((change) => (
-                  <tr key={change.field} className="border-t border-gray-100 align-top">
+                  <tr
+                    key={change.field}
+                    className="border-t border-gray-100 align-top"
+                  >
                     <td className="px-3 py-2 font-mono text-xs text-gray-600">
                       {change.field}
                     </td>
@@ -140,22 +150,24 @@ export function NudgeReviewDialog({
           </div>
         ) : null}
 
-        <div className="space-y-2">
-          <Label htmlFor="nudge-review-reason">Reason</Label>
-          <Textarea
-            id="nudge-review-reason"
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            maxLength={reasonMax}
-            rows={2}
-            placeholder="Why, in a sentence. Kept in the history and the audit log."
-          />
-          <p className="text-xs text-gray-500">
-            {trimmed.length < reasonMin
-              ? `At least ${reasonMin} characters.`
-              : `${trimmed.length}/${reasonMax}`}
-          </p>
-        </div>
+        {hideReason ? null : (
+          <div className="space-y-2">
+            <Label htmlFor="nudge-review-reason">Reason</Label>
+            <Textarea
+              id="nudge-review-reason"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              maxLength={reasonMax}
+              rows={2}
+              placeholder="Why, in a sentence. Kept in the history and the audit log."
+            />
+            <p className="text-xs text-gray-500">
+              {trimmed.length < reasonMin
+                ? `At least ${reasonMin} characters.`
+                : `${trimmed.length}/${reasonMax}`}
+            </p>
+          </div>
+        )}
 
         <DialogFooter>
           <Button
