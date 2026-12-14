@@ -92,8 +92,10 @@ export interface VaultStrategyApys {
   firstRateAt: string | null;
 }
 
+export type VaultStrategyHistoryPart = "flows" | "sharePrice" | "dailyApy" | "apys";
+
 export interface VaultStrategyHistoryError {
-  part: "flows" | "sharePrice" | "dailyApy" | "apys";
+  part: VaultStrategyHistoryPart;
   message: string;
 }
 
@@ -105,6 +107,12 @@ export interface VaultStrategyHistory {
   sharePrice: VaultStrategyPricePoint[];
   dailyApy: VaultStrategyDailyApyPoint[];
   apys: VaultStrategyApys[];
+  /**
+   * Parts not read. A named part is empty, except stock `apys`, which can
+   * name the vaults that failed and still hold the rows of those read.
+   */
   errors: VaultStrategyHistoryError[];
+  /** When each part was actually read; older than minutes if refreshes fail. */
+  partsReadAt: Partial<Record<VaultStrategyHistoryPart, string>>;
   readAt: string;
 }

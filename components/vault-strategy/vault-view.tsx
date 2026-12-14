@@ -25,6 +25,7 @@ import type { VaultFeeCollectionResponse } from "@/types/revenue";
 import type {
   VaultStrategyHistory,
   VaultStrategyHistoryError,
+  VaultStrategyHistoryPart,
   VaultStrategyPositions,
 } from "@/types/vault-strategy";
 
@@ -91,8 +92,13 @@ export function VaultView({
   const feeValue = (value: number | null, usd: number | null) => {
     if (fees.isLoading) return undefined;
     if (fees.error || value === null || !feeSummary.unit) return "—";
-    return formatAmount(value, feeSummary.unit) + (usd !== null && feeSummary.unit !== "USDC" ? ` · ${formatUsdShort(usd)}` : "");
+    // The USD beside it only when every accountant was priced.
+    const showUsd = usd !== null && !feeSummary.usdPartial && feeSummary.unit !== "USDC";
+    return formatAmount(value, feeSummary.unit) + (showUsd ? ` · ${formatUsdShort(usd)}` : "");
   };
+  const feesPartialScope = "Some accountants not read; see Fees";
+  const partReadAt = (part: VaultStrategyHistoryPart) =>
+    history.data?.partsReadAt?.[part] ?? history.data?.readAt;
 
   const missing = positions.data?.missing.includes(series);
 
@@ -139,23 +145,43 @@ export function VaultView({
           value={feeValue(feeSummary.unclaimed, feeSummary.unclaimedUsd)}
           scope={
             feeSummary.partial
-              ? "Some accountants not read; see Fees"
+              ? feesPartialScope
               : `Held by ${accountants.length} accountant${accountants.length === 1 ? "" : "s"}, on-chain`
           }
         />
         <AnalyticsKpiCard
           title="Fees claimed"
           value={feeValue(feeSummary.claimed, feeSummary.claimedUsd)}
-          scope="Paid out by claimFees(), all time"
+          scope={feeSummary.partial ? feesPartialScope : "Paid out by claimFees(), all time"}
         />
       </section>
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <AnalyticsKpiCard title="APY 7d" value={apyValue(apys?.sevenDay)} scope="Trailing 7 days" />
-        <AnalyticsKpiCard title="APY 15d" value={apyValue(apys?.fifteenDay)} scope="Trailing 15 days" />
-        <AnalyticsKpiCard title="APY 30d" value={apyValue(apys?.thirtyDay)} scope="Trailing 30 days" />
+        <AnalyticsKpiCard
+          title="APY 7d"
+          value={apyValue(apys?.sevenDay)}
+          scope="Trailing 7 days"
+          source="on-chain"
+          updatedAt={partReadAt("apys")}
+        />
+        <AnalyticsKpiCard
+          title="APY 15d"
+          value={apyValue(apys?.fifteenDay)}
+          scope="Trailing 15 days"
+          source="on-chain"
+          updatedAt={partReadAt("apys")}
+        />
+        <AnalyticsKpiCard
+          title="APY 30d"
+          value={apyValue(apys?.thirtyDay)}
+          scope="Trailing 30 days"
+          source="on-chain"
+          updatedAt={partReadAt("apys")}
+        />
         <AnalyticsKpiCard
           title="APY all time"
+          source="on-chain"
+          updatedAt={partReadAt("apys")}
           value={apyValue(apys?.allTime)}
           scope={
             apys?.firstRateAt
@@ -176,7 +202,7 @@ export function VaultView({
         subject={series}
         isLoading={history.isLoading}
         error={partError("flows")}
-        updatedAt={history.data?.readAt}
+        updatedAt={partReadAt("flows")}
       />
 
       <Panel
@@ -215,7 +241,7 @@ export function VaultView({
         quote={priceQuote}
         isLoading={history.isLoading}
         error={partError("sharePrice")}
-        updatedAt={history.data?.readAt}
+        updatedAt={partReadAt("sharePrice")}
       />
 
       <DailyApyPanel
@@ -223,7 +249,7 @@ export function VaultView({
         share={series}
         isLoading={history.isLoading}
         error={partError("dailyApy")}
-        updatedAt={history.data?.readAt}
+        updatedAt={partReadAt("dailyApy")}
       />
 
       <PerformancePanel

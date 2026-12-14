@@ -21,8 +21,10 @@ export interface FeeSummary {
   claimed: number | null;
   unclaimedUsd: number | null;
   claimedUsd: number | null;
-  /** Some accountant could not be read: the sums leave it out. */
+  /** Some accountant could not be read: the asset sums leave it out. */
   partial: boolean;
+  /** Some accountant has no USD figure: the USD sums leave it out. */
+  usdPartial: boolean;
 }
 
 const sumOf = (values: Array<number | null>): number | null =>
@@ -41,6 +43,7 @@ export function summarizeFees(accountants: VaultFeeAccountant[]): FeeSummary {
   const partial = accountants.some(
     (a) => a.unclaimed === null || a.claimed === null || (a.errors?.length ?? 0) > 0
   );
+  const usdPartial = accountants.some((a) => a.unclaimedUsd === null || a.claimedUsd === null);
   return {
     unit,
     unclaimed: unit ? sumOf(accountants.map((a) => units(a.unclaimed))) : null,
@@ -48,6 +51,7 @@ export function summarizeFees(accountants: VaultFeeAccountant[]): FeeSummary {
     unclaimedUsd: sumOf(accountants.map((a) => a.unclaimedUsd)),
     claimedUsd: sumOf(accountants.map((a) => a.claimedUsd)),
     partial,
+    usdPartial,
   };
 }
 

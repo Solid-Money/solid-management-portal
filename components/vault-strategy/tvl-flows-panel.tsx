@@ -90,8 +90,11 @@ export function TvlFlowsPanel({
                   </linearGradient>
                 </defs>
                 <CartesianGrid stroke={GRID_STROKE} vertical={false} />
+                {/* Band scale, as the flows chart below has: each day sits at
+                    the centre of its band, over its bar. */}
                 <XAxis
                   dataKey="date"
+                  scale="band"
                   tick={AXIS_TICK}
                   axisLine={AXIS_LINE}
                   tickLine={false}

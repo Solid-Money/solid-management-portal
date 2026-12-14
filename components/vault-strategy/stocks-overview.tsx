@@ -26,6 +26,7 @@ import type { VaultFeeCollectionResponse } from "@/types/revenue";
 import type {
   VaultStrategyHistory,
   VaultStrategyHistoryError,
+  VaultStrategyHistoryPart,
   VaultStrategyPositions,
 } from "@/types/vault-strategy";
 
@@ -55,7 +56,16 @@ export function StocksOverview({
   rangeStart,
   stockHref,
 }: StocksOverviewProps) {
-  const seriesSet = new Set(stocks);
+  // TVL and flows come from the history alone: every series in the stocks
+  // tab's history is a stock vault. Waiting on the positions read (or
+  // trusting it when it failed) would show $0 for a TVL that is not.
+  const historySeries = new Set([
+    ...(history.data?.flows.map((f) => f.series) ?? []),
+    ...(history.data?.apys.map((a) => a.series) ?? []),
+  ]);
+  /** The table's rows: the vault-manager's list, or the history's. */
+  const rows = stocks.length > 0 ? stocks : [...historySeries].sort();
+  const seriesSet = new Set([...rows, ...historySeries]);
   const partError = (part: VaultStrategyHistoryError["part"]) => {
     if (history.error) return history.error;
     const failed = history.data?.errors.find((e) => e.part === part);
@@ -64,9 +74,7 @@ export function StocksOverview({
 
   const flowsInRange = history.data ? flowsFor(history.data.flows, seriesSet, rangeStart) : [];
   const tvlBySeries = history.data ? latestTvlBySeries(history.data.flows) : new Map<string, number>();
-  const totalTvl = [...tvlBySeries.entries()]
-    .filter(([series]) => seriesSet.has(series))
-    .reduce((sum, [, tvl]) => sum + tvl, 0);
+  const totalTvl = [...tvlBySeries.values()].reduce((sum, tvl) => sum + tvl, 0);
   const sparkline = flowsInRange.map((day) => day.tvl);
   const priceBySeries = history.data
     ? latestPriceBySeries(history.data.sharePrice)
@@ -79,6 +87,10 @@ export function StocksOverview({
 
   const usdValue = (value: number | null) =>
     fees.isLoading ? undefined : fees.error || value === null ? "—" : formatUsd(value);
+  // These sums are in USD, so an unpriced accountant leaves them short too.
+  const feesPartial = feeSummary.partial || feeSummary.usdPartial;
+  const partReadAt = (part: VaultStrategyHistoryPart) =>
+    history.data?.partsReadAt?.[part] ?? history.data?.readAt;
 
   return (
     <div className="space-y-6">
@@ -87,11 +99,19 @@ export function StocksOverview({
           title="TVL"
           value={history.isLoading ? undefined : history.data ? formatUsd(totalTvl) : "—"}
           scope="Net deposits to date, each valued in USD when it was made"
+          source="on-chain"
+          updatedAt={partReadAt("flows")}
           sparkline={sparkline}
         />
         <AnalyticsKpiCard
           title="Stock vaults"
-          value={positions.isLoading ? undefined : String(positions.data?.vaults.length ?? 0)}
+          value={
+            positions.isLoading
+              ? undefined
+              : positions.error
+                ? "—"
+                : String(positions.data?.vaults.length ?? 0)
+          }
           scope={
             positions.data?.missing.length
               ? `${positions.data.missing.length} not in this environment's vault-manager`
@@ -101,12 +121,16 @@ export function StocksOverview({
         <AnalyticsKpiCard
           title="Fees unclaimed"
           value={usdValue(feeSummary.unclaimedUsd)}
-          scope={feeSummary.partial ? "Some accountants not read; see Fees" : "Every stock vault, in USD"}
+          scope={feesPartial ? "Some accountants not read or priced; see Fees" : "Every stock vault, in USD"}
         />
         <AnalyticsKpiCard
           title="Fees claimed"
           value={usdValue(feeSummary.claimedUsd)}
-          scope="Paid out by claimFees(), all time, in USD"
+          scope={
+            feesPartial
+              ? "Some accountants not read or priced; see Fees"
+              : "Paid out by claimFees(), all time, in USD"
+          }
         />
       </section>
 
@@ -114,9 +138,9 @@ export function StocksOverview({
         title="Stock vaults"
         question="How big is each stock vault, what is a share worth, and what has it paid?"
         source="on-chain"
-        updatedAt={history.data?.readAt}
-        isLoading={history.isLoading || positions.isLoading}
-        error={history.error ?? positions.error}
+        updatedAt={partReadAt("apys")}
+        isLoading={history.isLoading}
+        error={history.error}
       >
         <div className="overflow-x-auto">
           <Table>
@@ -134,7 +158,7 @@ export function StocksOverview({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {stocks.map((stock) => {
+              {rows.map((stock) => {
                 const vault = positions.data?.vaults.find((v) => v.vault === stock);
                 const asset = vault?.asset ?? "";
                 const deployed = live
@@ -188,7 +212,7 @@ export function StocksOverview({
         subject="the stock vaults together"
         isLoading={history.isLoading}
         error={partError("flows")}
-        updatedAt={history.data?.readAt}
+        updatedAt={partReadAt("flows")}
       />
 
       <Panel
