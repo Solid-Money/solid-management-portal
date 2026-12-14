@@ -42,6 +42,7 @@ import {
   Users,
   UsersRound,
   Undo2,
+  Vault,
   Wallet,
   Workflow,
   Zap,
@@ -246,6 +247,13 @@ export const NAV_GROUPS: NavGroup[] = [
         description:
           "Earn withdrawal queues: free funds in protocols or by bridge, then propose the solve to the Safe",
         icon: ArrowDownToLine,
+      },
+      {
+        href: "/vaults",
+        label: "Vaults",
+        description:
+          "Each vault's strategy: TVL and flows, allocation, depegged positions, share price, APY and fees",
+        icon: Vault,
       },
       {
         href: "/stuck-transfers",
