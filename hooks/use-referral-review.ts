@@ -45,6 +45,8 @@ const DECISION_PATH: Record<ReferralDecisionAction, string> = {
   approve_friend_only: "approve-friend-only",
   approve_goodwill: "approve-goodwill",
   reject: "reject",
+  clawback: "clawback",
+  keep_paid: "keep-paid",
 };
 
 export function useReferralReviewPage(query: ReferralReviewQuery) {

@@ -91,6 +91,16 @@ export function reviewReasonLabel(reason: string): string {
   }
 }
 
+/** Why a paid reward's clawback is held for an admin, as one short phrase. */
+export function clawbackHoldReasonLabel(reason: string | undefined): string {
+  switch (reason) {
+    case "spend_drop_unexplained":
+      return "spend fell under the bar with no refund to explain it";
+    default:
+      return reason ?? "no reason recorded";
+  }
+}
+
 /** How each way of blocking a referrer reads, and what it does. */
 export const BLOCK_MODES: Record<
   "hold" | "void" | "withhold_referrer",

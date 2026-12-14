@@ -8,6 +8,7 @@ import { useReferralReviewPage } from "@/hooks/use-referral-review";
 import { useReferralV4Access } from "@/hooks/use-referral-v4";
 import {
   BLOCK_MODES,
+  clawbackHoldReasonLabel,
   referralStatus,
   reversalReasonLabel,
   reviewReasonLabel,
@@ -34,6 +35,11 @@ const STATUS_FILTERS: {
   counts: string[];
 }[] = [
   { value: "under_review", label: "Under review", counts: ["under_review"] },
+  {
+    value: "clawback_held",
+    label: "Clawback held",
+    counts: ["clawback_held"],
+  },
   { value: "qualified", label: "Qualified, unpaid", counts: ["qualified"] },
   { value: "pending", label: "Pending", counts: ["pending"] },
   {
@@ -52,12 +58,14 @@ const REASON_FILTERS = [
 ];
 
 /**
- * Which decisions make sense for the rewards a filter shows. Goodwill approve
- * is dropped for admins without the referral-admin permission.
+ * Which decisions make sense for the rewards a filter shows. Goodwill approve,
+ * Claw back and Keep paid are dropped for admins without the referral-admin
+ * permission.
  */
 const ACTIONS_FOR: Record<ReferralReviewStatusFilter, ReferralDecisionAction[]> =
   {
     under_review: ["approve", "approve_friend_only", "approve_goodwill", "reject"],
+    clawback_held: ["clawback", "keep_paid"],
     qualified: [
       "hold",
       "approve_friend_only",
@@ -86,6 +94,24 @@ const ALL_ACTIONS: ReferralDecisionAction[] = [
   "approve_goodwill",
   "reject",
 ];
+
+/** Decisions the backend limits to admins in REFERRAL_ADMIN_EMAILS. */
+const REVIEW_ONLY: ReadonlySet<ReferralDecisionAction> = new Set([
+  "approve_goodwill",
+  "clawback",
+  "keep_paid",
+]);
+
+/**
+ * Paid, with its clawback waiting on an admin. Its payout went out long ago,
+ * so unlike every other paid row it can still be decided.
+ */
+const clawbackHeld = (row: ReferralReviewRow) =>
+  row.status === "paid" && !!row.clawbackHeldAt;
+
+/** Can a decision still change this reward? */
+const decidable = (row: ReferralReviewRow) =>
+  !row.payoutInFlight || clawbackHeld(row);
 
 const shortDate = (value?: string) =>
   value
@@ -121,11 +147,12 @@ export function ReviewQueue() {
     labels: string[];
   } | null>(null);
   const [pasted, setPasted] = useState("");
-  // Goodwill pays what the rules would not, so the backend limits it to the
-  // admins in REFERRAL_ADMIN_EMAILS; offer it only to them.
-  const canGoodwill = useReferralV4Access().data?.canReview === true;
+  // Goodwill pays what the rules would not, and a held clawback is a call on
+  // money already paid, so the backend limits those to the admins in
+  // REFERRAL_ADMIN_EMAILS; offer them only to them.
+  const canReview = useReferralV4Access().data?.canReview === true;
   const allowed = (actions: ReferralDecisionAction[]) =>
-    actions.filter((action) => action !== "approve_goodwill" || canGoodwill);
+    actions.filter((action) => !REVIEW_ONLY.has(action) || canReview);
 
   const query = useReferralReviewPage({
     status,
@@ -140,7 +167,7 @@ export function ReviewQueue() {
   // rows (`keepPreviousData`). They are not what the filter asks for, so
   // nothing on them can be selected or decided until the new rows arrive.
   const stale = query.isPlaceholderData;
-  const selectable = stale ? [] : rows.filter((row) => !row.payoutInFlight);
+  const selectable = stale ? [] : rows.filter(decidable);
   const allSelected =
     selectable.length > 0 &&
     selectable.every((row) => selected.has(row.referredUserId));
@@ -470,8 +497,8 @@ function ReviewRow({
           aria-label={`Select ${row.username || row.referredUserId}`}
           checked={checked}
           onChange={onToggle}
-          disabled={disabled || row.payoutInFlight}
-          title={row.payoutInFlight ? "Its payout is already in flight" : ""}
+          disabled={disabled || !decidable(row)}
+          title={decidable(row) ? "" : "Its payout is already in flight"}
         />
       </td>
       <td className="px-3 py-2">
@@ -529,7 +556,13 @@ function ReviewRow({
             </p>
           )
         )}
-        {row.payoutInFlight && (
+        {clawbackHeld(row) && (
+          <p className="text-[11px] text-amber-700">
+            Clawback held since {shortDate(row.clawbackHeldAt)} ·{" "}
+            {clawbackHoldReasonLabel(row.clawbackHeldReason)}
+          </p>
+        )}
+        {row.payoutInFlight && row.status !== "paid" && (
           <p className="text-[11px] text-amber-700">Payout in flight</p>
         )}
       </td>

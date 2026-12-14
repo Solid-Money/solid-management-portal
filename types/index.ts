@@ -3816,6 +3816,10 @@ export interface AdminReferralRewardRow {
    */
   clawbackHeldAt?: string;
   clawbackHeldReason?: string;
+  /** An admin chose Keep paid on a held clawback: the sweep leaves it paid. */
+  clawbackHoldClearedAt?: string;
+  clawbackHoldClearedBy?: string;
+  clawbackHoldClearedNote?: string;
   /** Reversed and expired rewards can be put back through the rules. */
   canReevaluate: boolean;
   /**
