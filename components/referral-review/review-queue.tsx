@@ -55,6 +55,7 @@ const REASON_FILTERS = [
   "manual_hold",
   "referrer_blocked",
   "velocity_over_monthly_threshold",
+  "spend_drop_unexplained",
 ];
 
 /**
