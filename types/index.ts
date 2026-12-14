@@ -396,6 +396,8 @@ export enum TransactionType {
   TIER_LOCK = "tier_lock",
   /** The annual USDC the subscription module draws for a membership tier. */
   TIER_SUBSCRIPTION = "tier_subscription",
+  /** A paid membership refunded by Solid: USDC back to the Safe on Fuse. */
+  TIER_REFUND = "tier_refund",
 }
 
 /** Mirrors `ActivityStatus` in accounts-service. */
@@ -616,6 +618,11 @@ export const TRANSACTION_DETAILS: Record<TransactionType, TransactionDetails> =
       sign: TransactionDirection.OUT,
       category: TransactionCategory.TIER_MEMBERSHIP,
     },
+    // The refund of a membership comes back in.
+    [TransactionType.TIER_REFUND]: {
+      sign: TransactionDirection.IN,
+      category: TransactionCategory.TIER_MEMBERSHIP,
+    },
   };
 
 /**
@@ -710,6 +717,7 @@ export const ACTIVITY_TYPES = [
   },
   { value: TransactionType.TIER_LOCK, label: "Tier Lock" },
   { value: TransactionType.TIER_SUBSCRIPTION, label: "Tier Membership" },
+  { value: TransactionType.TIER_REFUND, label: "Tier Refund" },
 ] as const;
 
 export const DEPOSIT_TYPES = [
@@ -1841,7 +1849,9 @@ export type TierSubscriptionStatus =
   | "past_due"
   | "cancelled"
   | "expired"
-  | "replaced";
+  | "replaced"
+  /** Refunded by Solid and ended at once: grants nothing. */
+  | "refunded";
 
 /** The user's paid membership, if they have one. */
 export interface TierSubscriptionView {
@@ -1875,6 +1885,13 @@ export interface TierSubscriptionView {
    * from backends that predate it.
    */
   funding?: TierSubscriptionFundingView | null;
+  /** Set when Solid refunded this membership and ended it. */
+  refund?: {
+    refundId: string;
+    amountUsd: string;
+    transactionHash: string;
+    refundedAt: string;
+  } | null;
 }
 
 /** A first payment bridged in from another chain, through LI.FI. */
