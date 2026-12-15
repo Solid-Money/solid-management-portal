@@ -174,10 +174,13 @@ export default function UserWirexBankAccountsCard({
 
   const refresh = useMutation({
     mutationFn: async () => (await refreshWirexBankAccounts(userId)).data.data,
-    onSuccess: (result) => {
+    onSuccess: async (result) => {
       const summary = refreshSummary(result);
       if (summary.tone === "success") toast.success(summary.message);
       else toast.warning(summary.message);
+      // A load still in flight (the first one, or a refetch on focus) started
+      // before this read and would land older data over it.
+      await queryClient.cancelQueries({ queryKey: queryKey(userId) });
       queryClient.setQueryData(queryKey(userId), result.state);
     },
   });
