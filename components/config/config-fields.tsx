@@ -115,14 +115,19 @@ export function InputField({
   step,
   tooltip,
 }: InputFieldProps) {
+  // Named by its label, as ToggleField is: `aria-labelledby` rather than
+  // `htmlFor`, so a click on the info icon opens the tooltip instead of
+  // moving focus into the input.
+  const labelId = useId();
   return (
     <div className="flex flex-col">
       <label className="mb-1 text-sm font-medium text-gray-700">
-        {label}
+        <span id={labelId}>{label}</span>
         {tooltip && <InfoTooltip text={tooltip} />}
       </label>
       <div className="flex items-center">
         <input
+          aria-labelledby={labelId}
           type={type}
           value={value}
           onChange={(e) => onChange(e.target.value)}

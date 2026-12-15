@@ -5255,7 +5255,8 @@ export interface LegacyCardProviderRepairResult {
   totalUpdated: number;
   /** Selected but not written: repaired meanwhile, or changed since. */
   skipped: number;
-  remaining: Record<RepairableLegacyCardProviderCategory, number>;
+  /** Still unrepaired after the run, for the kinds it chose only. */
+  remaining: Partial<Record<RepairableLegacyCardProviderCategory, number>>;
   durationMs: number;
 }
 

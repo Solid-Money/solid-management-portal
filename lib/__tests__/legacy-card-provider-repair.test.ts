@@ -158,4 +158,8 @@ describe("describeCounts", () => {
   it("says nothing for an empty run", () => {
     expect(describeCounts({})).toBe("nothing");
   });
+
+  it("leaves out a kind the counts do not carry, rather than calling it 0", () => {
+    expect(describeCounts({ bridge: 0 })).toBe("bridge 0");
+  });
 });

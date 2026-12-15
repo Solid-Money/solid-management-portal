@@ -155,9 +155,14 @@ export function describeStatuses(byStatus: Record<string, number>): string {
 }
 
 /** "bridge 292, rain 0" for a run's written counts. */
-export function describeCounts(counts: Record<string, number>): string {
-  const entries = REPAIRABLE_CATEGORIES.filter(
-    (category) => category in counts,
-  ).map((category) => `${category} ${counts[category].toLocaleString("en-US")}`);
+export function describeCounts(
+  counts: Partial<Record<string, number>>,
+): string {
+  const entries = REPAIRABLE_CATEGORIES.flatMap((category) => {
+    const value = counts[category];
+    return value === undefined
+      ? []
+      : [`${category} ${value.toLocaleString("en-US")}`];
+  });
   return entries.length > 0 ? entries.join(", ") : "nothing";
 }
