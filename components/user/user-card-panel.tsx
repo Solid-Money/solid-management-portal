@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   Ban,
   CreditCard,
   Loader2,
@@ -13,6 +14,7 @@ import {
 import { getCardAuditHistory } from "@/lib/api";
 import { formatCurrency } from "@/lib/utils";
 import {
+  CardActivationFailure,
   CardAuditAction,
   CardAuditEntry,
   CardCurrencyAmount,
@@ -33,6 +35,7 @@ import { CopyableValue } from "@/components/ui/copy-button";
 import FreezeCardDialog from "@/components/user/freeze-card-dialog";
 import IssueCardDialog from "@/components/user/issue-card-dialog";
 import RelinkCardDialog from "@/components/user/relink-card-dialog";
+import ClearActivationFailureDialog from "@/components/user/clear-activation-failure-dialog";
 import UnblockCardSpendDialog from "@/components/user/unblock-card-spend-dialog";
 import LiftClosureBlockDialog from "@/components/user/lift-closure-block-dialog";
 import CardHoldsSection from "@/components/user/card-holds-section";
@@ -317,6 +320,63 @@ function FreezeExplanation({ card }: { card: UserCardOverview }) {
   );
 }
 
+/**
+ * The card error the cardholder's app is showing instead of their card, and
+ * the way to clear it once its cause is fixed.
+ *
+ * Shown because it is the answer to "why does this user have no card", and
+ * because for the errors that hide the Activate button nothing else brings it
+ * back: the cardholder cannot retry until it is cleared here.
+ */
+function ActivationFailureNotice({
+  userId,
+  username,
+  failure,
+}: {
+  userId: string;
+  username: string;
+  failure?: CardActivationFailure;
+}) {
+  if (!failure) return null;
+
+  return (
+    <div
+      className={`space-y-2 rounded-md border p-3 text-xs ${
+        failure.terminal
+          ? "border-red-200 bg-red-50 text-red-800"
+          : "border-amber-200 bg-amber-50 text-amber-800"
+      }`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="space-y-1">
+          <p className="flex items-center gap-1.5 font-medium">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            Last card attempt failed: {failure.reason}
+          </p>
+          <p>
+            {failure.terminal
+              ? "The app hides the Activate button for this error, so the customer cannot try again until it is cleared. Clear it once the cause is fixed."
+              : "The customer can still tap Activate and try again in the app."}
+          </p>
+        </div>
+        <ClearActivationFailureDialog
+          userId={userId}
+          username={username}
+          failure={failure}
+        />
+      </div>
+      {failure.detail && <p className="opacity-80">{failure.detail}</p>}
+      <p className="font-mono text-[11px] opacity-80">
+        {failure.code}
+        {failure.provider
+          ? ` · ${PROVIDER_LABELS[failure.provider] ?? failure.provider}`
+          : ""}
+        {failure.occurredAt ? ` · ${formatDateTime(failure.occurredAt)}` : ""}
+      </p>
+    </div>
+  );
+}
+
 /** How each admin action reads in the history, and how loudly. */
 const ACTION_LABELS: Record<
   CardAuditAction,
@@ -327,6 +387,7 @@ const ACTION_LABELS: Record<
   card_issued: { label: "New card issued", variant: "info" },
   card_canceled: { label: "Card canceled", variant: "danger" },
   card_relinked: { label: "Card re-linked", variant: "info" },
+  card_activation_failure_cleared: { label: "Card error cleared", variant: "info" },
   card_spend_closure_block_lifted: {
     label: "Leftover closure block lifted",
     variant: "success",
@@ -491,11 +552,18 @@ export default function UserCardPanel({
             <Loader2 className="h-5 w-5 animate-spin text-indigo-600" />
           </div>
         ) : !card?.hasCard ? (
-          <p className="text-sm text-gray-500">
-            This user has no card. If their account was closed and reopened,
-            Re-link card attaches the card they still hold at the issuer;
-            otherwise issue one above if they should have it.
-          </p>
+          <>
+            <p className="text-sm text-gray-500">
+              This user has no card. If their account was closed and reopened,
+              Re-link card attaches the card they still hold at the issuer;
+              otherwise issue one above if they should have it.
+            </p>
+            <ActivationFailureNotice
+              userId={userId}
+              username={username}
+              failure={card?.activationFailure}
+            />
+          </>
         ) : (
           <>
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
