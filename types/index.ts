@@ -5139,6 +5139,126 @@ export interface WirexQuestionnaireActionResult {
   remaining: number;
 }
 
+/**
+ * Config → General → Legacy card provider repair: card rows written before
+ * `provider` existed, by what they really are. Mirrors
+ * `LegacyCardProviderCategory` in accounts-service.
+ */
+export type LegacyCardProviderCategory = "bridge" | "rain" | "unidentified";
+
+/** The kinds a run may write; unidentified rows are only listed. */
+export type RepairableLegacyCardProviderCategory = Exclude<
+  LegacyCardProviderCategory,
+  "unidentified"
+>;
+
+export interface LegacyCardProviderCategorySummary {
+  category: LegacyCardProviderCategory;
+  /** What a repair writes; null for rows that are only reported. */
+  provider: string | null;
+  repairable: boolean;
+  total: number;
+  /** By card status: active, frozen, inactive… */
+  byStatus: Record<string, number>;
+}
+
+export interface LegacyCardProviderRepairBound {
+  min: number;
+  max: number;
+  default: number;
+}
+
+/** The bounds accounts-service enforces, served so the form does not repeat them. */
+export interface LegacyCardProviderRepairBounds {
+  limit: LegacyCardProviderRepairBound;
+  batchSize: LegacyCardProviderRepairBound;
+  userIds: { max: number };
+  pageSize: LegacyCardProviderRepairBound;
+}
+
+/** One run's settings, as sent and as the server accepted them. */
+export interface LegacyCardProviderRepairOptions {
+  categories: RepairableLegacyCardProviderCategory[];
+  limit: number;
+  batchSize: number;
+  userIds: string[];
+}
+
+export interface LegacyCardProviderRepairRunSummary {
+  runId: string;
+  at: string;
+  adminUsername: string;
+  success: boolean;
+  error?: string;
+  categories: string[];
+  limit?: number;
+  batchSize?: number;
+  userIdCount: number;
+  updated: Record<string, number>;
+  skipped: number;
+}
+
+export interface LegacyCardProviderRepairOverview {
+  categories: LegacyCardProviderCategorySummary[];
+  defaults: {
+    categories: RepairableLegacyCardProviderCategory[];
+    limit: number;
+    batchSize: number;
+    pageSize: number;
+  };
+  bounds: LegacyCardProviderRepairBounds;
+  recentRuns: LegacyCardProviderRepairRunSummary[];
+}
+
+export interface LegacyCardProviderSampleRow {
+  cardRowId: string;
+  cardId: string;
+  userId: string;
+  username: string | null;
+  status: string;
+  createdAt: string | null;
+  category: LegacyCardProviderCategory;
+  /** The value a run writes, or null for a row it leaves. */
+  proposedProvider: string | null;
+  /** What card routing makes of the row today, without the repair. */
+  readTodayAs: string;
+}
+
+export interface LegacyCardProviderRepairPreviewRequest
+  extends LegacyCardProviderRepairOptions {
+  sampleCategory?: LegacyCardProviderCategory;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface LegacyCardProviderRepairPreview {
+  /** The settings as the server accepted them: what Confirm sends back. */
+  options: LegacyCardProviderRepairOptions;
+  categories: LegacyCardProviderCategorySummary[];
+  matched: number;
+  /** Rows a run with these settings writes: what Confirm must repeat. */
+  willUpdate: number;
+  willUpdateByCategory: Record<RepairableLegacyCardProviderCategory, number>;
+  leftAfter: number;
+  sample: {
+    category: LegacyCardProviderCategory;
+    items: LegacyCardProviderSampleRow[];
+    total: number;
+    page: number;
+    pageSize: number;
+  };
+}
+
+export interface LegacyCardProviderRepairResult {
+  runId: string;
+  updated: Record<RepairableLegacyCardProviderCategory, number>;
+  totalUpdated: number;
+  /** Selected but not written: repaired meanwhile, or changed since. */
+  skipped: number;
+  remaining: Record<RepairableLegacyCardProviderCategory, number>;
+  durationMs: number;
+}
+
 export interface WirexQuestionnaireSubmission {
   id: string;
   userId: string;

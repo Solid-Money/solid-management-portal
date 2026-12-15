@@ -1,8 +1,15 @@
 "use client";
 
-import { ClipboardList, CloudRain, CreditCard, Loader2 } from "lucide-react";
+import {
+  ClipboardList,
+  CloudRain,
+  CreditCard,
+  DatabaseZap,
+  Loader2,
+} from "lucide-react";
 
 import { ConfigSection } from "@/components/config/config-fields";
+import { LegacyCardProviderRepairSection } from "@/components/config/legacy-card-provider-repair";
 import { RainRtfConfigSection } from "@/components/config/rain-rtf-config";
 import { RainSunsetConfigSection } from "@/components/config/rain-sunset-config";
 import { WirexQuestionnaireConfigSection } from "@/components/config/wirex-questionnaire-config";
@@ -108,6 +115,16 @@ export default function GeneralConfigPage() {
             />
           </div>
         )}
+      </ConfigSection>
+
+      {/* Closed by default: its counts are read only once it is opened. */}
+      <ConfigSection
+        id="legacy-card-provider-repair"
+        title="Legacy card provider repair"
+        description="Write the card issuer on card rows saved before it was stored, so card revenue stops counting bridge.xyz cards as Rain"
+        icon={<DatabaseZap className="h-5 w-5 text-indigo-600" />}
+      >
+        <LegacyCardProviderRepairSection />
       </ConfigSection>
     </div>
   );

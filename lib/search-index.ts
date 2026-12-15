@@ -335,6 +335,10 @@ const CONFIG_ENTRIES: SearchEntry[] = [
     description: "Wirex's KYC questionnaire: import, rollout, sends and reminders",
     keywords: ["wirex", "questionnaire", "onboarding survey", "kyc", "sumsub", "questionary", "reminder"],
   }),
+  section("/general-config#legacy-card-provider-repair", "Legacy card provider repair", "Config › General", CreditCard, {
+    description: "Write the card issuer on card rows saved before it was stored",
+    keywords: ["bridge", "bridge.xyz", "legacy card", "provider", "backfill", "card revenue", "rain", "repair"],
+  }),
   section("/bulk#stuck-cashback", "Stuck cashback", "Config › Bulk", BadgeDollarSign, {
     description: "Re-send cashback that gave up after five payout attempts",
     keywords: ["permanently failed", "failed cashback", "re-send", "retry", "payout", "bulk"],
