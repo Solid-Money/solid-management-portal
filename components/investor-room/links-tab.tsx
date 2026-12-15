@@ -33,6 +33,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LinkDialog } from "@/components/investor-room/link-dialog";
+import { OpenedBy } from "@/components/investor-room/visitor-list";
 import {
   useInvestorLinks,
   useRestoreInvestorLink,
@@ -152,6 +153,7 @@ export function LinksTab({ onOpen }: { onOpen: (link: InvestorRoomLink) => void 
                 <TableRow>
                   <TableHead>Investor</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead>Opened by</TableHead>
                   <TableHead>Visits</TableHead>
                   <TableHead>Last opened</TableHead>
                   <TableHead>Total time</TableHead>
@@ -181,6 +183,9 @@ export function LinksTab({ onOpen }: { onOpen: (link: InvestorRoomLink) => void 
                           </Badge>
                         )}
                       </div>
+                    </TableCell>
+                    <TableCell>
+                      <OpenedBy emails={link.stats.emails} linkEmail={link.email} />
                     </TableCell>
                     <TableCell className="tabular-nums">{link.stats.visits}</TableCell>
                     <TableCell className="text-sm whitespace-nowrap text-gray-700">
