@@ -23,7 +23,11 @@ export type ReferralDecisionAction =
   | "approve"
   | "approve_friend_only"
   | "approve_goodwill"
-  | "reject";
+  | "reject"
+  /** A paid reward whose clawback is held: reverse it and book what it owes back. */
+  | "clawback"
+  /** A paid reward whose clawback is held: keep it paid and stop holding it. */
+  | "keep_paid";
 
 /**
  * What a goodwill approval pays: `keep` the reward's own terms, or the
@@ -31,9 +35,14 @@ export type ReferralDecisionAction =
  */
 export type ReferralGoodwillTerms = "keep" | "original";
 
-/** The review table's status filter; `unpaid` is pending + qualified + under review. */
+/**
+ * The review table's status filter; `unpaid` is pending + qualified + under
+ * review, and `clawback_held` is the paid rewards whose clawback waits on an
+ * admin.
+ */
 export type ReferralReviewStatusFilter =
   | "under_review"
+  | "clawback_held"
   | "qualified"
   | "pending"
   | "unpaid"
@@ -73,6 +82,15 @@ export interface ReferralReviewRow {
   referrerBlockMode?: ReferralBlockMode;
   /** A leg has been initiated or sent: nothing here can stop it. */
   payoutInFlight: boolean;
+  /**
+   * Paid, and its clawback is held: the friend's spend fell under the bar
+   * with no refund to explain it. Waits for Claw back or Keep paid.
+   */
+  clawbackHeldAt?: string;
+  clawbackHeldReason?: string;
+  /** An admin chose Keep paid on a held clawback. */
+  clawbackHoldClearedAt?: string;
+  clawbackHoldClearedBy?: string;
 }
 
 export interface ReferralReviewPage {
@@ -80,8 +98,11 @@ export interface ReferralReviewPage {
   total: number;
   page: number;
   limit: number;
-  /** Rewards per status across the whole ledger. */
-  counts: Partial<Record<ReferralRewardStatus, number>>;
+  /**
+   * Rewards per status across the whole ledger, plus `clawback_held`: the
+   * paid rewards whose clawback waits on an admin.
+   */
+  counts: Partial<Record<ReferralRewardStatus | "clawback_held", number>>;
 }
 
 export interface ReferralReviewQuery {
@@ -172,4 +193,43 @@ export interface ReferralRecheckRun {
   needsPurchase: RecheckEntry[];
   skipped: (RecheckEntry & { error: string })[];
   error?: string;
+}
+
+/** Where a debt stands for a refund. */
+export type DebtRefundState =
+  | "ready"
+  | "retry"
+  | "paid"
+  | "pending"
+  /** Owed back once a payout it was netted from settles — see `note`. */
+  | "waiting"
+  | "not_refundable";
+
+export interface DebtRefundLine {
+  debtId: string;
+  userId: string;
+  username: string;
+  referredUserId: string;
+  side: string;
+  step: string;
+  debtStatus: string;
+  /** What was netted under the debt — what a refund pays back. */
+  amountUsd: number;
+  token: string;
+  state: DebtRefundState;
+  note?: string;
+  txHash?: string;
+}
+
+export interface DebtRefundPreview {
+  lines: DebtRefundLine[];
+  toSend: { count: number; amountUsd: number };
+  unknownIds: string[];
+}
+
+export interface DebtRefundResult {
+  lines: DebtRefundLine[];
+  sent: { count: number; amountUsd: number };
+  failed: number;
+  unknownIds: string[];
 }

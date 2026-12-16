@@ -20,10 +20,13 @@ import {
   NUMERIC_FIELDS,
   draftOf,
   isEmail,
+  isInternalEmailRule,
+  isIpRule,
   isSlackWebhook,
   settingsChanges,
   settingsProblems,
   timeZones,
+  type NumericField,
   type SettingsDraft,
 } from "@/lib/investor-room";
 import { formatDateTime } from "@/lib/utils";
@@ -58,6 +61,119 @@ function SwitchRow({
     </div>
   );
 }
+
+function NumberField({
+  field,
+  value,
+  onChange,
+}: {
+  field: NumericField;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={`ir-${field.key}`} className="text-sm font-medium text-gray-900">
+        {field.label}
+      </Label>
+      <div className="flex items-center gap-2">
+        <Input
+          id={`ir-${field.key}`}
+          type="number"
+          min={field.min}
+          max={field.max}
+          step={1}
+          value={Number.isFinite(value) ? String(value) : ""}
+          onChange={(event) => onChange(event.target.value === "" ? NaN : Number(event.target.value))}
+          className="w-28"
+        />
+        <span className="text-muted-foreground text-sm">{field.unit}</span>
+      </div>
+      <p className="text-muted-foreground text-xs">{field.help}</p>
+    </div>
+  );
+}
+
+/** A list of emails or addresses, each removable, and a field to add one. */
+function RuleList({
+  id,
+  label,
+  help,
+  placeholder,
+  values,
+  isValid,
+  invalid,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  help: string;
+  placeholder: string;
+  values: string[];
+  isValid: (value: string) => boolean;
+  invalid: string;
+  onChange: (values: string[]) => void;
+}) {
+  const [typed, setTyped] = useState("");
+  const add = () => {
+    const value = typed.trim().toLowerCase();
+    if (!value) return;
+    if (!isValid(value)) {
+      toast.error(invalid);
+      return;
+    }
+    if (!values.includes(value)) onChange([...values, value]);
+    setTyped("");
+  };
+  return (
+    <div className="space-y-2">
+      <div>
+        <Label htmlFor={id} className="text-sm font-medium text-gray-900">
+          {label}
+        </Label>
+        <p className="text-muted-foreground text-xs">{help}</p>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {values.length === 0 && <span className="text-muted-foreground text-sm">None yet.</span>}
+        {values.map((value) => (
+          <Badge key={value} variant="info" className="gap-1 pr-1">
+            {value}
+            <button
+              type="button"
+              aria-label={`Remove ${value}`}
+              onClick={() => onChange(values.filter((other) => other !== value))}
+              className="cursor-pointer rounded p-0.5 hover:bg-indigo-200"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </Badge>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Input
+          id={id}
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              add();
+            }
+          }}
+          placeholder={placeholder}
+          className="max-w-xs"
+        />
+        <Button variant="outline" onClick={add} className="cursor-pointer">
+          <Plus className="h-4 w-4" />
+          Add
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+const REMEMBER_FIELD = NUMERIC_FIELDS.find((field) => field.key === "rememberEmailDays")!;
+const VISIT_FIELDS = NUMERIC_FIELDS.filter((field) => field.key !== "rememberEmailDays");
 
 /**
  * Everything about the room the team can change: whether it is open, who
@@ -177,6 +293,67 @@ export function SettingsTab({
             help="Turn off to close the room for everyone at once, without revoking links."
             checked={draft.enabled}
             onChange={toggle("enabled")}
+          />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="space-y-1">
+            <CardTitle className="text-base">The room&apos;s door</CardTitle>
+            <CardDescription>
+              Before the room opens, an investor link asks for the visitor&apos;s email. It isn&apos;t verified:
+              it says who is behind a visit, and shows when a link was forwarded. Previews from the Content
+              tab are never asked.
+            </CardDescription>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <SwitchRow
+            id="ir-require-email"
+            label="Ask for an email before the room opens"
+            help="The email shows in Visits, on each investor and in the notices. Off, links open straight away."
+            checked={draft.requireEmail}
+            onChange={toggle("requireEmail")}
+          />
+          <NumberField
+            field={REMEMBER_FIELD}
+            value={draft.rememberEmailDays}
+            onChange={(value) => set("rememberEmailDays", value)}
+          />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="space-y-1">
+            <CardTitle className="text-base">Our own visits</CardTitle>
+            <CardDescription>
+              Visits with these emails or from these addresses are recorded and marked Internal, but never
+              counted and nobody is told. The Visits tab hides them unless asked.
+            </CardDescription>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <RuleList
+            id="ir-internal-emails"
+            label="Emails"
+            help="An address (luka@fuse.io) or a whole domain (@fuse.io)."
+            placeholder={`@${overview.allowedEmailDomain}`}
+            values={draft.internalEmails}
+            isValid={isInternalEmailRule}
+            invalid="An address (name@fuse.io) or a domain (@fuse.io)."
+            onChange={(values) => set("internalEmails", values)}
+          />
+          <RuleList
+            id="ir-internal-ips"
+            label="IP addresses"
+            help="An address (203.0.113.7) or a range (203.0.113.0/24); IPv6 too. The office's address is a good start."
+            placeholder="203.0.113.0/24"
+            values={draft.internalIps}
+            isValid={isIpRule}
+            invalid="That isn't an IP address or a range (like 203.0.113.0/24)."
+            onChange={(values) => set("internalIps", values)}
           />
         </CardContent>
       </Card>
@@ -372,26 +549,13 @@ export function SettingsTab({
             onChange={toggle("skipAutomated")}
           />
           <div className="grid gap-5 sm:grid-cols-2">
-            {NUMERIC_FIELDS.map((field) => (
-              <div key={field.key} className="space-y-1.5">
-                <Label htmlFor={`ir-${field.key}`} className="text-sm font-medium text-gray-900">
-                  {field.label}
-                </Label>
-                <div className="flex items-center gap-2">
-                  <Input
-                    id={`ir-${field.key}`}
-                    type="number"
-                    min={field.min}
-                    max={field.max}
-                    step={1}
-                    value={Number.isFinite(draft[field.key]) ? String(draft[field.key]) : ""}
-                    onChange={(event) => set(field.key, event.target.value === "" ? NaN : Number(event.target.value))}
-                    className="w-28"
-                  />
-                  <span className="text-muted-foreground text-sm">{field.unit}</span>
-                </div>
-                <p className="text-muted-foreground text-xs">{field.help}</p>
-              </div>
+            {VISIT_FIELDS.map((field) => (
+              <NumberField
+                key={field.key}
+                field={field}
+                value={draft[field.key]}
+                onChange={(value) => set(field.key, value)}
+              />
             ))}
             <div className="space-y-1.5">
               <Label className="text-sm font-medium text-gray-900">Time zone in emails</Label>

@@ -10,6 +10,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { SessionDetail } from "@/components/investor-room/session-detail";
 import { VisitBreakdown } from "@/components/investor-room/visit-breakdown";
 import { VisitsTable } from "@/components/investor-room/visits-table";
+import { VisitorTallies } from "@/components/investor-room/visitor-list";
 import { useInvestorLink } from "@/hooks/use-investor-room";
 import { LINK_STATUS_LABEL, LINK_STATUS_VARIANT, formatSeconds } from "@/lib/investor-room";
 import { formatDateTime } from "@/lib/utils";
@@ -119,6 +120,22 @@ export function LinkSheet({
                 sectionSeconds={link.stats.sectionSeconds}
                 slideCount={slideCount}
               />
+              <div className="grid gap-6 lg:grid-cols-2">
+                <VisitorTallies
+                  title="Emails"
+                  column="Email"
+                  tallies={link.stats.emails}
+                  linkEmail={link.email}
+                  empty="None given yet."
+                />
+                <VisitorTallies
+                  title="IP addresses"
+                  column="IP"
+                  tallies={link.stats.ips}
+                  mono
+                  empty="None recorded yet."
+                />
+              </div>
               <div>
                 <h3 className="text-sm font-semibold text-gray-900">Visits</h3>
                 {link.sessions.length === 0 ? (

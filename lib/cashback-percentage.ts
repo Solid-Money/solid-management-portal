@@ -4,6 +4,7 @@ import {
   CASHBACK_PERCENTAGE_SOURCE_LABELS,
   CashbackCurrency,
   CashbackRowBand,
+  TransactionCashbackPercentagePreview,
 } from "@/types";
 
 /**
@@ -189,4 +190,53 @@ export function cashbackRowTerms(
       ? formatMonthlyCap(row.monthlyCapEur, "EUR")
       : formatMonthlyCap(row.monthlyCapUsd);
   return cap ? { label: cap } : undefined;
+}
+
+/**
+ * The rate dialog's note on the per-purchase cashback limit (T-553): what the
+ * purchase earns on now, what a rate saved here would earn on, and — when the
+ * purchase has a rate of its own to clear — what clearing would. Undefined
+ * when the limit has nothing to say: no cashback yet, a row a new rate would
+ * not touch, or a purchase it does not cut.
+ */
+export function describePurchaseLimitPreview(
+  preview: TransactionCashbackPercentagePreview | null | undefined,
+  options: { hasOverride: boolean }
+): { summary: string; setRate: string; clearRate?: string } | undefined {
+  const limit = preview?.repriceable ? preview.purchaseLimit : null;
+  if (!limit) return undefined;
+
+  const money = (amount: string) =>
+    formatCurrency(amount, limit.fiatCurrency) ?? `${amount} ${limit.fiatCurrency}`;
+  const whole = money(limit.fiatAmount);
+  const part = money(limit.eligibleAmount);
+  const earnsOn = (outcome: "limited" | "whole") =>
+    outcome === "limited" ? `the first ${part} only` : `all ${whole}`;
+
+  const summary = limit.lifted
+    ? `The per-purchase limit cut this ${whole} purchase to its first ${part}; the rate pinned on it now earns on all of it.`
+    : `The per-purchase limit cut this ${whole} purchase: it earns on its first ${part}.`;
+
+  const setRate =
+    limit.setRate === null
+      ? "Whether the limit covers pinned rates could not be read, so what saving does to this purchase's cashback is not known."
+      : limit.setRate === "limited"
+        ? `A rate saved here earns on ${earnsOn("limited")}.`
+        : `A rate saved here earns on ${earnsOn("whole")}: the limit's settings leave pinned rates whole. ${part} stays what counts on the cashback band.`;
+
+  if (!options.hasOverride) return { summary, setRate };
+
+  const fallback = limit.clearRate;
+  let clearRate: string;
+  if (!fallback) {
+    clearRate = "The rate clearing falls back to could not be read.";
+  } else {
+    const rate = describeCashbackRate(fallback.percentage, fallback.source);
+    clearRate =
+      fallback.outcome === null
+        ? `Clearing falls back to ${rate}; whether the limit covers it could not be read, so what clearing does to this purchase's cashback is not known.`
+        : `Clearing falls back to ${rate}, which earns on ${earnsOn(fallback.outcome)}.`;
+  }
+
+  return { summary, setRate, clearRate };
 }

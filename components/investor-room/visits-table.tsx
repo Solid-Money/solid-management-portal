@@ -11,7 +11,7 @@ import { NoticeBadge, visitState } from "@/components/investor-room/session-deta
 import { formatSeconds, topSlide } from "@/lib/investor-room";
 import type { InvestorRoomSession } from "@/types/investor-room";
 
-/** Visits as rows: who (unless it is one investor's own list), when, how long, what was sent. */
+/** Visits as rows: who (unless it is one investor's own list), the email and address, when, how long, what was sent. */
 export function VisitsTable({
   sessions,
   showInvestor,
@@ -26,6 +26,8 @@ export function VisitsTable({
       <TableHeader>
         <TableRow>
           {showInvestor && <TableHead>Investor</TableHead>}
+          <TableHead>Email</TableHead>
+          <TableHead>IP</TableHead>
           <TableHead>Opened</TableHead>
           <TableHead>Time</TableHead>
           <TableHead>Most time</TableHead>
@@ -52,6 +54,15 @@ export function VisitsTable({
                   )}
                 </TableCell>
               )}
+              <TableCell className="text-sm text-gray-700">
+                <span className="break-all">{session.email ?? "—"}</span>
+                {session.internal && (
+                  <Badge variant="muted" className="ml-1" title="One of the team's own visits: not counted, nobody told">
+                    Internal
+                  </Badge>
+                )}
+              </TableCell>
+              <TableCell className="font-mono text-xs whitespace-nowrap text-gray-700">{session.ip ?? "—"}</TableCell>
               <TableCell className="text-sm whitespace-nowrap text-gray-700">
                 {session.openedAt
                   ? formatDistanceToNow(new Date(session.openedAt), { addSuffix: true })
