@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, MapPin } from "lucide-react";
 import { toast } from "sonner";
@@ -38,7 +38,7 @@ export default function CardCountryException({ userId, username }: Props) {
     },
   });
 
-  if (isError) {
+  if (isError && !data) {
     return (
       <div className="flex items-center justify-between gap-2 text-sm text-gray-600">
         Couldn’t load the Wirex country exception.
@@ -77,6 +77,25 @@ export default function CardCountryException({ userId, username }: Props) {
           userId={userId}
           username={username}
           revoke={active ? grant : undefined}
+          warning={
+            isError ? (
+              <div
+                role="alert"
+                className="flex w-full items-center justify-between gap-2 text-sm text-amber-800"
+              >
+                Status may be out of date. Refresh before making changes.
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isFetching}
+                  onClick={() => void refetch()}
+                >
+                  Retry
+                </Button>
+              </div>
+            ) : null
+          }
         />
       )}
     </div>
@@ -87,13 +106,18 @@ function ExceptionDialog({
   userId,
   username,
   revoke,
-}: Props & { revoke?: { grantId: string; countryCode: string } }) {
+  warning,
+}: Props & {
+  revoke?: { grantId: string; countryCode: string };
+  warning: ReactNode;
+}) {
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState("");
   const [days, setDays] = useState("7");
   const [reason, setReason] = useState("");
   const valid =
+    !warning &&
     reason.trim() &&
     (revoke ||
       (/^[A-Z]{2}$/.test(code) &&
@@ -129,7 +153,7 @@ function ExceptionDialog({
       <Button
         variant="outline"
         size="sm"
-        disabled={busy}
+        disabled={busy || !!warning}
         onClick={() => {
           setReason("");
           setCode("");
@@ -139,6 +163,7 @@ function ExceptionDialog({
       >
         {revoke ? "Revoke" : "Grant exception"}
       </Button>
+      {!open && warning}
       <Dialog
         open={open}
         onOpenChange={(next) => {
@@ -156,6 +181,7 @@ function ExceptionDialog({
                 : `Wirex must confirm ${username}’s residence and eligibility. This clears a matching country refusal for this application only. The user still activates the card.`}
             </DialogDescription>
           </DialogHeader>
+          {warning}
           <form
             className="space-y-4"
             onSubmit={(event) => {
