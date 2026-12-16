@@ -204,6 +204,20 @@ export function correctionProgress(run: HoldingCorrectionRun): number {
   return Math.min(100, Math.floor((done / total) * 100));
 }
 
+/**
+ * Whether a confirm has already started on this run, so part of it may be
+ * credited. Its stored counters can then lag what was credited (a confirm
+ * that stopped records them before each award, or could not read them at
+ * all), so the panel must not promise the full preview amount from them.
+ */
+export function isCorrectionResuming(run: HoldingCorrectionRun): boolean {
+  return (
+    run.status === "confirming" ||
+    run.confirmStartedAt !== null ||
+    run.itemsCredited > 0
+  );
+}
+
 /** User ids from a pasted list: commas, spaces or new lines between them. */
 export function parseUserIds(raw: string): {
   ids: string[];

@@ -4,6 +4,7 @@ import {
   correctionPhraseMatches,
   correctionProgress,
   correctionWindow,
+  isCorrectionResuming,
   parseUserIds,
   pointsConfigChanges,
   pointsConfigError,
@@ -142,6 +143,30 @@ describe("correctionProgress", () => {
         run({ status: "confirming", itemsCredited: 4, itemsAlreadyCorrected: 1 }),
       ),
     ).toBe(50);
+  });
+});
+
+describe("isCorrectionResuming", () => {
+  const run = (overrides: Partial<HoldingCorrectionRun>) =>
+    ({
+      status: "ready",
+      confirmStartedAt: null,
+      itemsCredited: 0,
+      ...overrides,
+    }) as HoldingCorrectionRun;
+
+  it("is false for a preview nobody has confirmed yet", () => {
+    expect(isCorrectionResuming(run({}))).toBe(false);
+  });
+
+  it("is true once a confirm has started, even with nothing counted as credited", () => {
+    // A confirm that stopped and could not read the totals leaves the
+    // counters at whatever they were, possibly 0.
+    expect(
+      isCorrectionResuming(run({ confirmStartedAt: "2026-12-16T22:00:00.000Z" })),
+    ).toBe(true);
+    expect(isCorrectionResuming(run({ status: "confirming" }))).toBe(true);
+    expect(isCorrectionResuming(run({ itemsCredited: 3 }))).toBe(true);
   });
 });
 
