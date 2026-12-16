@@ -1,9 +1,17 @@
 "use client";
 
-import { axisUsd, compactUsd } from "@/lib/overview-format";
 import { dayLabel } from "@/lib/overview-range";
 import { keepTogether, shortSpan } from "@/lib/incentives";
-import { axisMax, chartSubtitle, chartTitle, exactUsd, seriesNote, type RevenueSeries } from "@/lib/revenue-tab";
+import {
+  axisMax,
+  barUsd,
+  chartSubtitle,
+  chartTitle,
+  exactUsd,
+  seriesNote,
+  tickUsd,
+  type RevenueSeries,
+} from "@/lib/revenue-tab";
 import type { RevenueTabPeriod, RevenueTabResponse } from "@/types/overview";
 import { OverviewCard, SectionHeader } from "@/components/overview/overview-ui";
 import { REVENUE_COLORS } from "@/components/overview/revenue/revenue-ui";
@@ -84,7 +92,7 @@ function Panel({
               className="absolute left-0 -translate-y-1/2 text-[10.5px] text-gray-400"
               style={{ top: `calc(${LABEL_PX}px + (100% - ${LABEL_PX}px) * ${i / 2})` }}
             >
-              {axisUsd(tick)}
+              {tickUsd(tick)}
             </span>
           ))}
         </div>
@@ -168,7 +176,7 @@ function Bar({
           current ? "font-semibold text-gray-900" : "text-gray-500"
         }`}
       >
-        {compactUsd(value)}
+        {barUsd(value)}
       </span>
       <span
         className="w-[52%] max-w-[30px] min-w-[6px] rounded-t-[2px]"

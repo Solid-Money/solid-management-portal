@@ -5,6 +5,7 @@ import { useRevenueTab } from "@/hooks/use-revenue-tab";
 import { describeApiError } from "@/lib/api";
 import { keepTogether, shortSpan } from "@/lib/incentives";
 import { dayLabel } from "@/lib/overview-range";
+import { RevenueResponseError } from "@/lib/revenue-tab";
 import type { RevenueTabResponse } from "@/types/overview";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { RevenueTiles } from "@/components/overview/revenue/revenue-tiles";
@@ -21,12 +22,12 @@ import {
  * out, and the checks that say the number can be trusted.
  */
 export function RevenueTab({ from, to, compare }: { from: string; to: string; compare: boolean }) {
-  const { data, error, isLoading, isPlaceholderData, refetch } = useRevenueTab(from, to, true);
+  const { data, error, isLoading, isPlaceholderData, isRefetchError, refetch } = useRevenueTab(from, to, true);
 
   if (error && !data) {
     return (
       <div className="rounded-xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-700">
-        Revenue could not load: {describeApiError(error)}.{" "}
+        Revenue could not load: {revenueErrorText(error)}{" "}
         <button type="button" onClick={() => void refetch()} className="font-medium underline">
           Try again
         </button>
@@ -56,7 +57,32 @@ export function RevenueTab({ from, to, compare }: { from: string; to: string; co
       </div>
     );
   }
+  // A refresh that failed keeps the last numbers on screen, and says so: they
+  // are older than "Live" suggests until a retry goes through.
+  if (isRefetchError && error) {
+    return (
+      <div className="flex flex-col gap-3">
+        <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 text-[13px] text-amber-800">
+          These numbers could not be refreshed: {revenueErrorText(error)} Showing the last ones that loaded.{" "}
+          <button type="button" onClick={() => void refetch()} className="font-medium underline">
+            Try again
+          </button>
+        </div>
+        <RevenueView data={data} compare={compare} />
+      </div>
+    );
+  }
   return <RevenueView data={data} compare={compare} />;
+}
+
+/**
+ * Why a read failed, as a full sentence. A response that arrived incomplete
+ * says so; `describeApiError` would call it a connection problem.
+ */
+function revenueErrorText(error: unknown): string {
+  if (error instanceof RevenueResponseError) return `${error.message}.`;
+  const text = describeApiError(error);
+  return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
 /** The tab's content for one response; no fetching. */
@@ -112,7 +138,7 @@ function Definitions() {
       <PopoverTrigger className="text-[13px] font-medium whitespace-nowrap text-[#3b3bd6] hover:underline">
         How it&apos;s counted →
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[400px] bg-white p-4 text-gray-900">
+      <PopoverContent align="end" className="w-[400px] max-w-[calc(100vw-2rem)] bg-white p-4 text-gray-900">
         <p className="text-[13px] font-semibold">How the Revenue numbers are counted</p>
         <dl className="mt-2 flex flex-col gap-2 text-[12px] leading-4">
           {DEFINITIONS.map(([term, text]) => (

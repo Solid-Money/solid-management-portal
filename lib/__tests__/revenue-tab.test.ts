@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import fixtureJson from "@/lib/__tests__/fixtures/revenue-dec9-15.json";
 import {
   axisMax,
+  barUsd,
   chartSubtitle,
   chartTitle,
   checkRows,
@@ -16,6 +17,7 @@ import {
   revenueSplit,
   seriesNote,
   sourcesNote,
+  tickUsd,
 } from "@/lib/revenue-tab";
 import type { RevenueTabResponse } from "@/types/overview";
 
@@ -152,6 +154,29 @@ describe("chart", () => {
     expect(axisMax([400])).toBe(400);
     expect(axisMax([0, 0])).toBe(1);
     expect(axisMax([])).toBe(1);
+  });
+});
+
+describe("small amounts on the chart", () => {
+  it("keeps the cents of a bar under a dollar", () => {
+    expect(barUsd(0.08)).toBe("$0.08");
+    expect(barUsd(0)).toBe("$0");
+    expect(barUsd(45.59)).toBe("$46");
+    expect(barUsd(27926.93)).toBe("$27.9K");
+  });
+
+  it("writes ticks that tell small amounts apart", () => {
+    const max = axisMax([0.08]);
+    expect([max, max / 2, 0].map(tickUsd)).toEqual(["$0.08", "$0.04", "$0"]);
+    expect([3, 1.5, 0].map(tickUsd)).toEqual(["$3", "$1.50", "$0"]);
+    expect([400, 200, 0].map(tickUsd)).toEqual(["$400", "$200", "$0"]);
+    expect([30000, 15000, 0].map(tickUsd)).toEqual(["$30K", "$15K", "$0"]);
+    expect([1, 0.5, 0].map(tickUsd)).toEqual(["$1", "$0.50", "$0"]);
+  });
+
+  it("never splits a cent on the axis", () => {
+    expect(axisMax([0.004])).toBe(0.02);
+    expect(axisMax([0.01])).toBe(0.02);
   });
 });
 

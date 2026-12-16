@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import api from "@/lib/api";
-import { isRevenueTabResponse } from "@/lib/revenue-tab";
+import { isRevenueTabResponse, RevenueResponseError } from "@/lib/revenue-tab";
 import {
   OVERVIEW_QUERY_KEYS,
   OVERVIEW_REFRESH_MS,
@@ -21,9 +21,10 @@ export function useRevenueTab(from: string, to: string, enabled: boolean) {
         params: { from, to },
       });
       // A payload missing what the tab reads goes to the error and retry
-      // path instead of breaking the page.
+      // path instead of breaking the page, as its own kind of error: the
+      // server did answer, so the page must not blame the connection.
       if (!isRevenueTabResponse(response.data)) {
-        throw new Error("the response was missing Revenue fields");
+        throw new RevenueResponseError();
       }
       return response.data;
     },

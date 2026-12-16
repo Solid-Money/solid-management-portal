@@ -222,10 +222,38 @@ export function seriesNote(data: RevenueTabResponse, series: RevenueSeries): str
   return `${base}, ${Math.round(share * 100)}% of it in ${where}`;
 }
 
+/**
+ * A bar's value label: compact, but an amount under a dollar keeps its cents so
+ * real revenue never reads as `$0`.
+ */
+export function barUsd(value: number): string {
+  if (value > 0 && value < 1) return `$${value.toFixed(2)}`;
+  return compactUsd(value);
+}
+
+/** An axis tick: `$0`, `$200`, `$15K`; a tick that is not whole dollars keeps its cents. */
+export function tickUsd(value: number): string {
+  if (value > 0 && value < 1_000 && !Number.isInteger(value)) return `$${value.toFixed(2)}`;
+  return compactUsd(value).replace(/\.0(?=[KM]$)/, "");
+}
+
+/**
+ * The response arrived but is missing what the tab reads. Not a connection
+ * failure, so it carries its own message for the page to show.
+ */
+export class RevenueResponseError extends Error {
+  constructor() {
+    super("The server answered, but the Revenue numbers were incomplete");
+    this.name = "RevenueResponseError";
+  }
+}
+
 /** The next round number at or above the tallest bar, so the axis ends on a clean tick. */
 export function axisMax(values: number[]): number {
   const max = Math.max(0, ...values);
   if (max <= 0) return 1;
+  // Never below two cents: the middle tick is half of it and must be a whole cent.
+  if (max <= 0.02) return 0.02;
   const magnitude = 10 ** Math.floor(Math.log10(max));
   const step = [1, 2, 3, 4, 5, 6, 8, 10].find((s) => s * magnitude >= max) ?? 10;
   return step * magnitude;
