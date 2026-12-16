@@ -91,6 +91,9 @@ import {
   CashbackAssetOverview,
   CashbackAssetSaveResult,
   CashbackAssetPreview,
+  CashbackAssetPoolBuy,
+  CashbackAssetPoolBuyPreview,
+  CashbackAssetPoolBuyRequest,
   CashbackAssetUserView,
   CashbackBandsConfigUpdate,
   CashbackBandsOverview,
@@ -1486,6 +1489,27 @@ export const previewCashbackAssetConfig = (body: CashbackAssetConfigPatch) =>
 export const updateCashbackAssetConfig = (body: CashbackAssetConfigUpdate) =>
   api.patch<{ data: CashbackAssetSaveResult }>(
     "/admin/v1/cashback-asset",
+    body,
+  );
+
+/**
+ * What buying the referral pool's FUSE now would do: the rewards it takes,
+ * the USDC it swaps, the FUSE quoted and anything blocking it. Read-only.
+ */
+export const previewCashbackAssetPoolBuy = () =>
+  api.post<{ data: CashbackAssetPoolBuyPreview }>(
+    "/admin/v1/cashback-asset/pool-buys/preview",
+    {},
+  );
+
+/**
+ * Buy what the preview showed. 409: what the pool is owed or the payout
+ * wallet holds changed since, or a buy is already running. Answers with the
+ * buy as started; the swap goes on server-side and the overview follows it.
+ */
+export const buyCashbackAssetPoolFuse = (body: CashbackAssetPoolBuyRequest) =>
+  api.post<{ data: CashbackAssetPoolBuy }>(
+    "/admin/v1/cashback-asset/pool-buys",
     body,
   );
 

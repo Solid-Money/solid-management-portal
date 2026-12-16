@@ -21,6 +21,8 @@ import type {
   CashbackAssetKey,
   CashbackAssetOffHoursRule,
   CashbackAssetPayoutSettings,
+  CashbackAssetPoolBuy,
+  CashbackAssetPoolBuyStatus,
   CashbackAssetRewardItem,
   CashbackAssetRewardSource,
   CashbackAssetRewardTotals,
@@ -95,6 +97,10 @@ export const CASHBACK_ASSET_BOUNDS = {
   maxPriceGapPercent: [0.1, 50] as const,
   fuseMaxClaimUsd: [0, 100000] as const,
   gasMarginPercent: [0, 200] as const,
+  poolBuyMinUsd: [0, 100000] as const,
+  poolBuyMaxUsd: [0, 100000] as const,
+  poolBuyEveryHours: [1, 168] as const,
+  poolBuyReserveUsd: [0, 1000000] as const,
   /** The most swaps a route may chain from USDC. */
   maxHops: 3,
   /** An Aero pool's tick spacing. */
@@ -128,6 +134,12 @@ export const CASHBACK_ASSET_PAYOUT_LABELS: Record<
   offHoursRule: "Stocks outside market hours",
   fuseMaxClaimUsd: "FUSE claim cap",
   gasMarginPercent: "Gas margin over estimate",
+  poolBuyEnabled: "Scheduled FUSE buys",
+  poolBuyRecipient: "Referral pool wallet",
+  poolBuyMinUsd: "Least one buy spends",
+  poolBuyMaxUsd: "Most one buy spends",
+  poolBuyEveryHours: "Hours between buys",
+  poolBuyReserveUsd: "USDC kept for claims",
   router: "Aero SwapRouter",
   quoter: "Aero Metaquoter",
   usdc: "USDC on Base",
@@ -924,6 +936,12 @@ export type CashbackAssetPayoutDraft = Omit<
   | "fuseMaxClaimUsd"
   | "gasMarginPercent"
   | "legacyPayoutsEndAt"
+  | "poolBuyEnabled"
+  | "poolBuyRecipient"
+  | "poolBuyMinUsd"
+  | "poolBuyMaxUsd"
+  | "poolBuyEveryHours"
+  | "poolBuyReserveUsd"
 > & {
   maxSlippagePercent: string;
   maxPriceGapPercent: string;
@@ -936,6 +954,15 @@ export type CashbackAssetPayoutDraft = Omit<
   legacyPayoutsEndAt: string;
   /** The backend sends the date: false from an older one, which is not sent it. */
   supportsCutoff: boolean;
+  /** The referral pool's FUSE buy, numbers as typed. */
+  poolBuyEnabled: boolean;
+  poolBuyRecipient: string;
+  poolBuyMinUsd: string;
+  poolBuyMaxUsd: string;
+  poolBuyEveryHours: string;
+  poolBuyReserveUsd: string;
+  /** The backend sends the pool buy: false from an older one, which is not sent it. */
+  supportsPoolBuy: boolean;
 };
 
 /**
@@ -999,6 +1026,13 @@ export function toCashbackAssetDraft(
           supportsGasMargin: config.payout.gasMarginPercent !== undefined,
           legacyPayoutsEndAt: isoToUtcInput(config.payout.legacyPayoutsEndAt),
           supportsCutoff: config.payout.legacyPayoutsEndAt !== undefined,
+          poolBuyEnabled: config.payout.poolBuyEnabled ?? false,
+          poolBuyRecipient: config.payout.poolBuyRecipient ?? "",
+          poolBuyMinUsd: numberInput(config.payout.poolBuyMinUsd),
+          poolBuyMaxUsd: numberInput(config.payout.poolBuyMaxUsd),
+          poolBuyEveryHours: numberInput(config.payout.poolBuyEveryHours),
+          poolBuyReserveUsd: numberInput(config.payout.poolBuyReserveUsd),
+          supportsPoolBuy: config.payout.poolBuyEnabled !== undefined,
         }
       : null,
     // A line an older backend does not send arrives as nothing: the form still
@@ -1325,6 +1359,71 @@ export function cashbackAssetFieldErrors(
   return errors;
 }
 
+/** A number as the form shows it: "" when an older backend does not send it. */
+const numberInput = (value: number | undefined): string =>
+  value === undefined ? "" : String(value);
+
+/**
+ * The referral pool FUSE buy's fields, checked as accounts-service checks
+ * them: USD amounts in whole cents within bounds, whole hours, a cap no
+ * lower than the least a buy spends, and the pool's wallet as an address,
+ * required once scheduled buys are on.
+ */
+function poolBuyErrors(
+  payout: CashbackAssetPayoutDraft,
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const usd = (
+    field: "poolBuyMinUsd" | "poolBuyMaxUsd" | "poolBuyReserveUsd",
+    zero?: string,
+  ): number | null => {
+    const [min, max] = CASHBACK_ASSET_BOUNDS[field];
+    const text = payout[field].trim();
+    const value = Number(text);
+    if (text === "" || !Number.isFinite(value) || value < min || value > max) {
+      errors[`payout.${field}`] =
+        `Between $${min} and $${formatUsdBound(max)}${zero ? `, ${zero}` : ""}.`;
+      return null;
+    }
+    if (!/^\d+(\.\d{1,2})?$/.test(text)) {
+      errors[`payout.${field}`] = "In whole cents, like $20.50.";
+      return null;
+    }
+    return value;
+  };
+  const min = usd("poolBuyMinUsd");
+  const max = usd("poolBuyMaxUsd", "0 for no cap");
+  usd("poolBuyReserveUsd");
+  if (min !== null && max !== null && max !== 0 && max < min) {
+    errors["payout.poolBuyMaxUsd"] =
+      `At least the $${formatUsdBound(min)} one buy spends, or 0 for no cap.`;
+  }
+  const [hoursMin, hoursMax] = CASHBACK_ASSET_BOUNDS.poolBuyEveryHours;
+  const hoursText = payout.poolBuyEveryHours.trim();
+  const hours = Number(hoursText);
+  if (!/^\d+$/.test(hoursText) || hours < hoursMin || hours > hoursMax) {
+    errors["payout.poolBuyEveryHours"] =
+      `Whole hours, ${hoursMin} to ${hoursMax}.`;
+  }
+  const recipient = payout.poolBuyRecipient.trim();
+  if (recipient === "") {
+    if (payout.poolBuyEnabled) {
+      errors["payout.poolBuyRecipient"] =
+        "Needed for scheduled buys: where the bought FUSE goes.";
+    }
+  } else if (!ADDRESS.test(recipient)) {
+    errors["payout.poolBuyRecipient"] = "A wallet address (0x…) on Base.";
+  } else if (
+    (["router", "quoter", "usdc"] as const).some(
+      (field) => payout[field].trim().toLowerCase() === recipient.toLowerCase(),
+    )
+  ) {
+    errors["payout.poolBuyRecipient"] =
+      "The referral pool's own wallet, not a payout contract.";
+  }
+  return errors;
+}
+
 function payoutErrors(
   payout: CashbackAssetPayoutDraft,
 ): Record<string, string> {
@@ -1347,6 +1446,7 @@ function payoutErrors(
   percent("maxSlippagePercent");
   percent("maxPriceGapPercent");
   if (payout.supportsGasMargin) percent("gasMarginPercent");
+  if (payout.supportsPoolBuy) Object.assign(errors, poolBuyErrors(payout));
   const [capMin, capMax] = CASHBACK_ASSET_BOUNDS.fuseMaxClaimUsd;
   const capText = payout.fuseMaxClaimUsd.trim();
   const cap = Number(capText);
@@ -1488,6 +1588,13 @@ function payoutFromDraft(
     legacyPayoutsEndAt,
     supportsGasMargin,
     gasMarginPercent,
+    supportsPoolBuy,
+    poolBuyEnabled,
+    poolBuyRecipient,
+    poolBuyMinUsd,
+    poolBuyMaxUsd,
+    poolBuyEveryHours,
+    poolBuyReserveUsd,
     ...payout
   } = draft;
   return {
@@ -1504,6 +1611,14 @@ function payoutFromDraft(
     // Sent only to a backend that knows it, which would refuse it otherwise.
     ...(supportsCutoff && {
       legacyPayoutsEndAt: utcInputToIso(legacyPayoutsEndAt.trim()),
+    }),
+    ...(supportsPoolBuy && {
+      poolBuyEnabled,
+      poolBuyRecipient: poolBuyRecipient.trim(),
+      poolBuyMinUsd: Number(poolBuyMinUsd.trim()),
+      poolBuyMaxUsd: Number(poolBuyMaxUsd.trim()),
+      poolBuyEveryHours: Number(poolBuyEveryHours.trim()),
+      poolBuyReserveUsd: Number(poolBuyReserveUsd.trim()),
     }),
   };
 }
@@ -1722,6 +1837,20 @@ export function formatCashbackAssetValue(
   if (field === "payout.fuseMaxClaimUsd" && typeof value === "number") {
     return value === 0 ? "No cap" : `$${formatUsdBound(value)}`;
   }
+  if (
+    (field === "payout.poolBuyMinUsd" ||
+      field === "payout.poolBuyReserveUsd") &&
+    typeof value === "number"
+  ) {
+    return `$${formatUsdBound(value)}`;
+  }
+  if (field === "payout.poolBuyMaxUsd" && typeof value === "number") {
+    return value === 0 ? "No cap" : `$${formatUsdBound(value)}`;
+  }
+  if (field === "payout.poolBuyEveryHours" && typeof value === "number") {
+    return value === 1 ? "Every hour" : `Every ${value} hours`;
+  }
+  if (field === "payout.poolBuyRecipient" && value === "") return "Not set";
   if (field === "payout.offHoursRule" && typeof value === "string") {
     return (
       CASHBACK_ASSET_OFF_HOURS_LABELS[value as CashbackAssetOffHoursRule] ??
@@ -1826,6 +1955,31 @@ export function formatCashbackAssetUsd(value: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
+}
+
+/** A referral pool FUSE buy's status, as the dashboard names it. */
+export const CASHBACK_ASSET_POOL_BUY_STATUS_LABELS: Record<
+  CashbackAssetPoolBuyStatus,
+  string
+> = {
+  reserved: "Starting",
+  sending: "Buying",
+  bought: "Bought",
+  failed: "Failed",
+};
+
+/**
+ * What one pool buy got: the FUSE it bought, or while it runs the FUSE it was
+ * quoted (marked "~"), or "—" before it was quoted.
+ */
+export function cashbackAssetPoolBuyFuse(
+  buy: Pick<CashbackAssetPoolBuy, "fuseOut" | "quotedFuse">,
+): string {
+  if (buy.fuseOut) return formatCashbackAssetTokenAmount(buy.fuseOut, 2);
+  if (buy.quotedFuse) {
+    return `~${formatCashbackAssetTokenAmount(buy.quotedFuse, 2)}`;
+  }
+  return "—";
 }
 
 export const CASHBACK_ASSET_REWARD_STATUS_LABELS: Record<

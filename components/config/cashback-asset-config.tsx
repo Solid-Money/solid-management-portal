@@ -8,6 +8,7 @@ import {
   ArrowDown,
   ArrowUp,
   Coins,
+  ExternalLink,
   Eye,
   Loader2,
   Plus,
@@ -50,9 +51,11 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  buyCashbackAssetPoolFuse,
   describeApiError,
   getCashbackAssetOverview,
   previewCashbackAssetConfig,
+  previewCashbackAssetPoolBuy,
   updateCashbackAssetConfig,
 } from "@/lib/api";
 import {
@@ -64,7 +67,9 @@ import {
   CASHBACK_ASSET_OFF_HOURS_LABELS,
   CASHBACK_ASSET_OFF_HOURS_RULES,
   CASHBACK_ASSET_PAYOUT_LABELS,
+  CASHBACK_ASSET_POOL_BUY_STATUS_LABELS,
   cashbackAssetFieldErrors,
+  cashbackAssetPoolBuyFuse,
   cashbackAssetPatch,
   cashbackAssetRewardsByAsset,
   describeCashbackAssetField,
@@ -94,6 +99,8 @@ import {
   formatEur,
   formatNumber,
   formatUsd,
+  getExplorerAddressUrl,
+  getExplorerTxUrl,
 } from "@/lib/utils";
 import type {
   CashbackAssetAudience,
@@ -106,10 +113,20 @@ import type {
   CashbackAssetOffHoursRule,
   CashbackAssetOverview,
   CashbackAssetOwedView,
+  CashbackAssetPoolBuy,
+  CashbackAssetPoolBuyPreview,
+  CashbackAssetPoolBuyStatus,
+  CashbackAssetPoolView,
   CashbackAssetPreview,
 } from "@/types";
 
 export const CASHBACK_ASSET_OVERVIEW_KEY = ["cashback-asset-overview"] as const;
+const CASHBACK_ASSET_POOL_BUY_PREVIEW_KEY = [
+  "cashback-asset-pool-buy-preview",
+] as const;
+
+/** How often the overview is re-read while a referral pool FUSE buy runs. */
+const POOL_BUY_POLL_MS = 10_000;
 
 const count = (value: number) => formatNumber(value, 0, 0);
 
@@ -144,6 +161,9 @@ export default function CashbackAssetConfigSection() {
     queryKey: CASHBACK_ASSET_OVERVIEW_KEY,
     queryFn: async () => (await getCashbackAssetOverview()).data.data,
     retry: false,
+    // While a referral pool FUSE buy runs, follow it until it settles.
+    refetchInterval: (query) =>
+      query.state.data?.status.pool?.active ? POOL_BUY_POLL_MS : false,
   });
 
   // The form lives here, not in the body: collapsing the section unmounts the
@@ -566,6 +586,14 @@ function CashbackAssetBody({
 
       {overview.status.owed !== undefined && (
         <OwedCard owed={overview.status.owed} />
+      )}
+
+      {overview.status.pool !== undefined && (
+        <PoolCard
+          pool={overview.status.pool}
+          saved={saved}
+          onChanged={onRefresh}
+        />
       )}
 
       {touched && form.rebased && (
@@ -1312,6 +1340,584 @@ function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
 }
 
 /**
+ * The referral pool's FUSE: every reward not taken in FUSE sets its FUSE
+ * share aside for the pool. What is owed and not bought yet, what was bought,
+ * the buy running now and the recent buys, and Buy now behind a preview.
+ */
+function PoolCard({
+  pool,
+  saved,
+  onChanged,
+}: {
+  pool: CashbackAssetPoolView | null;
+  saved: CashbackAssetConfig;
+  onChanged: () => void;
+}) {
+  const [previewing, setPreviewing] = useState(false);
+  if (!pool) {
+    return (
+      <p className="rounded-md border border-gray-100 bg-gray-50 p-3 text-xs text-gray-500">
+        The referral pool&apos;s FUSE could not be read just now.
+      </p>
+    );
+  }
+  const active = pool.active;
+  const minUsd = saved.payout?.poolBuyMinUsd;
+  const recipient = saved.payout?.poolBuyRecipient ?? "";
+  const belowMin =
+    pool.nextBuyAt !== null && minUsd !== undefined && pool.owed.usd < minUsd;
+  return (
+    <div className="rounded-md border border-gray-100 bg-gray-50 p-3">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <h5 className="text-xs font-medium text-gray-500 uppercase">
+          Referral pool FUSE
+        </h5>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => setPreviewing(true)}
+          disabled={active !== null}
+          title={
+            active ? "A buy is running; wait for it to finish." : undefined
+          }
+          className="ml-auto cursor-pointer"
+        >
+          <Eye />
+          Preview buy
+        </Button>
+      </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 md:grid-cols-4">
+        <Stat
+          label="Owed, not bought"
+          value={
+            <span>
+              {formatCashbackAssetUsd(pool.owed.usd)}
+              <span className="ml-1 text-xs font-normal text-gray-500">
+                {count(pool.owed.rows)}{" "}
+                {pool.owed.rows === 1 ? "reward" : "rewards"}
+              </span>
+            </span>
+          }
+        />
+        <Stat
+          label="Waiting to be priced"
+          value={formatCashbackAssetUsd(pool.owed.waitingUsd)}
+        />
+        <Stat
+          label="Bought"
+          value={
+            <span title={`${count(pool.bought.buys)} buys`}>
+              {formatCashbackAssetTokenAmount(pool.bought.fuseOut, 2)} FUSE
+              <span className="ml-1 text-xs font-normal text-gray-500">
+                {formatCashbackAssetTokenAmount(pool.bought.usdcSpent, 2)} USDC
+              </span>
+            </span>
+          }
+        />
+        <Stat
+          label="Next scheduled buy"
+          value={
+            pool.nextBuyAt === null ? (
+              <span className="font-normal text-gray-400">Off</span>
+            ) : (
+              <span>
+                {formatDateTime(pool.nextBuyAt)}
+                {belowMin && (
+                  <span className="block text-xs font-normal text-gray-500">
+                    once {formatCashbackAssetUsd(minUsd ?? 0)} is owed
+                  </span>
+                )}
+              </span>
+            )
+          }
+        />
+      </dl>
+      <p className="mt-2 text-xs text-gray-500">
+        Every reward not taken in FUSE sets{" "}
+        {formatCashbackRate(saved.fuseShare)} aside for the referral pool. A buy
+        swaps that share&apos;s USDC for FUSE on Aero from the Cashback Asset
+        Payout Wallet, oldest rewards first, and sends the FUSE straight to the
+        referral pool wallet
+        {recipient ? (
+          <>
+            {" "}
+            <a
+              href={getExplorerAddressUrl(recipient, active?.chainId ?? 8453)}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-0.5 font-mono text-indigo-600 hover:underline"
+            >
+              {shortAddress(recipient)}
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          </>
+        ) : (
+          " (not set yet)"
+        )}
+        , so claims never spend it. Waiting shares are bought once their reward
+        is priced. Scheduled buys are set under Payouts.
+      </p>
+      {active && (
+        <p className="mt-2 flex gap-2 rounded-md border border-indigo-200 bg-indigo-50 p-3 text-xs text-indigo-900">
+          <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin" />
+          <span>
+            {CASHBACK_ASSET_POOL_BUY_STATUS_LABELS[active.status]}{" "}
+            {cashbackAssetPoolBuyFuse(active)} FUSE with{" "}
+            {formatCashbackAssetTokenAmount(active.usdcIn, 2)} USDC for{" "}
+            {count(active.rows)} {active.rows === 1 ? "reward" : "rewards"},
+            started {formatDateTime(active.startedAt)}{" "}
+            {active.trigger === "schedule"
+              ? "by the schedule"
+              : `by ${active.adminEmail ?? "an admin"}`}
+            . This updates until it is bought or fails.
+            {active.txHash && (
+              <a
+                href={getExplorerTxUrl(active.txHash, active.chainId)}
+                target="_blank"
+                rel="noreferrer"
+                className="ml-1 inline-flex items-center gap-0.5 font-medium text-indigo-600 hover:underline"
+              >
+                Transaction
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
+          </span>
+        </p>
+      )}
+      {pool.recent.length > 0 && (
+        <div className="mt-3 overflow-x-auto rounded-md border bg-white">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Started</TableHead>
+                <TableHead>By</TableHead>
+                <TableHead className="text-right">Rewards</TableHead>
+                <TableHead className="text-right">Pool share</TableHead>
+                <TableHead className="text-right">USDC</TableHead>
+                <TableHead className="text-right">FUSE</TableHead>
+                <TableHead className="text-right">Price</TableHead>
+                <TableHead>Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {pool.recent.map((buy) => (
+                <PoolBuyRow key={buy.buyId} buy={buy} />
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+      {previewing && (
+        <PoolBuyDialog
+          onClose={() => setPreviewing(false)}
+          onStarted={() => {
+            setPreviewing(false);
+            onChanged();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+const POOL_BUY_STATUS_VARIANTS: Record<
+  CashbackAssetPoolBuyStatus,
+  "info" | "warning" | "success" | "danger"
+> = {
+  reserved: "info",
+  sending: "warning",
+  bought: "success",
+  failed: "danger",
+};
+
+function PoolBuyRow({ buy }: { buy: CashbackAssetPoolBuy }) {
+  return (
+    <TableRow>
+      <TableCell className="whitespace-nowrap">
+        {formatDateTime(buy.startedAt)}
+      </TableCell>
+      <TableCell className="max-w-48 truncate" title={buy.reason ?? undefined}>
+        {buy.trigger === "schedule" ? (
+          <span className="text-gray-500">Schedule</span>
+        ) : (
+          (buy.adminEmail ?? "Admin")
+        )}
+      </TableCell>
+      <TableCell className="text-right">{count(buy.rows)}</TableCell>
+      <TableCell className="text-right">
+        {formatCashbackAssetUsd(buy.usd)}
+      </TableCell>
+      <TableCell className="text-right">
+        {formatCashbackAssetTokenAmount(buy.usdcSpent ?? buy.usdcIn, 2)}
+      </TableCell>
+      <TableCell className="text-right">
+        {cashbackAssetPoolBuyFuse(buy)}
+      </TableCell>
+      <TableCell className="text-right">
+        {formatCashbackAssetPrice(buy.priceUsd)}
+      </TableCell>
+      <TableCell className="text-xs">
+        <Badge variant={POOL_BUY_STATUS_VARIANTS[buy.status]}>
+          {CASHBACK_ASSET_POOL_BUY_STATUS_LABELS[buy.status] ?? buy.status}
+        </Badge>
+        {buy.txHash && (
+          <a
+            href={getExplorerTxUrl(buy.txHash, buy.chainId)}
+            target="_blank"
+            rel="noreferrer"
+            className="ml-1 inline-flex items-center gap-0.5 font-medium text-indigo-600 hover:underline"
+          >
+            Transaction
+            <ExternalLink className="h-3 w-3" />
+          </a>
+        )}
+        {buy.error && (
+          <p className="mt-1 max-w-56 break-words text-red-700">{buy.error}</p>
+        )}
+      </TableCell>
+    </TableRow>
+  );
+}
+
+/**
+ * Buy now: the server quotes the buy against what is owed and what the
+ * payout wallet holds now, and nothing is bought until Confirm, which names
+ * that quote. The swap then runs server-side; the overview follows it.
+ */
+function PoolBuyDialog({
+  onClose,
+  onStarted,
+}: {
+  onClose: () => void;
+  onStarted: () => void;
+}) {
+  const [reason, setReason] = useState("");
+  const preview = useQuery({
+    queryKey: CASHBACK_ASSET_POOL_BUY_PREVIEW_KEY,
+    queryFn: async () => (await previewCashbackAssetPoolBuy()).data.data,
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  const mutation = useMutation({
+    mutationFn: async (plan: CashbackAssetPoolBuyPreview) =>
+      (
+        await buyCashbackAssetPoolFuse({
+          usd: plan.buy.usd,
+          confirmation: plan.confirmation ?? "",
+          reason: reason.trim() || undefined,
+        })
+      ).data.data,
+    onSuccess: (buy) => {
+      toast.success(
+        `FUSE buy started: ${formatCashbackAssetTokenAmount(buy.usdcIn, 2)} USDC for ${count(buy.rows)} ${buy.rows === 1 ? "reward" : "rewards"}. The card follows it until it is bought.`,
+      );
+      onStarted();
+    },
+    onError: (error) => {
+      // Something changed since the quote: show the new one to confirm.
+      if (statusOf(error) === 409) void preview.refetch();
+    },
+  });
+
+  const close = () => {
+    if (!mutation.isPending) onClose();
+  };
+  const plan = preview.data;
+  const blocked = !plan || plan.blockers.length > 0 || !plan.confirmation;
+
+  return (
+    <Dialog open onOpenChange={(open) => (open ? null : close())}>
+      <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Buy the referral pool&apos;s FUSE now</DialogTitle>
+          <DialogDescription>
+            Quoted by the server against what is owed and what the payout wallet
+            holds now. Nothing is bought until you confirm.
+          </DialogDescription>
+        </DialogHeader>
+
+        {preview.isPending ? (
+          <div className="flex items-center gap-2 text-sm text-gray-500">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Quoting the buy…
+          </div>
+        ) : preview.isError ? (
+          <p className="flex gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              The buy could not be quoted. {describeApiError(preview.error)}
+            </span>
+          </p>
+        ) : (
+          plan && <PoolBuyPlan plan={plan} />
+        )}
+
+        {plan && !blocked && (
+          <div className="space-y-2">
+            <Label htmlFor="cashback-asset-pool-buy-reason">Reason</Label>
+            <Textarea
+              id="cashback-asset-pool-buy-reason"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              maxLength={500}
+              placeholder="e.g. Buy the first week's pool share before the referral payout"
+              disabled={mutation.isPending}
+            />
+            <p className="text-muted-foreground text-xs">
+              Optional. Saved with the buy and your name.
+            </p>
+          </div>
+        )}
+
+        {mutation.isError && (
+          <p className="flex gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              <strong>Not bought.</strong> {describeApiError(mutation.error)}
+              {statusOf(mutation.error) === 409 &&
+                " The quote above is fresh; check it and confirm again."}
+            </span>
+          </p>
+        )}
+
+        <DialogFooter>
+          <Button
+            variant="outline"
+            onClick={close}
+            disabled={mutation.isPending}
+            className="cursor-pointer"
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => {
+              mutation.reset();
+              void preview.refetch();
+            }}
+            disabled={mutation.isPending || preview.isFetching}
+            className="cursor-pointer"
+          >
+            <RefreshCw
+              className={preview.isFetching ? "animate-spin" : undefined}
+            />
+            Refresh quote
+          </Button>
+          <Button
+            onClick={() => plan && mutation.mutate(plan)}
+            disabled={blocked || mutation.isPending || preview.isFetching}
+            className="cursor-pointer"
+          >
+            {mutation.isPending && <Loader2 className="animate-spin" />}
+            Confirm buy
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function PoolBuyPlan({ plan }: { plan: CashbackAssetPoolBuyPreview }) {
+  const quote = plan.quote;
+  const rows: [string, React.ReactNode][] = [
+    [
+      "Rewards it covers",
+      `${count(plan.buy.rows)} of ${count(plan.owed.rows)} owed, oldest first`,
+    ],
+    [
+      "Pool share bought",
+      `${formatCashbackAssetUsd(plan.buy.usd)} of ${formatCashbackAssetUsd(plan.owed.usd)} owed`,
+    ],
+    [
+      "USDC swapped",
+      `${formatCashbackAssetTokenAmount(plan.buy.usdcIn, 2)} USDC`,
+    ],
+    [
+      "FUSE quoted",
+      quote ? `${formatCashbackAssetTokenAmount(quote.fuseOut, 2)} FUSE` : "—",
+    ],
+    [
+      "Least FUSE accepted",
+      quote
+        ? `${formatCashbackAssetTokenAmount(quote.minFuseOut, 2)} FUSE (${formatNumber(quote.maxSlippagePercent, 2, 0)}% slippage)`
+        : "—",
+    ],
+    [
+      "Price per FUSE",
+      quote
+        ? `${formatCashbackAssetPrice(quote.poolPriceUsd)} on Aero, ${formatCashbackAssetPrice(quote.marketPriceUsd)} market${quote.gapPercent === null ? "" : ` (${formatNumber(quote.gapPercent, 2, 0)}% apart)`}`
+        : "—",
+    ],
+    [
+      "FUSE goes to",
+      plan.recipient ? (
+        <a
+          href={getExplorerAddressUrl(plan.recipient, 8453)}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-0.5 font-mono text-xs text-indigo-600 hover:underline"
+        >
+          {shortAddress(plan.recipient)}
+          <ExternalLink className="h-3 w-3" />
+        </a>
+      ) : (
+        <span className="text-gray-400">Not set</span>
+      ),
+    ],
+    [
+      "Payout wallet",
+      `${plan.wallet.usdc === null ? "Unknown" : formatCashbackAssetTokenAmount(plan.wallet.usdc, 2)} USDC, ${plan.wallet.eth === null ? "unknown" : formatCashbackAssetTokenAmount(plan.wallet.eth, 5)} ETH`,
+    ],
+    [
+      "Kept for claims",
+      `${formatCashbackAssetUsd(plan.wallet.reserveUsd)}; ${plan.wallet.availableUsd === null ? "what a buy may spend is unknown" : `a buy may spend ${formatCashbackAssetUsd(plan.wallet.availableUsd)}`}`,
+    ],
+    [
+      "Most one buy spends",
+      plan.maxUsd === null ? "No cap" : formatCashbackAssetUsd(plan.maxUsd),
+    ],
+  ];
+  return (
+    <>
+      {plan.blockers.length > 0 && (
+        <div className="flex gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p className="font-medium">It cannot buy now:</p>
+            <ul className="mt-1 list-disc space-y-1 pl-4">
+              {plan.blockers.map((blocker, index) => (
+                <li key={`${index}-${blocker}`}>{blocker}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+      {plan.warnings.length > 0 && (
+        <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <ul className="list-disc space-y-1 pl-4">
+            {plan.warnings.map((warning, index) => (
+              <li key={`${index}-${warning}`}>{warning}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="overflow-x-auto rounded-md border">
+        <Table>
+          <TableBody>
+            {rows.map(([label, value]) => (
+              <TableRow key={label}>
+                <TableCell className="font-medium text-gray-500">
+                  {label}
+                </TableCell>
+                <TableCell>{value}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </>
+  );
+}
+
+/**
+ * The referral pool FUSE buy's settings, under Payouts: the pool's wallet,
+ * the schedule and its amounts, and the USDC every buy leaves for claims.
+ */
+function PoolBuySettings({
+  payout,
+  errors,
+  setPayout,
+}: {
+  payout: CashbackAssetPayoutDraft;
+  errors: Record<string, string>;
+  setPayout: <K extends keyof CashbackAssetPayoutDraft>(
+    field: K,
+    value: CashbackAssetPayoutDraft[K],
+  ) => void;
+}) {
+  return (
+    <div className="mt-5">
+      <h5 className="mb-1 text-xs font-medium text-gray-500 uppercase">
+        Referral pool FUSE
+      </h5>
+      <p className="mb-3 text-xs text-gray-500">
+        The FUSE share every reward not taken in FUSE sets aside for the
+        referral pool is bought on Aero with the payout wallet&apos;s USDC and
+        sent straight to the referral pool wallet, never kept in the payout
+        wallet, so claims cannot spend it. Preview buy, on the Referral pool
+        FUSE card above, buys it any time.
+      </p>
+      <SwitchRow
+        id="cashback-asset-pool-buy-enabled"
+        label={CASHBACK_ASSET_PAYOUT_LABELS.poolBuyEnabled}
+        checked={payout.poolBuyEnabled}
+        onChange={(value) => setPayout("poolBuyEnabled", value)}
+        help="On: at each interval below, once at least the least amount is owed, the oldest owed share is bought, up to the most one buy spends. Off: the share keeps adding up and Preview buy still buys it."
+      />
+      <div className="mt-4 space-y-1.5 md:max-w-md">
+        <Label htmlFor="cashback-asset-pool-buy-recipient">
+          {CASHBACK_ASSET_PAYOUT_LABELS.poolBuyRecipient}
+        </Label>
+        <Input
+          id="cashback-asset-pool-buy-recipient"
+          value={payout.poolBuyRecipient}
+          onChange={(event) =>
+            setPayout("poolBuyRecipient", event.target.value)
+          }
+          placeholder="0x…"
+          className="font-mono text-xs"
+          aria-invalid={errors["payout.poolBuyRecipient"] ? true : undefined}
+        />
+        <FieldHelp
+          error={errors["payout.poolBuyRecipient"]}
+          help="The referral pool's wallet on Base, which receives the bought FUSE. Not the payout wallet. Needed before scheduled buys can be switched on."
+        />
+      </div>
+      <div className="mt-4 grid grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2 xl:grid-cols-4">
+        <NumberBox
+          id="cashback-asset-pool-buy-every"
+          label={CASHBACK_ASSET_PAYOUT_LABELS.poolBuyEveryHours}
+          value={payout.poolBuyEveryHours}
+          onChange={(value) => setPayout("poolBuyEveryHours", value)}
+          suffix="hours"
+          error={errors["payout.poolBuyEveryHours"]}
+          help="How often scheduled buys run. 24: once a day. A failed buy is tried again an hour later."
+        />
+        <NumberBox
+          id="cashback-asset-pool-buy-min"
+          label={CASHBACK_ASSET_PAYOUT_LABELS.poolBuyMinUsd}
+          value={payout.poolBuyMinUsd}
+          onChange={(value) => setPayout("poolBuyMinUsd", value)}
+          suffix="USD"
+          error={errors["payout.poolBuyMinUsd"]}
+          help="A scheduled buy waits until at least this much is owed, so gas stays small next to the buy. Preview buy can buy less."
+        />
+        <NumberBox
+          id="cashback-asset-pool-buy-max"
+          label={CASHBACK_ASSET_PAYOUT_LABELS.poolBuyMaxUsd}
+          value={payout.poolBuyMaxUsd}
+          onChange={(value) => setPayout("poolBuyMaxUsd", value)}
+          suffix="USD"
+          error={errors["payout.poolBuyMaxUsd"]}
+          help="The most one buy swaps, oldest rewards first; the rest waits for the next buy. 0: no cap."
+        />
+        <NumberBox
+          id="cashback-asset-pool-buy-reserve"
+          label={CASHBACK_ASSET_PAYOUT_LABELS.poolBuyReserveUsd}
+          value={payout.poolBuyReserveUsd}
+          onChange={(value) => setPayout("poolBuyReserveUsd", value)}
+          suffix="USD"
+          error={errors["payout.poolBuyReserveUsd"]}
+          help="USDC every buy leaves in the payout wallet for claims. A buy is cut to what is above it, and waits while nothing is."
+        />
+      </div>
+    </div>
+  );
+}
+
+/**
  * The payout settings and each asset's route: how rewards are priced when
  * earned and how claims are bought on Aero.
  */
@@ -1444,6 +2050,14 @@ function PayoutSection({
           </div>
         ))}
       </div>
+
+      {payout.supportsPoolBuy && (
+        <PoolBuySettings
+          payout={payout}
+          errors={errors}
+          setPayout={setPayout}
+        />
+      )}
 
       {routed.length > 0 && (
         <div className="mt-5">

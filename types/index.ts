@@ -2778,6 +2778,18 @@ export interface CashbackAssetPayoutSettings {
    * they pick one. Absent from an older backend.
    */
   legacyPayoutsEndAt?: string | null;
+  /**
+   * The referral pool's FUSE buy (absent from an older backend): whether it
+   * runs on a schedule, the pool's wallet on Base ("" not set), the least
+   * and most one buy spends (USD, 0 no cap), hours between buys (1–168),
+   * and the USDC the payout wallet keeps for claims (USD).
+   */
+  poolBuyEnabled?: boolean;
+  poolBuyRecipient?: string;
+  poolBuyMinUsd?: number;
+  poolBuyMaxUsd?: number;
+  poolBuyEveryHours?: number;
+  poolBuyReserveUsd?: number;
 }
 
 /**
@@ -2939,7 +2951,107 @@ export interface CashbackAssetOverview {
     rewards: CashbackAssetRewardTotals | null;
     /** What is owed per asset, and the payout wallet; absent from an older backend. */
     owed?: CashbackAssetOwedView | null;
+    /** The referral pool's FUSE buys; absent from an older backend. */
+    pool?: CashbackAssetPoolView | null;
   };
+}
+
+/** Where a referral pool FUSE buy stands. */
+export type CashbackAssetPoolBuyStatus =
+  | "reserved"
+  | "sending"
+  | "bought"
+  | "failed";
+
+/** One referral pool FUSE buy. Amounts are decimal strings; dates ISO 8601. */
+export interface CashbackAssetPoolBuy {
+  buyId: string;
+  status: CashbackAssetPoolBuyStatus;
+  trigger: "schedule" | "admin";
+  adminEmail: string | null;
+  reason: string | null;
+  /** The pool's wallet the FUSE went to (Base). */
+  recipient: string;
+  chainId: number;
+  /** Rewards whose pool share it covers, and that share in USD. */
+  rows: number;
+  usd: number;
+  usdcIn: string;
+  quotedFuse: string | null;
+  minFuse: string | null;
+  marketPriceUsd: number | null;
+  usdcSpent: string | null;
+  fuseOut: string | null;
+  /** USD paid per FUSE, once bought. */
+  priceUsd: number | null;
+  txHash: string | null;
+  error: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+/** The referral pool's FUSE: what it is owed, and what was bought. */
+export interface CashbackAssetPoolView {
+  /** The pool's share of priced rewards, not bought yet. */
+  owed: {
+    rows: number;
+    usd: number;
+    oldestAt: string | null;
+    /** Its share of rewards not priced yet, bought once they are. */
+    waitingUsd: number;
+  };
+  bought: {
+    buys: number;
+    rows: number;
+    usd: number;
+    usdcSpent: string;
+    fuseOut: string;
+  };
+  /** The buy running now; null when none is. */
+  active: CashbackAssetPoolBuy | null;
+  /** When the next scheduled buy is due; null while scheduled buys are off. */
+  nextBuyAt: string | null;
+  recent: CashbackAssetPoolBuy[];
+}
+
+/** What buying the referral pool's FUSE now would do, shown before Confirm. */
+export interface CashbackAssetPoolBuyPreview {
+  recipient: string;
+  owed: { rows: number; usd: number };
+  /** What this buy takes: the oldest owed first, within its cap. */
+  buy: { rows: number; usd: number; usdcIn: string };
+  /** The cap on one buy; null for none. */
+  maxUsd: number | null;
+  minUsd: number;
+  wallet: {
+    address: string | null;
+    usdc: string | null;
+    eth: string | null;
+    reserveUsd: number;
+    /** USDC a buy may spend now; null when unknown. */
+    availableUsd: number | null;
+  };
+  quote: {
+    fuseOut: string;
+    minFuseOut: string;
+    poolPriceUsd: number;
+    marketPriceUsd: number | null;
+    gapPercent: number | null;
+    maxSlippagePercent: number;
+  } | null;
+  /** Why it cannot run now; empty when it can. */
+  blockers: string[];
+  warnings: string[];
+  /** What Confirm sends; null while blocked. */
+  confirmation: string | null;
+}
+
+/** Confirm a previewed referral pool FUSE buy. */
+export interface CashbackAssetPoolBuyRequest {
+  /** The preview's buy, USD: the buy takes no more. */
+  usd: number;
+  confirmation: string;
+  reason?: string;
 }
 
 /** What is owed in one asset, across every user. */
