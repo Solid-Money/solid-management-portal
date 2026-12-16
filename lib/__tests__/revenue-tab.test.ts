@@ -177,6 +177,15 @@ describe("small amounts on the chart", () => {
   it("never splits a cent on the axis", () => {
     expect(axisMax([0.004])).toBe(0.02);
     expect(axisMax([0.01])).toBe(0.02);
+    expect(axisMax([0.03])).toBe(0.04);
+    expect(axisMax([0.05])).toBe(0.06);
+    expect(axisMax([0.37])).toBe(0.4);
+    expect(axisMax([0.99])).toBe(1);
+    for (const top of [0.004, 0.01, 0.03, 0.05, 0.08, 0.11, 0.37, 0.5, 0.99]) {
+      const halfCents = (axisMax([top]) / 2) * 100;
+      expect(Math.abs(halfCents - Math.round(halfCents))).toBeLessThan(1e-9);
+      expect(axisMax([top])).toBeGreaterThanOrEqual(top);
+    }
   });
 });
 

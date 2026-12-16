@@ -252,8 +252,14 @@ export class RevenueResponseError extends Error {
 export function axisMax(values: number[]): number {
   const max = Math.max(0, ...values);
   if (max <= 0) return 1;
-  // Never below two cents: the middle tick is half of it and must be a whole cent.
-  if (max <= 0.02) return 0.02;
+  // Under a dollar the axis ends on an even number of cents, so the middle
+  // tick, half of it, is a whole cent too.
+  if (max < 1) {
+    const centsMax = Math.max(Math.ceil(max * 100 - 1e-9), 2);
+    const tens = 10 ** Math.floor(Math.log10(centsMax));
+    const even = [2, 4, 6, 8, 10].find((s) => s * tens >= centsMax) ?? 10;
+    return (even * tens) / 100;
+  }
   const magnitude = 10 ** Math.floor(Math.log10(max));
   const step = [1, 2, 3, 4, 5, 6, 8, 10].find((s) => s * magnitude >= max) ?? 10;
   return step * magnitude;
