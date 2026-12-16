@@ -14,10 +14,7 @@ import {
 } from "@/hooks/use-general-config";
 import { describeApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/utils";
-import {
-  formatWaitMinutes as formatWait,
-  settingsSaveWarning,
-} from "@/lib/wirex-recheck";
+import { formatWaitMinutes as formatWait } from "@/lib/wirex-recheck";
 import type {
   UpdateWirexRecheckConfig,
   WirexRecheckConfig,
@@ -116,20 +113,9 @@ function WirexRecheckSettings({ config }: { config: WirexRecheckConfig }) {
       return;
     }
     update.mutate(edits, {
-      onSuccess: (saved) => {
-        setEdits({});
-        const warning = settingsSaveWarning(saved);
-        if (warning) {
-          // The edit is saved but has no audit entry. Stays until the admin
-          // closes it: this is the only place that is said.
-          toast.warning(warning, {
-            duration: Number.POSITIVE_INFINITY,
-            closeButton: true,
-          });
-        } else {
-          toast.success("Wirex re-check settings saved.");
-        }
-      },
+      // The hook says whether it was saved, and warns of a missing audit
+      // entry, even if this editor has unmounted by then.
+      onSuccess: () => setEdits({}),
       // The API layer has already shown the server's reason as a toast.
       onError: (err) => console.warn(describeApiError(err)),
     });

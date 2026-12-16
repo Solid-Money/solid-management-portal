@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 
 import api from "@/lib/api";
+import { settingsSaveWarning } from "@/lib/wirex-recheck";
 import type {
   GeneralConfig,
   SumsubLinkConfig,
@@ -29,9 +31,7 @@ export function useGeneralConfig() {
   return useQuery<GeneralConfig>({
     queryKey: GENERAL_CONFIG_QUERY_KEY,
     queryFn: async () => {
-      const response = await api.get<GeneralConfig>(
-        "/admin/v1/general-config",
-      );
+      const response = await api.get<GeneralConfig>("/admin/v1/general-config");
       return response.data;
     },
   });
@@ -148,8 +148,20 @@ export function useUpdateWirexRecheckConfig() {
       );
       return response.data;
     },
+    // Said here, not in the editor: the editor can unmount (its section
+    // collapsed) before the save answers, and a per-call callback then never
+    // runs. An unaudited save is said only here, so it stays until closed.
     onSuccess: (data) => {
       queryClient.setQueryData(WIREX_RECHECK_QUERY_KEY, data);
+      const warning = settingsSaveWarning(data);
+      if (warning) {
+        toast.warning(warning, {
+          duration: Number.POSITIVE_INFINITY,
+          closeButton: true,
+        });
+      } else {
+        toast.success("Wirex re-check settings saved.");
+      }
     },
   });
 }
