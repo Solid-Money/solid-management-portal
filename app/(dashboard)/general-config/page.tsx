@@ -4,6 +4,7 @@ import {
   ClipboardList,
   CloudRain,
   CreditCard,
+  Hourglass,
   Link2,
   Loader2,
 } from "lucide-react";
@@ -13,6 +14,7 @@ import { RainRtfConfigSection } from "@/components/config/rain-rtf-config";
 import { RainSunsetConfigSection } from "@/components/config/rain-sunset-config";
 import { SumsubLinkSection } from "@/components/config/sumsub-link-config";
 import { WirexQuestionnaireConfigSection } from "@/components/config/wirex-questionnaire-config";
+import { WirexRecheckSection } from "@/components/config/wirex-recheck-config";
 import { useGeneralConfig } from "@/hooks/use-general-config";
 import { useWirexQuestionnaire } from "@/hooks/use-wirex-questionnaire";
 
@@ -80,6 +82,18 @@ export default function GeneralConfigPage() {
           <SumsubLinkSection />
         </ConfigSection>
       ) : null}
+
+      {/* Its own read, like the Sumsub block: a failure here leaves the rest
+          of the page working. */}
+      <ConfigSection
+        id="wirex-recheck"
+        title="Waiting on Wirex"
+        description="Users registered with Wirex after Sumsub passed them, still without Wirex's decision"
+        icon={<Hourglass className="h-5 w-5 text-indigo-600" />}
+        defaultOpen
+      >
+        <WirexRecheckSection />
+      </ConfigSection>
 
       {data ? (
         <ConfigSection

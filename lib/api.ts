@@ -45,6 +45,8 @@ import {
   UserRainSunsetState,
   SumsubLinkPreview,
   SumsubLinkResult,
+  WirexRecheckPreview,
+  WirexRecheckResult,
   KycResetResult,
   VirtualAccountOnboardingRetryResult,
   VirtualAccountOnboardingState,
@@ -874,6 +876,30 @@ export const linkSumsubCheck = (
 ) =>
   api.post<{ data: SumsubLinkResult }>(
     `/admin/v1/users/${userId}/sumsub-link`,
+    { previewToken, reason },
+  );
+
+/**
+ * Preview re-checking the user's Wirex status: what Wirex says now (read
+ * live), what our record says, and what confirming would change. Read-only.
+ */
+export const previewWirexRecheck = (userId: string) =>
+  api.get<{ data: WirexRecheckPreview }>(
+    `/admin/v1/users/${userId}/wirex-recheck`,
+  );
+
+/**
+ * Confirm a Wirex re-check preview: record what Wirex says and tell the user
+ * about a decision. Refused (409) if anything changed since the preview;
+ * audited with the reason either way.
+ */
+export const recheckWirexStatus = (
+  userId: string,
+  previewToken: string,
+  reason: string,
+) =>
+  api.post<{ data: WirexRecheckResult }>(
+    `/admin/v1/users/${userId}/wirex-recheck`,
     { previewToken, reason },
   );
 

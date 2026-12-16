@@ -154,6 +154,10 @@ const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
       label: "Existing Sumsub check linked",
       variant: "info",
     },
+    wirex_kyc_rechecked: {
+      label: "Wirex status re-checked",
+      variant: "info",
+    },
     virtual_account_onboarding_retried: {
       label: "Virtual account resubmitted",
       variant: "info",

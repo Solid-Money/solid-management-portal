@@ -5105,6 +5105,94 @@ export interface SumsubLinkResult {
 }
 
 /**
+ * Waiting on Wirex: users we registered with Wirex (their Sumsub check passed)
+ * who still have no decision. Wirex can post its first update before our
+ * registration is saved; one lost that way leaves a user waiting on an update
+ * Wirex never resends. Same layered settings as RTF.
+ */
+export type WirexRecheckSetting = RainRtfSetting;
+
+export interface WirexRecheckResolved {
+  /** Whole minutes since registration before a user is listed. */
+  waitingAfterMinutes: number;
+  /** The most users the list shows. */
+  listLimit: number;
+}
+
+/** A Wirex update that arrived before the registration was saved, held for it. */
+export interface WirexHeldUpdate {
+  verificationStatus: string;
+  receivedAt: string | null;
+}
+
+/** One user registered with Wirex and still waiting on its decision. */
+export interface WirexWaitingUser {
+  userId: string;
+  username: string | null;
+  rowId: string;
+  wirexUserId: string;
+  kycStatus: string | null;
+  wirexVerificationStatus: string | null;
+  registeredAt: string | null;
+  /** The row predates the registration time being kept: this is when the row was created. */
+  registeredAtEstimated: boolean;
+  waitingMinutes: number | null;
+  /** The app shows them "verify your identity" though their check passed. */
+  sendsUserBackToVerify: boolean;
+  heldUpdate: WirexHeldUpdate | null;
+}
+
+export interface WirexRecheckConfig {
+  settings: WirexRecheckSetting[];
+  resolved: WirexRecheckResolved;
+  waiting: WirexWaitingUser[];
+}
+
+/** A whole number sets it; null hands it back to the environment. */
+export interface UpdateWirexRecheckConfig {
+  waitingAfterMinutes?: number | null;
+  listLimit?: number | null;
+}
+
+/** Preview of a Wirex re-check: Wirex's answer read live, and what confirming does. */
+export interface WirexRecheckPreview {
+  userId: string;
+  username: string | null;
+  row: {
+    rowId: string;
+    wirexUserId: string;
+    kycStatus: string | null;
+    wirexVerificationStatus: string | null;
+    registeredAt: string | null;
+    registeredAtEstimated: boolean;
+    heldUpdate: WirexHeldUpdate | null;
+  } | null;
+  /** Ids and statuses only; Wirex's personal data is not passed on. */
+  wirex: {
+    verificationStatus: string | null;
+    userStatus: string | null;
+    /** Each verification level, as `type: status`. */
+    levels: string[];
+  } | null;
+  kycStatusAfter: string | null;
+  wirexVerificationStatusAfter: string | null;
+  changes: boolean;
+  notifiesUser: boolean;
+  summary: string;
+  blocker: string | null;
+  previewToken: string | null;
+}
+
+export interface WirexRecheckResult {
+  userId: string;
+  changed: boolean;
+  kycStatus: string | null;
+  wirexVerificationStatus: string | null;
+  notifiedUser: boolean;
+  message: string;
+}
+
+/**
  * Config → General → Wirex questionnaire: Wirex's KYC questionnaire
  * (`onboarding_survey_baas_v1` today). Same layered settings as RTF, plus how
  * the dashboard edits each one.

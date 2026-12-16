@@ -7,10 +7,16 @@ import type {
   UpdateRainRtfConfig,
   UpdateRainSunsetConfig,
   UpdateSumsubLinkConfig,
+  UpdateWirexRecheckConfig,
+  WirexRecheckConfig,
 } from "@/types";
 
 export const GENERAL_CONFIG_QUERY_KEY = ["general-config"] as const;
 export const SUMSUB_LINK_QUERY_KEY = ["general-config", "sumsub-link"] as const;
+export const WIREX_RECHECK_QUERY_KEY = [
+  "general-config",
+  "wirex-recheck",
+] as const;
 
 /**
  * The one-off operational settings on Config → General.
@@ -109,6 +115,41 @@ export function useUpdateSumsubLinkConfig() {
     },
     onSuccess: (data) => {
       queryClient.setQueryData(SUMSUB_LINK_QUERY_KEY, data);
+    },
+  });
+}
+
+/**
+ * Waiting on Wirex: its settings and the users registered with Wirex who are
+ * still undecided. Its own request, like the Sumsub block, so a failure here
+ * leaves the rest of the page working.
+ */
+export function useWirexRecheckConfig() {
+  return useQuery<WirexRecheckConfig>({
+    queryKey: WIREX_RECHECK_QUERY_KEY,
+    queryFn: async () => {
+      const response = await api.get<WirexRecheckConfig>(
+        "/admin/v1/general-config/wirex-recheck",
+      );
+      return response.data;
+    },
+  });
+}
+
+/** Save the re-check settings; the response is the block as it now resolves. */
+export function useUpdateWirexRecheckConfig() {
+  const queryClient = useQueryClient();
+
+  return useMutation<WirexRecheckConfig, Error, UpdateWirexRecheckConfig>({
+    mutationFn: async (changes) => {
+      const response = await api.patch<WirexRecheckConfig>(
+        "/admin/v1/general-config/wirex-recheck",
+        changes,
+      );
+      return response.data;
+    },
+    onSuccess: (data) => {
+      queryClient.setQueryData(WIREX_RECHECK_QUERY_KEY, data);
     },
   });
 }
