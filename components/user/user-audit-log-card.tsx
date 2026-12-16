@@ -19,6 +19,10 @@ type BadgeVariant = "warning" | "success" | "info" | "danger" | "muted";
 const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
   {
     account_recovered: { label: "Account recovered", variant: "success" },
+    card_spend_closure_block_lifted: {
+      label: "Leftover closure block lifted",
+      variant: "success",
+    },
     account_suspended: { label: "Account suspended", variant: "danger" },
     account_unsuspended: { label: "Suspension lifted", variant: "success" },
     account_security_closed: {
@@ -34,6 +38,10 @@ const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
     card_issued: { label: "Card issued", variant: "info" },
     card_canceled: { label: "Card canceled", variant: "danger" },
     card_relinked: { label: "Card re-linked", variant: "info" },
+    card_activation_failure_cleared: {
+      label: "Card error cleared",
+      variant: "info",
+    },
     cashback_rate_user_set: { label: "Cashback rate set", variant: "info" },
     cashback_rate_user_cleared: {
       label: "Cashback rate cleared",
@@ -71,6 +79,10 @@ const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
       label: "Referral reward re-checked",
       variant: "warning",
     },
+    referral_debt_refunded: {
+      label: "Referral debt paid back",
+      variant: "success",
+    },
     referral_referrer_blocked: {
       label: "Blocked from referral rewards",
       variant: "danger",
@@ -80,6 +92,12 @@ const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
       variant: "success",
     },
     tier_lock_reevaluated: { label: "Tier lock re-evaluated", variant: "info" },
+    tier_refund_requested: { label: "Tier refund asked for", variant: "warning" },
+    tier_refund_approved: { label: "Tier refund approved", variant: "info" },
+    tier_refund_rejected: { label: "Tier refund rejected", variant: "muted" },
+    tier_refund_sent: { label: "Tier refund sent", variant: "info" },
+    tier_refund_confirmed: { label: "Tier refunded", variant: "success" },
+    tier_refund_failed: { label: "Tier refund transfer failed", variant: "danger" },
     tier_balance_reevaluated: {
       label: "Hold in Earn route re-evaluated",
       variant: "info",
@@ -94,6 +112,22 @@ const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
     },
     cashback_asset_config_updated: {
       label: "Cashback asset config changed",
+      variant: "warning",
+    },
+    wirex_questionnaire_config_updated: {
+      label: "Wirex questionnaire settings changed",
+      variant: "warning",
+    },
+    wirex_questionnaire_imported: {
+      label: "Wirex questionnaire imported",
+      variant: "warning",
+    },
+    wirex_questionnaire_action_run: {
+      label: "Wirex questionnaire action run",
+      variant: "info",
+    },
+    wirex_questionnaire_answers_reset: {
+      label: "Wirex questionnaire answers reset",
       variant: "warning",
     },
     cashback_failed_reevaluated: {
@@ -186,6 +220,7 @@ const INTERNAL_TEAM_FEATURE_LABELS: Record<string, string> = {
   tier_balance_route: "Hold in Earn tier route",
   cashback_bands: "Cashback bands",
   cashback_asset: "Cashback asset",
+  cashback_purchase_limit: "Per-purchase cashback limit",
 };
 
 /** How the audit trail names an admin's change to a user's AI API. */
@@ -222,6 +257,19 @@ function detailFor(entry: AdminAuditEntry): string | null {
     const parts = [
       closedAt ? `closed ${formatDateTime(closedAt)}` : null,
       stillBlocked ? `card spend still blocked: ${stillBlocked}` : null,
+    ].filter(Boolean);
+    return parts.length ? parts.join(" · ") : null;
+  }
+
+  if (entry.action === "card_spend_closure_block_lifted") {
+    const declines = entry.metadata?.declinesInWindow;
+    const days = entry.metadata?.declineWindowDays;
+    const lastAt = stringField(entry, "lastDeclineAt");
+    const parts = [
+      typeof declines === "number" && typeof days === "number"
+        ? `${declines} decline${declines === 1 ? "" : "s"} in the ${days} days before`
+        : null,
+      lastAt ? `last ${formatDateTime(lastAt)}` : null,
     ].filter(Boolean);
     return parts.length ? parts.join(" · ") : null;
   }
@@ -441,6 +489,18 @@ function detailFor(entry: AdminAuditEntry): string | null {
     return typeof count === "number"
       ? `${formatNumber(count, 0, 0)} unpaid row${count === 1 ? "" : "s"} withheld`
       : null;
+  }
+
+  if (entry.action.startsWith("tier_refund_")) {
+    const amount = stringField(entry, "amountUsd");
+    const txHash = stringField(entry, "txHash");
+    return [
+      amount ? `$${amount}` : null,
+      entry.metadata?.expired === true ? "lapsed without approval" : null,
+      txHash ? `tx ${txHash.slice(0, 10)}…` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ") || null;
   }
 
   if (entry.action === "tier_lock_reevaluated") {

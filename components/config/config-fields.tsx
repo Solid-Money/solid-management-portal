@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ChevronDown, ChevronUp, HelpCircle } from "lucide-react";
 
 import { useHashTarget } from "@/hooks/use-hash-target";
@@ -157,13 +157,20 @@ export function ToggleField({
   disabled = false,
   tooltip,
 }: ToggleFieldProps) {
+  // Named by its label for assistive tech, and announced as a switch with its
+  // state. `aria-labelledby` rather than `htmlFor`, so a click on the label's
+  // info icon opens the tooltip instead of flipping the switch.
+  const labelId = useId();
   return (
     <div className="flex items-center gap-3">
       <label className="text-sm font-medium text-gray-700">
-        {label}
+        <span id={labelId}>{label}</span>
         {tooltip && <InfoTooltip text={tooltip} />}
       </label>
       <button
+        role="switch"
+        aria-checked={value}
+        aria-labelledby={labelId}
         onClick={() => !disabled && onChange(!value)}
         disabled={disabled}
         className={`relative inline-flex h-6 w-11 cursor-pointer items-center rounded-full transition-colors ${

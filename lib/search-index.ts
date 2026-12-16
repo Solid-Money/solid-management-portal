@@ -1,12 +1,15 @@
 import {
   Activity,
+  ArrowDownToLine,
   AlertTriangle,
   ArrowRightLeft,
   BadgeDollarSign,
   BarChart3,
   Bell,
   BookOpen,
+  Building2,
   CircleAlert,
+  ClipboardList,
   Coins,
   Clock,
   CreditCard,
@@ -40,7 +43,9 @@ import {
   Wallet,
   Workflow,
   Zap,
+  Undo2,
   type LucideIcon,
+  Vault,
 } from "lucide-react";
 
 import { NAV_GROUPS } from "@/lib/navigation";
@@ -226,6 +231,14 @@ const SUPPORT_ENTRIES: SearchEntry[] = [
 ];
 
 const TREASURY_ENTRIES: SearchEntry[] = [
+  action("/vaults?vault=sousd", "Vault strategy", "Treasury › Vaults", Vault, {
+    description: "TVL, flows, allocation, depegged claims, share price, APY and fees per vault",
+    keywords: ["strategy", "metabase", "tvl", "apy", "allocation", "protocols", "depeg", "pending claim", "share price", "fees", "soUSD", "soETH", "soFUSE", "soEUR", "soBTC", "stocks"],
+  }),
+  action("/withdrawals", "Propose a withdrawal solve", "Treasury › Withdrawals", ArrowDownToLine, {
+    description: "Pay a queue's matured Earn withdrawals through the Safe",
+    keywords: ["solver", "solve", "queue", "earn", "safe", "sign", "bridge", "protocols", "soUSD", "soETH", "pending withdrawals", "cron"],
+  }),
   section("/wallets?tab=auto-refill", "Auto-refill runs", "Treasury › Wallets", Receipt, {
     description: "Every auto-refill sent from the master wallet, before and after",
     keywords: ["top up", "master wallet", "refills", "log"],
@@ -241,6 +254,14 @@ const TREASURY_ENTRIES: SearchEntry[] = [
   action("/wallets#refill-wallets", "Refill wallets", "Treasury › Wallets", Wallet, {
     description: "Red tokens to refill by hand, one at a time",
     keywords: ["top up", "fund", "gas", "empty", "admin wallet", "fuse"],
+  }),
+  section("/tier-refunds#open-refunds", "Refunds waiting for approval", "Treasury › Tier refunds", Undo2, {
+    description: "Approve, send or reject refunds of paid memberships",
+    keywords: ["refund", "prime", "ultra", "membership", "subscription", "approve"],
+  }),
+  section("/tier-refunds#tier-refund-settings", "Tier refund settings", "Treasury › Tier refunds", Undo2, {
+    description: "Refund ceiling, second approval, daily limit, kill switch",
+    keywords: ["refund", "limit", "approval", "kill switch"],
   }),
   action("/wallets#auto-refill", "Auto-refill wallets", "Treasury › Wallets", RefreshCw, {
     description: "Split USDC from the master wallet across the emptiest tokens",
@@ -329,6 +350,10 @@ const CONFIG_ENTRIES: SearchEntry[] = [
   ),
   section("/general-config#rain-rtf", "Rain Real-Time Funding", "Config › General", Zap, {
     keywords: ["rtf", "rain", "authorization", "card funding"],
+  }),
+  section("/general-config#wirex-questionnaire", "Wirex questionnaire", "Config › General", ClipboardList, {
+    description: "Wirex's KYC questionnaire: import, rollout, sends and reminders",
+    keywords: ["wirex", "questionnaire", "onboarding survey", "kyc", "sumsub", "questionary", "reminder"],
   }),
   section("/bulk#stuck-cashback", "Stuck cashback", "Config › Bulk", BadgeDollarSign, {
     description: "Re-send cashback that gave up after five payout attempts",
@@ -437,6 +462,7 @@ const USER_TARGETS: UserTarget[] = [
   { key: "safe-recovery", kind: "section", label: "Funds on other networks", tab: "deposits", anchor: "user-safe-recovery", icon: RefreshCw, keywords: ["wrong network", "plasma", "stuck funds", "rescue", "recover"] },
   { key: "kyc", kind: "section", label: "KYC", tab: "card", anchor: "user-kyc", icon: UserCheck, keywords: ["verification", "didit", "sumsub", "identity", "declined"] },
   { key: "virtual-account", kind: "section", label: "USD virtual account", tab: "card", anchor: "user-virtual-account", icon: Landmark, keywords: ["bank", "iban", "ach", "virtual account"] },
+  { key: "wirex-bank-accounts", kind: "section", label: "Wirex bank accounts", tab: "card", anchor: "user-wirex-bank-accounts", icon: Building2, keywords: ["wirex", "iban", "sepa", "eur", "bank account", "failed", "blocked", "closed"] },
   { key: "card", kind: "section", label: "Card", tab: "card", anchor: "user-card", icon: CreditCard, keywords: ["card id", "wirex", "rain", "status", "holds", "settlements"] },
   { key: "cashback", kind: "section", label: "Cashback", tab: "card", anchor: "user-cashback", icon: Gift, keywords: ["cashback history", "failed cashback"] },
   { key: "rtf", kind: "section", label: "Real-Time Funding", tab: "card", anchor: "user-rtf", icon: Zap, keywords: ["rtf", "allowance", "declines"] },
@@ -461,6 +487,7 @@ const USER_TARGETS: UserTarget[] = [
   { key: "card-holds", kind: "action", label: "Release card hold or collect settlement", tab: "card", anchor: "user-card", icon: Receipt, keywords: ["hold", "uncollected", "settlement"] },
   { key: "reset-kyc", kind: "action", label: "Reset KYC", tab: "card", anchor: "user-kyc", icon: RefreshCw, keywords: ["redo verification", "kyc retry"] },
   { key: "retry-virtual-account", kind: "action", label: "Retry virtual account onboarding", tab: "card", anchor: "user-virtual-account", icon: RefreshCw, keywords: ["stuck", "rain review"] },
+  { key: "check-wirex-bank", kind: "action", label: "Check Wirex bank accounts now", tab: "card", anchor: "user-wirex-bank-accounts", icon: RefreshCw, keywords: ["wirex", "iban", "refresh", "account failed", "account blocked"] },
   { key: "set-cashback-rate", kind: "action", label: "Set cashback rate", tab: "rewards", anchor: "user-cashback-rate", icon: Gift, keywords: ["override", "pin rate"] },
   { key: "reevaluate-cashback", kind: "action", label: "Re-evaluate failed cashback", tab: "rewards", anchor: "user-rewards-cashback", icon: RefreshCw, keywords: ["retry cashback", "missing cashback"] },
   { key: "gift-trial", kind: "action", label: "Gift a tier trial", tab: "rewards", anchor: "user-tier-trial", icon: Sparkles, keywords: ["prime", "ultra", "extend", "revoke"] },

@@ -2,6 +2,17 @@ import axios from "axios";
 import { auth } from "./firebase";
 import { toast } from "sonner";
 import { formatErrorRef, requestIdOf } from "@/lib/error-ref";
+import type {
+  TierRefundActionResult,
+  TierRefundConfig,
+  TierRefundConfigPreview,
+  TierRefundConfigUpdate,
+  TierRefundOverview,
+  TierRefundPreview,
+  TierRefundRequest,
+  TierRefundSettleOutcome,
+  TierRefundView,
+} from "@/types/tier-refunds";
 import {
   AdminAuditEntry,
   AdminUserReferrals,
@@ -17,6 +28,7 @@ import {
   IssueCardResult,
   RelinkCardRequest,
   RelinkCardResult,
+  ClearActivationFailureResult,
   RainRtfStatus,
   SafeRecoveryAdminUser,
   IssueTierTrialRequest,
@@ -37,6 +49,8 @@ import {
   VirtualAccountProvider,
   VirtualAccountRemovalResult,
   VirtualAccountRemovalState,
+  WirexBankAccountsAdminRefresh,
+  WirexBankAccountsAdminState,
   RecoverAccountResult,
   SuspendAccountResult,
   UnsuspendAccountResult,
@@ -47,6 +61,7 @@ import {
   TwoFactorStatus,
   ReferralReevaluationResult,
   SetTransactionCashbackPercentageResult,
+  TransactionCashbackPercentagePreview,
   SetUserCashbackPercentageResult,
   ReevaluateFailedCashbackResult,
   ActivityResyncResult,
@@ -129,6 +144,12 @@ import type {
   BulkRevokeResult,
   BulkSessionPreview,
 } from "@/types/bulk-session";
+import type {
+  CardSpendBlockList,
+  CardSpendBlockListQuery,
+  ClosureBlockLiftPreview,
+  LiftClosureBlockResult,
+} from "@/types/card-spend-blocks";
 
 const api = axios.create({
   baseURL:
@@ -338,6 +359,21 @@ export const relinkUserCard = (userId: string, request: RelinkCardRequest) =>
   );
 
 /**
+ * Clear the card error a failed issuance left on this user's account, so
+ * their app offers Activate again — for when the issuer has fixed the cause.
+ * Nothing is issued. The admin identity comes from the Firebase token
+ * server-side, never from here.
+ */
+export const clearUserCardActivationFailure = (
+  userId: string,
+  reason: string,
+) =>
+  api.post<{ data: ClearActivationFailureResult }>(
+    `/admin/v1/users/${userId}/card/activation-failure/clear`,
+    { reason },
+  );
+
+/**
  * Freeze or unfreeze a user's card. The admin identity is taken from the
  * Firebase token server-side — never sent from here — so the audit row and the
  * Slack message name whoever is actually signed in.
@@ -363,6 +399,42 @@ export const setUserCardFreeze = (
 export const unblockCardSpend = (safeAddress: string) =>
   api.post<{ unblocked: boolean }>(
     `/admin/v1/cash-ops/safes/${safeAddress}/unblock`,
+  );
+
+/**
+ * Every card blocked from spending, the ones that need support first. Closed
+ * accounts, whose closure block is expected, only when `includeClosed` is set.
+ */
+export const getCardSpendBlocks = (query: CardSpendBlockListQuery) =>
+  api.get<{ data: CardSpendBlockList }>(`/admin/v1/users/card-spend-blocks`, {
+    params: {
+      ...(query.includeClosed ? { includeClosed: true } : {}),
+      ...(query.windowDays ? { windowDays: query.windowDays } : {}),
+    },
+    // The page shows its own error and a retry, so no second toast.
+    quietErrors: true,
+  });
+
+/**
+ * What lifting this user's leftover closure block would do, and whether it
+ * may. Read-only; the lift re-checks everything.
+ */
+export const getClosureBlockPreview = (userId: string, windowDays?: number) =>
+  api.get<{ data: ClosureBlockLiftPreview }>(
+    `/admin/v1/users/${userId}/card/closure-block`,
+    // The dialog shows its own error and a retry, so no second toast.
+    { params: windowDays ? { windowDays } : {}, quietErrors: true },
+  );
+
+/**
+ * Lift the card-spend block a closure left on an account that is open again.
+ * The admin identity comes from the Firebase token server-side, and the lift
+ * is written to the audit trail and posted to Slack with the reason.
+ */
+export const liftClosureBlock = (userId: string, reason: string) =>
+  api.post<{ data: LiftClosureBlockResult }>(
+    `/admin/v1/users/${userId}/card/closure-block/lift`,
+    { reason },
   );
 
 /**
@@ -713,6 +785,21 @@ export const setTransactionCashbackPercentage = (
   );
 
 /**
+ * What saving a rate on this purchase, or clearing the one it has, would do
+ * under the per-purchase cashback limit: whether it earns on the part the
+ * limit leaves or on all of the purchase. Writes nothing.
+ *
+ * Quiet: the rate dialog works without it, and says so when it fails.
+ */
+export const previewTransactionCashbackPercentage = (transactionId: string) =>
+  api.get<TransactionCashbackPercentagePreview>(
+    `/admin/v1/card-transactions/${encodeURIComponent(
+      transactionId,
+    )}/cashback-percentage/preview`,
+    { quietErrors: true },
+  );
+
+/**
  * Reopen an account its owner closed with the in-app "Delete account".
  *
  * Closure never removed what the account is made of — the passkeys, the Safe
@@ -835,6 +922,26 @@ export const removeVirtualAccountData = (
   api.post<{ data: VirtualAccountRemovalResult }>(
     `/admin/v1/users/${userId}/virtual-account/remove`,
     { provider, reason },
+  );
+
+/**
+ * The user's Wirex bank accounts as last read from Wirex, and any rail still
+ * being watched. Read-only; asks Wirex nothing.
+ */
+export const getWirexBankAccounts = (userId: string) =>
+  api.get<{ data: WirexBankAccountsAdminState }>(
+    `/admin/v1/users/${userId}/wirex-bank-accounts`,
+  );
+
+/**
+ * Read the user's Wirex bank accounts from Wirex now. Wirex sends nothing when
+ * an account fails, is blocked or is closed, so this is how a ticket checks.
+ * Changes nothing at Wirex: it never re-opens an account.
+ */
+export const refreshWirexBankAccounts = (userId: string) =>
+  api.post<{ data: WirexBankAccountsAdminRefresh }>(
+    `/admin/v1/users/${userId}/wirex-bank-accounts/refresh`,
+    {},
   );
 
 /** Every admin action taken on this user, newest first. */
@@ -1463,5 +1570,122 @@ export const getCohortEmails = (cohortId: string) =>
 
 export const triggerCohortSnapshots = () =>
   api.post("/admin/v1/cohort-snapshots/trigger");
+
+// --- Tier refunds (T-453) ---------------------------------------------------
+//
+// Refund a paid Prime/Ultra membership in USDC from the Tier Refund Payout
+// Wallet. The admin named on every refund comes from the Firebase token,
+// verified again by accounts-service, never from these bodies.
+
+/** Settings, the payout wallet, and the refunds open and recent. */
+export const getTierRefundsOverview = () =>
+  api.get<{ data: TierRefundOverview }>("/admin/v1/tier-refunds");
+
+/** What saving these settings would do, without saving. */
+export const previewTierRefundConfig = (changes: Partial<TierRefundConfig>) =>
+  api.post<{ data: TierRefundConfigPreview }>(
+    "/admin/v1/tier-refunds/config/preview",
+    changes,
+  );
+
+/**
+ * Save settings after their preview was confirmed. Only send what was
+ * previewed, with the preview's `revision` as `expectedRevision`: the server
+ * answers 409 when the settings changed since.
+ */
+export const updateTierRefundConfig = (body: TierRefundConfigUpdate) =>
+  api.patch<{ data: TierRefundOverview }>(
+    "/admin/v1/tier-refunds/config",
+    body,
+  );
+
+/**
+ * A second team member applies a settings change waiting for approval (one
+ * that loosens the rules). Refused to the admin who asked for it.
+ */
+export const approveTierRefundConfig = (requestId: string) =>
+  api.post<{ data: TierRefundOverview }>(
+    `/admin/v1/tier-refunds/config/requests/${requestId}/approve`,
+  );
+
+/** Reject, or withdraw, a settings change waiting for approval. */
+export const rejectTierRefundConfig = (requestId: string, reason?: string) =>
+  api.post<{ data: TierRefundOverview }>(
+    `/admin/v1/tier-refunds/config/requests/${requestId}/reject`,
+    reason ? { reason } : {},
+  );
+
+/** What refunding this user's paid membership would mean. Read-only. */
+export const getTierRefundPreview = (userId: string) =>
+  api.get<{ data: TierRefundPreview }>(
+    `/admin/v1/tier-refunds/users/${userId}/preview`,
+  );
+
+/** Every refund this user has had. */
+export const getUserTierRefunds = (userId: string) =>
+  api.get<{ data: TierRefundView[] }>(`/admin/v1/tier-refunds/users/${userId}`);
+
+/**
+ * Ask for a refund, confirmed from the preview (its `revision`). Sent at once
+ * unless a second team member must approve it.
+ */
+export const requestTierRefund = (userId: string, body: TierRefundRequest) =>
+  api.post<{ data: TierRefundActionResult }>(
+    `/admin/v1/tier-refunds/users/${userId}`,
+    body,
+  );
+
+/**
+ * A second team member approves a refund waiting for one; it is sent. Names
+ * the approval round they were shown: a refund that came back for approval
+ * since is refused, so it is checked again as it is now.
+ */
+export const approveTierRefund = (
+  refundId: string,
+  expectedApprovalRound: number,
+) =>
+  api.post<{ data: TierRefundActionResult }>(
+    `/admin/v1/tier-refunds/${refundId}/approve`,
+    { expectedApprovalRound },
+  );
+
+/** Reject (or withdraw) a refund not yet sent. */
+export const rejectTierRefund = (refundId: string, reason: string) =>
+  api.post<{ data: TierRefundActionResult }>(
+    `/admin/v1/tier-refunds/${refundId}/reject`,
+    { reason },
+  );
+
+/**
+ * Send an approved refund still waiting, or a failed one again.
+ * `checkedTxHashes`: for one whose transfer failed on readings alone, the
+ * transfers the team member checked on the explorer and found did not pay
+ * the user. The server refuses it if the refund's transfers are others.
+ */
+export const retryTierRefund = (refundId: string, checkedTxHashes?: string[]) =>
+  api.post<{ data: TierRefundActionResult }>(
+    `/admin/v1/tier-refunds/${refundId}/retry`,
+    checkedTxHashes
+      ? { confirmNotPaid: true, checkedTxHashes }
+      : { confirmNotPaid: false },
+  );
+
+/**
+ * Settle as paid a refund whose transfer went out but whose membership could
+ * not be ended for it: end the membership for it, or keep it. Nothing is sent.
+ */
+export const settleTierRefundPaid = (
+  refundId: string,
+  outcome: TierRefundSettleOutcome,
+  note: string,
+  /** Ending the membership: the period start the team member checked. */
+  expectedPeriodStart?: string,
+) =>
+  api.post<{ data: TierRefundActionResult }>(
+    `/admin/v1/tier-refunds/${refundId}/settle-paid`,
+    outcome === "ended_membership"
+      ? { outcome, note, expectedPeriodStart }
+      : { outcome, note },
+  );
 
 export default api;
