@@ -1,0 +1,95 @@
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+
+import {
+  confirmHoldingBackfill,
+  getHoldingBackfillItems,
+  listHoldingBackfills,
+  startHoldingBackfill,
+} from "@/lib/api";
+import { isCorrectionWorking } from "@/lib/holding-points";
+import type {
+  HoldingBackfillItemPage,
+  HoldingBackfillRun,
+  HoldingBackfillRunStatus,
+  StartHoldingBackfill,
+} from "@/types";
+
+export const HOLDING_BACKFILLS_QUERY_KEY = ["holding-backfills"] as const;
+const ITEMS_QUERY_KEY = ["holding-backfill-items"] as const;
+
+/** How often a run that is previewing or crediting is re-read. */
+const WORKING_POLL_MS = 3_000;
+
+/**
+ * Recent missed holding points backfills, newest first. Polls while the
+ * latest is previewing or crediting, so progress moves on its own.
+ */
+export function useHoldingBackfills() {
+  return useQuery<HoldingBackfillRun[]>({
+    queryKey: HOLDING_BACKFILLS_QUERY_KEY,
+    queryFn: async () => (await listHoldingBackfills()).data.data,
+    refetchInterval: (query) => {
+      const status = query.state.data?.[0]?.status;
+      return status && isCorrectionWorking(status) ? WORKING_POLL_MS : false;
+    },
+  });
+}
+
+/**
+ * One page of the unpaid gaps a run found. The run's status is part of the
+ * key, so the page is read again once the run stops working.
+ */
+export function useHoldingBackfillItems(
+  runId: string | undefined,
+  status: HoldingBackfillRunStatus | undefined,
+  page: number,
+  pageSize: number,
+) {
+  return useQuery<HoldingBackfillItemPage>({
+    queryKey: [...ITEMS_QUERY_KEY, runId, status, page, pageSize],
+    enabled: !!runId,
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      (await getHoldingBackfillItems(runId!, { page, pageSize })).data.data,
+    refetchInterval:
+      status && isCorrectionWorking(status) ? WORKING_POLL_MS * 2 : false,
+  });
+}
+
+function useRefreshAfter() {
+  const queryClient = useQueryClient();
+  return (run: HoldingBackfillRun) => {
+    queryClient.setQueryData<HoldingBackfillRun[]>(
+      HOLDING_BACKFILLS_QUERY_KEY,
+      (previous) => [run, ...(previous ?? []).filter((r) => r.id !== run.id)],
+    );
+    void queryClient.invalidateQueries({
+      queryKey: HOLDING_BACKFILLS_QUERY_KEY,
+    });
+    void queryClient.invalidateQueries({ queryKey: ITEMS_QUERY_KEY });
+  };
+}
+
+/** Preview the hours no holding award paid. Credits nothing. */
+export function useStartHoldingBackfill() {
+  const refresh = useRefreshAfter();
+  return useMutation<HoldingBackfillRun, Error, StartHoldingBackfill>({
+    mutationFn: async (body) => (await startHoldingBackfill(body)).data.data,
+    onSuccess: refresh,
+  });
+}
+
+/** Credit a ready preview's points, each gap at most once. */
+export function useConfirmHoldingBackfill() {
+  const refresh = useRefreshAfter();
+  return useMutation<HoldingBackfillRun, Error, string>({
+    mutationFn: async (runId) =>
+      (await confirmHoldingBackfill(runId)).data.data,
+    onSuccess: refresh,
+  });
+}

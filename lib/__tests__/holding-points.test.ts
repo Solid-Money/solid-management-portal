@@ -1,17 +1,25 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  backfillPhraseMatches,
+  backfillProgress,
   correctionPhraseMatches,
   correctionProgress,
   correctionWindow,
   parseUserIds,
   pointsConfigChanges,
   pointsConfigError,
+  pointsConfigWarning,
   rewardTypeLabel,
+  skipLabel,
   toggleVault,
   vaultsLabel,
 } from "@/lib/holding-points";
-import type { HoldingCorrectionRun, PointsEarningConfig } from "@/types";
+import type {
+  HoldingBackfillRun,
+  HoldingCorrectionRun,
+  PointsEarningConfig,
+} from "@/types";
 
 const config = (
   overrides: Partial<PointsEarningConfig> = {},
@@ -29,6 +37,13 @@ const config = (
   holdingCorrectionFailedReadTolerancePercent: 10,
   holdingCorrectionPreviewTtlHours: 24,
   holdingCorrectionEarnsReferralRewards: true,
+  holdingFundsDiscoveryAccountsEnabled: true,
+  holdingFundsDiscoveryOptedInOnly: true,
+  holdingFundsDiscoverySubgraphEnabled: true,
+  holdingFundsFirstAccrualLookbackHours: 24,
+  holdingBackfillSampleIntervalHours: 3,
+  holdingBackfillPreviewTtlHours: 24,
+  holdingBackfillEarnsReferralRewards: true,
   ...overrides,
 });
 
@@ -40,7 +55,15 @@ describe("toggleVault", () => {
 
   it("labels the picked vaults", () => {
     expect(vaultsLabel(["soFuse", "soEur"])).toBe("soFUSE, soEURC");
+    expect(vaultsLabel(["soFuseLocked", "soUsd"])).toBe("soUSD, Locked soFUSE");
     expect(vaultsLabel([])).toBe("None");
+  });
+
+  it("keeps locked soFUSE last, after the Safe's vaults", () => {
+    expect(toggleVault(["soBtc"], "soFuseLocked", true)).toEqual([
+      "soBtc",
+      "soFuseLocked",
+    ]);
   });
 });
 
@@ -69,6 +92,31 @@ describe("pointsConfigChanges", () => {
     ]);
   });
 
+  it("lists the discovery and backfill settings", () => {
+    expect(
+      pointsConfigChanges(
+        config(),
+        config({
+          holdingFundsDiscoverySubgraphEnabled: false,
+          holdingFundsFirstAccrualLookbackHours: 48,
+          holdingBackfillSampleIntervalHours: 6,
+        }),
+      ),
+    ).toEqual([
+      {
+        label: "Find new savers from vault deposits",
+        from: "On",
+        to: "Off",
+      },
+      { label: "First award pays back up to", from: "24 h", to: "48 h" },
+      {
+        label: "Backfill: sample share history every",
+        from: "3 h",
+        to: "6 h",
+      },
+    ]);
+  });
+
   it("treats a typed number and a stored one as the same", () => {
     expect(
       pointsConfigChanges(
@@ -93,6 +141,41 @@ describe("pointsConfigError", () => {
         config({ holdingCorrectionFailedReadTolerancePercent: 101 }),
       ),
     ).toMatch(/0–100%/);
+    expect(
+      pointsConfigError(config({ holdingFundsFirstAccrualLookbackHours: 200 })),
+    ).toMatch(/look-back must be 1–168/);
+    expect(
+      pointsConfigError(config({ holdingBackfillSampleIntervalHours: 25 })),
+    ).toMatch(/sample interval must be 1–24/);
+    expect(
+      pointsConfigError(config({ holdingBackfillSampleIntervalHours: 1.5 })),
+    ).toMatch(/sample interval/);
+    expect(
+      pointsConfigError(config({ holdingBackfillPreviewTtlHours: 0 })),
+    ).toMatch(/backfill preview window/);
+  });
+});
+
+describe("pointsConfigWarning", () => {
+  it("warns when no route finds new savers", () => {
+    expect(pointsConfigWarning(config())).toBeNull();
+    expect(
+      pointsConfigWarning(
+        config({
+          holdingFundsDiscoveryAccountsEnabled: false,
+          holdingFundsDiscoverySubgraphEnabled: false,
+        }),
+      ),
+    ).toMatch(/Both ways of finding new savers are off/);
+    expect(
+      pointsConfigWarning(
+        config({
+          holdingFundsEnabled: false,
+          holdingFundsDiscoveryAccountsEnabled: false,
+          holdingFundsDiscoverySubgraphEnabled: false,
+        }),
+      ),
+    ).toBeNull();
   });
 });
 
@@ -133,7 +216,43 @@ describe("rewardTypeLabel", () => {
     expect(rewardTypeLabel("holding_points_correction")).toBe(
       "Holding savings correction",
     );
+    expect(rewardTypeLabel("holding_points_backfill")).toBe(
+      "Holding savings (missed hours)",
+    );
     expect(rewardTypeLabel("something_new")).toBe("something_new");
+  });
+
+  it("names the backfill's skips", () => {
+    expect(skipLabel("nothing_uncovered")).toBe("Every hour paid");
+    expect(skipLabel("shared_wallet")).toBe("Wallet shared with another user");
+  });
+});
+
+describe("backfill runs", () => {
+  const run = (overrides: Partial<HoldingBackfillRun>) =>
+    ({
+      status: "running",
+      usersProcessed: 10,
+      usersTotal: 40,
+      itemsOwed: 8,
+      itemsCredited: 0,
+      itemsAlreadyCovered: 0,
+      ...overrides,
+    }) as HoldingBackfillRun;
+
+  it("counts users while previewing and stretches while crediting", () => {
+    expect(backfillProgress(run({}))).toBe(25);
+    expect(
+      backfillProgress(
+        run({ status: "confirming", itemsCredited: 5, itemsAlreadyCovered: 1 }),
+      ),
+    ).toBe(75);
+    expect(backfillProgress(run({ usersTotal: 0 }))).toBe(0);
+  });
+
+  it("asks for the stretch count to confirm", () => {
+    expect(backfillPhraseMatches(" backfill 8 ", 8)).toBe(true);
+    expect(backfillPhraseMatches("CREDIT 8", 8)).toBe(false);
   });
 });
 

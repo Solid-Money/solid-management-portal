@@ -1,4 +1,6 @@
 import type {
+  HoldingBackfillAudience,
+  HoldingBackfillRun,
   HoldingCorrectionReason,
   HoldingCorrectionRun,
   HoldingCorrectionRunStatus,
@@ -9,7 +11,8 @@ import type {
 /**
  * The savings vaults holding points can count, in the order the rewards
  * config stores them. Every vault is valued at its Accountant's rate on
- * Ethereum, Fuse and Base alike.
+ * Ethereum, Fuse and Base alike; locked soFUSE is soFUSE locked in the tier
+ * lock, valued the same way.
  */
 export const HOLDING_POINTS_VAULTS: ReadonlyArray<{
   key: HoldingPointsVaultKey;
@@ -20,6 +23,7 @@ export const HOLDING_POINTS_VAULTS: ReadonlyArray<{
   { key: "soFuse", label: "soFUSE" },
   { key: "soEur", label: "soEURC" },
   { key: "soBtc", label: "soBTC" },
+  { key: "soFuseLocked", label: "Locked soFUSE" },
 ];
 
 export const ALL_HOLDING_POINTS_VAULTS: HoldingPointsVaultKey[] =
@@ -90,6 +94,37 @@ const POINTS_FIELDS: ReadonlyArray<{
     field: "holdingCorrectionEarnsReferralRewards",
     label: "Correction: counts toward referral rewards",
   },
+  {
+    field: "holdingFundsDiscoveryAccountsEnabled",
+    label: "Find new savers from measured savings",
+  },
+  {
+    field: "holdingFundsDiscoveryOptedInOnly",
+    label: "Find new savers: opted-in users only",
+  },
+  {
+    field: "holdingFundsDiscoverySubgraphEnabled",
+    label: "Find new savers from vault deposits",
+  },
+  {
+    field: "holdingFundsFirstAccrualLookbackHours",
+    label: "First award pays back up to",
+    format: (value) => `${String(value)} h`,
+  },
+  {
+    field: "holdingBackfillSampleIntervalHours",
+    label: "Backfill: sample share history every",
+    format: (value) => `${String(value)} h`,
+  },
+  {
+    field: "holdingBackfillPreviewTtlHours",
+    label: "Backfill: preview can be confirmed for",
+    format: (value) => `${String(value)} h`,
+  },
+  {
+    field: "holdingBackfillEarnsReferralRewards",
+    label: "Backfill: counts toward referral rewards",
+  },
 ];
 
 function formatValue(value: unknown, format?: (value: unknown) => string) {
@@ -140,6 +175,35 @@ export function pointsConfigError(config: PointsEarningConfig): string | null {
   if (!Number.isInteger(ttl) || ttl < 1 || ttl > 168) {
     return "The correction preview window must be 1–168 hours.";
   }
+  const lookback = Number(config.holdingFundsFirstAccrualLookbackHours);
+  if (!Number.isInteger(lookback) || lookback < 1 || lookback > 168) {
+    return "The first award look-back must be 1–168 hours.";
+  }
+  const interval = Number(config.holdingBackfillSampleIntervalHours);
+  if (!Number.isInteger(interval) || interval < 1 || interval > 24) {
+    return "The backfill sample interval must be 1–24 hours.";
+  }
+  const backfillTtl = Number(config.holdingBackfillPreviewTtlHours);
+  if (!Number.isInteger(backfillTtl) || backfillTtl < 1 || backfillTtl > 168) {
+    return "The backfill preview window must be 1–168 hours.";
+  }
+  return null;
+}
+
+/**
+ * A setting that saves but is likely a mistake, or null: with both routes
+ * off, no saver who was never paid is ever found again.
+ */
+export function pointsConfigWarning(
+  config: PointsEarningConfig,
+): string | null {
+  if (
+    config.holdingFundsEnabled &&
+    !config.holdingFundsDiscoveryAccountsEnabled &&
+    !config.holdingFundsDiscoverySubgraphEnabled
+  ) {
+    return "Both ways of finding new savers are off: only savers already paid will earn holding points.";
+  }
   return null;
 }
 
@@ -170,6 +234,10 @@ const SKIP_LABEL: Record<string, string> = {
   unreadable: "History unreadable",
   before_opt_in: "Before rewards opt-in",
   nothing_owed: "Paid right",
+  not_opted_in: "Not opted in",
+  nothing_uncovered: "Every hour paid",
+  nothing_held: "Held nothing counted",
+  shared_wallet: "Wallet shared with another user",
 };
 
 export function skipLabel(reason: string): string {
@@ -216,6 +284,7 @@ export function parseUserIds(raw: string): {
 const REWARD_TYPE_LABEL: Record<string, string> = {
   holding_deposited_funds: "Holding savings",
   holding_points_correction: "Holding savings correction",
+  holding_points_backfill: "Holding savings (missed hours)",
   holding_card_balance: "Holding card balance",
   card_spend: "Card spend",
   swap: "Swaps",
@@ -257,4 +326,32 @@ export function correctionConfirmPhrase(awards: number): string {
 
 export function correctionPhraseMatches(typed: string, awards: number) {
   return typed.trim().toUpperCase() === correctionConfirmPhrase(awards);
+}
+
+// --- Backfill runs -------------------------------------------------------------
+
+export const BACKFILL_AUDIENCE_LABEL: Record<HoldingBackfillAudience, string> =
+  {
+    savers: "Opted-in users with savings now",
+    all_opted_in: "Every opted-in user with a wallet",
+    named: "Named users",
+  };
+
+/** How far a working backfill has got, in percent. */
+export function backfillProgress(run: HoldingBackfillRun): number {
+  const [done, total] =
+    run.status === "confirming"
+      ? [run.itemsCredited + run.itemsAlreadyCovered, run.itemsOwed]
+      : [run.usersProcessed, run.usersTotal];
+  if (total <= 0) return run.status === "running" ? 0 : 100;
+  return Math.min(100, Math.floor((done / total) * 100));
+}
+
+/** What the admin types to confirm crediting a backfill. */
+export function backfillConfirmPhrase(gaps: number): string {
+  return `BACKFILL ${gaps}`;
+}
+
+export function backfillPhraseMatches(typed: string, gaps: number) {
+  return typed.trim().toUpperCase() === backfillConfirmPhrase(gaps);
 }
