@@ -352,8 +352,9 @@ export default function RecheckWirexDialog({
                 <div className="flex gap-2 rounded-md border border-gray-200 bg-gray-50 p-3 text-xs text-gray-700">
                   <Bell className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" />
                   <span>
-                    Confirming tells the user Wirex&apos;s decision, the same
-                    push and email they would have had from Wirex&apos;s update.
+                    Confirming tries to tell the user Wirex&apos;s decision: the
+                    push they would have had from Wirex&apos;s update, and an
+                    email when we have their address.
                   </span>
                 </div>
               ) : null}

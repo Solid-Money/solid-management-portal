@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatWaitMinutes } from "@/lib/wirex-recheck";
+import { formatWaitMinutes, settingsSaveWarning } from "@/lib/wirex-recheck";
 
 describe("formatWaitMinutes", () => {
   it("reads minutes under an hour as minutes", () => {
@@ -30,5 +30,32 @@ describe("formatWaitMinutes", () => {
 
   it("drops a fraction rather than printing it", () => {
     expect(formatWaitMinutes(90.7)).toBe("1 h 30 min");
+  });
+});
+
+describe("settingsSaveWarning", () => {
+  it("has nothing to say about a save that was audited", () => {
+    expect(
+      settingsSaveWarning({ auditRecorded: true, warning: null }),
+    ).toBeNull();
+  });
+
+  it("has nothing to say to a server that predates the audit outcome", () => {
+    expect(settingsSaveWarning({})).toBeNull();
+  });
+
+  it("passes on the server's warning for a save with no audit entry", () => {
+    expect(
+      settingsSaveWarning({
+        auditRecorded: false,
+        warning: "Saved, but not audited.",
+      }),
+    ).toBe("Saved, but not audited.");
+  });
+
+  it("still warns when a save was not audited but the server gave no wording", () => {
+    expect(settingsSaveWarning({ auditRecorded: false })).toBe(
+      "The settings were saved, but the audit entry could not be written; note this change on the ticket.",
+    );
   });
 });

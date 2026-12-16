@@ -14,7 +14,10 @@ import {
 } from "@/hooks/use-general-config";
 import { describeApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/utils";
-import { formatWaitMinutes as formatWait } from "@/lib/wirex-recheck";
+import {
+  formatWaitMinutes as formatWait,
+  settingsSaveWarning,
+} from "@/lib/wirex-recheck";
 import type {
   UpdateWirexRecheckConfig,
   WirexRecheckConfig,
@@ -81,7 +84,8 @@ export function WirexRecheckSection() {
     <div className="space-y-6">
       {error ? (
         <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-          Could not refresh the users waiting on Wirex. Showing the last loaded list.
+          Could not refresh the users waiting on Wirex. Showing the last loaded
+          list.
         </div>
       ) : null}
       <WirexRecheckSettings config={data} />
@@ -112,9 +116,19 @@ function WirexRecheckSettings({ config }: { config: WirexRecheckConfig }) {
       return;
     }
     update.mutate(edits, {
-      onSuccess: () => {
+      onSuccess: (saved) => {
         setEdits({});
-        toast.success("Wirex re-check settings saved.");
+        const warning = settingsSaveWarning(saved);
+        if (warning) {
+          // The edit is saved but has no audit entry. Stays until the admin
+          // closes it: this is the only place that is said.
+          toast.warning(warning, {
+            duration: Number.POSITIVE_INFINITY,
+            closeButton: true,
+          });
+        } else {
+          toast.success("Wirex re-check settings saved.");
+        }
       },
       // The API layer has already shown the server's reason as a toast.
       onError: (err) => console.warn(describeApiError(err)),
@@ -133,8 +147,8 @@ function WirexRecheckSettings({ config }: { config: WirexRecheckConfig }) {
       <p className="text-xs text-gray-500">
         In force: users are listed once they have waited{" "}
         <strong>{formatWait(resolved.waitingAfterMinutes)}</strong> since we
-        registered them with Wirex, up to{" "}
-        <strong>{resolved.listLimit}</strong> at a time, longest waiting first.
+        registered them with Wirex, up to <strong>{resolved.listLimit}</strong>{" "}
+        at a time, longest waiting first.
       </p>
 
       <div className="divide-y divide-gray-100 rounded-lg border border-gray-200 bg-white">
@@ -305,7 +319,9 @@ function WirexWaitingList({ config }: { config: WirexRecheckConfig }) {
                   <td className="px-3 py-2 text-xs">
                     <div className="space-y-1">
                       <Badge
-                        variant={user.sendsUserBackToVerify ? "warning" : "muted"}
+                        variant={
+                          user.sendsUserBackToVerify ? "warning" : "muted"
+                        }
                       >
                         {humanize(user.kycStatus)}
                       </Badge>

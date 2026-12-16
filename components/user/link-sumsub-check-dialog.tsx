@@ -12,7 +12,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { linkSumsubCheck, previewSumsubLink } from "@/lib/api";
+import {
+  describeApiError,
+  linkSumsubCheck,
+  previewSumsubLink,
+} from "@/lib/api";
 import { formatDateTime } from "@/lib/utils";
 import type { SumsubLinkOutcome, SumsubLinkPreview } from "@/types";
 import { Badge } from "@/components/ui/badge";
@@ -121,7 +125,17 @@ export default function LinkSumsubCheckDialog({
       return (await linkSumsubCheck(userId, token, trimmedReason)).data.data;
     },
     onSuccess: (result) => {
-      if (result.wirexForward === "failed" || result.wirexForward === "missing_identity") {
+      if (result.auditRecorded === false) {
+        // Linked, but the audit entry was not settled: that stays on screen
+        // until the admin closes it, so it gets noted on the ticket.
+        toast.warning(result.message, {
+          duration: Number.POSITIVE_INFINITY,
+          closeButton: true,
+        });
+      } else if (
+        result.wirexForward === "failed" ||
+        result.wirexForward === "missing_identity"
+      ) {
         toast.warning(result.message);
       } else {
         toast.success(result.message);
@@ -141,10 +155,23 @@ export default function LinkSumsubCheckDialog({
       });
       void queryClient.invalidateQueries({ queryKey: ["user-card", userId] });
     },
-    onError: () => {
+    onError: (error) => {
       // The API layer already shows the server's message as a toast. The
       // usual refusal is "changed since the preview", so take a fresh one and
       // keep the dialog — and the typed reason — open.
+      // A refusal is audited too. When that entry could not be written the
+      // server says so in the message; that part stays on screen until the
+      // admin closes it, since the error toast goes on its own.
+      if (/audit entry could not be written/i.test(describeApiError(error))) {
+        toast.warning(
+          "This refused link could not be written to the audit log. Note it on the ticket.",
+          {
+            id: "sumsub-link-refusal-audit",
+            duration: Number.POSITIVE_INFINITY,
+            closeButton: true,
+          },
+        );
+      }
       void preview.refetch();
     },
   });

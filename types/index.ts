@@ -5102,6 +5102,11 @@ export interface SumsubLinkResult {
     | null;
   wirexUserId: string | null;
   message: string;
+  /**
+   * False when the link is saved but its audit entry could not be settled;
+   * `message` then says so. Missing from servers that predate it.
+   */
+  auditRecorded?: boolean;
 }
 
 /**
@@ -5146,6 +5151,14 @@ export interface WirexRecheckConfig {
   settings: WirexRecheckSetting[];
   resolved: WirexRecheckResolved;
   waiting: WirexWaitingUser[];
+  /**
+   * On a save's answer only: false when the edit was saved but its audit
+   * entry could not be written; `warning` then says so. Missing from servers
+   * that predate it.
+   */
+  auditRecorded?: boolean;
+  /** On a save's answer only: what the admin should act on; null when nothing. */
+  warning?: string | null;
 }
 
 /** A whole number sets it; null hands it back to the environment. */
@@ -5190,7 +5203,10 @@ export interface WirexRecheckResult {
   changed: boolean;
   kycStatus: string | null;
   wirexVerificationStatus: string | null;
-  /** Whether the user was actually sent the decision. */
+  /**
+   * Whether the decision push was handed to the notifications service: not
+   * that it reached the user's phone.
+   */
   notifiedUser: boolean;
   /** False when the audit entry could not be written; the message says so. */
   auditRecorded?: boolean;
