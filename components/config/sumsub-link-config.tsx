@@ -72,24 +72,32 @@ function humanize(value: string | null | undefined): string {
  * preview and a confirm, so nobody needs engineering to unstick them.
  */
 export function SumsubLinkSection() {
-  const { data, isLoading, error } = useSumsubLinkConfig();
+  const { data, error } = useSumsubLinkConfig();
 
-  if (isLoading) {
+  if (!data) {
+    if (error) {
+      return (
+        <div className="rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          Could not load the Sumsub check settings.
+        </div>
+      );
+    }
     return (
       <div className="flex h-32 items-center justify-center">
         <Loader2 className="h-5 w-5 animate-spin text-gray-400" aria-hidden />
       </div>
     );
   }
-  if (error || !data) {
-    return (
-      <div className="rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-        Could not load the Sumsub check settings.
-      </div>
-    );
-  }
+  // A failed background refresh keeps what is loaded on screen: unmounting
+  // here would drop a half-made edit and close an open dialog with its
+  // typed reason.
   return (
     <div className="space-y-6">
+      {error ? (
+        <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          Could not refresh the Sumsub check settings. Showing the last loaded values.
+        </div>
+      ) : null}
       <SumsubLinkSettings config={data} />
       <SumsubLinkCandidates config={data} />
     </div>

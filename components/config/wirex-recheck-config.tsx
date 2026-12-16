@@ -58,24 +58,32 @@ function humanize(value: string | null | undefined): string {
  * records it on confirmation, so nobody needs engineering to unstick them.
  */
 export function WirexRecheckSection() {
-  const { data, isLoading, error } = useWirexRecheckConfig();
+  const { data, error } = useWirexRecheckConfig();
 
-  if (isLoading) {
+  if (!data) {
+    if (error) {
+      return (
+        <div className="rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          Could not load the users waiting on Wirex.
+        </div>
+      );
+    }
     return (
       <div className="flex h-32 items-center justify-center">
         <Loader2 className="h-5 w-5 animate-spin text-gray-400" aria-hidden />
       </div>
     );
   }
-  if (error || !data) {
-    return (
-      <div className="rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-        Could not load the users waiting on Wirex.
-      </div>
-    );
-  }
+  // A failed background refresh keeps what is loaded on screen: unmounting
+  // here would drop a half-made edit and close an open dialog with its
+  // typed reason.
   return (
     <div className="space-y-6">
+      {error ? (
+        <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          Could not refresh the users waiting on Wirex. Showing the last loaded list.
+        </div>
+      ) : null}
       <WirexRecheckSettings config={data} />
       <WirexWaitingList config={data} />
     </div>

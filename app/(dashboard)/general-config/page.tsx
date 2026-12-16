@@ -71,17 +71,16 @@ export default function GeneralConfigPage() {
         </ConfigSection>
       ) : null}
 
-      {data?.rainSunset ? (
-        <ConfigSection
-          id="sumsub-link"
-          title="Existing Sumsub checks"
-          description="Rain users whose move to Wirex waits on a Sumsub check they already had"
-          icon={<Link2 className="h-5 w-5 text-indigo-600" />}
-          defaultOpen
-        >
-          <SumsubLinkSection />
-        </ConfigSection>
-      ) : null}
+      {/* Its own read: shown even when the general settings above fail. */}
+      <ConfigSection
+        id="sumsub-link"
+        title="Existing Sumsub checks"
+        description="Rain users whose move to Wirex waits on a Sumsub check they already had"
+        icon={<Link2 className="h-5 w-5 text-indigo-600" />}
+        defaultOpen
+      >
+        <SumsubLinkSection />
+      </ConfigSection>
 
       {/* Its own read, like the Sumsub block: a failure here leaves the rest
           of the page working. */}
