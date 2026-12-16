@@ -181,7 +181,10 @@ describe("small amounts on the chart", () => {
     expect(axisMax([0.05])).toBe(0.06);
     expect(axisMax([0.37])).toBe(0.4);
     expect(axisMax([0.99])).toBe(1);
-    for (const top of [0.004, 0.01, 0.03, 0.05, 0.08, 0.11, 0.37, 0.5, 0.99]) {
+    expect(axisMax([0.1])).toBe(0.1);
+    expect(axisMax([0.999])).toBe(1);
+    expect(axisMax([0.11])).toBe(0.2);
+    for (const top of [0.004, 0.01, 0.03, 0.05, 0.08, 0.1, 0.11, 0.25, 0.37, 0.5, 0.99, 0.999]) {
       const halfCents = (axisMax([top]) / 2) * 100;
       expect(Math.abs(halfCents - Math.round(halfCents))).toBeLessThan(1e-9);
       expect(axisMax([top])).toBeGreaterThanOrEqual(top);

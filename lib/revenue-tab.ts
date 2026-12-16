@@ -257,7 +257,9 @@ export function axisMax(values: number[]): number {
   if (max < 1) {
     const centsMax = Math.max(Math.ceil(max * 100 - 1e-9), 2);
     const tens = 10 ** Math.floor(Math.log10(centsMax));
-    const even = [2, 4, 6, 8, 10].find((s) => s * tens >= centsMax) ?? 10;
+    // From ten cents up every step halves to whole cents; below that only the even ones do.
+    const steps = tens >= 10 ? [1, 2, 3, 4, 5, 6, 8, 10] : [2, 4, 6, 8, 10];
+    const even = steps.find((s) => s * tens >= centsMax) ?? 10;
     return (even * tens) / 100;
   }
   const magnitude = 10 ** Math.floor(Math.log10(max));
