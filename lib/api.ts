@@ -29,6 +29,8 @@ import {
   RelinkCardRequest,
   RelinkCardResult,
   ClearActivationFailureResult,
+  CardCountryExceptionChange,
+  CardCountryExceptionState,
   RainRtfStatus,
   SafeRecoveryAdminUser,
   IssueTierTrialRequest,
@@ -356,6 +358,21 @@ export const relinkUserCard = (userId: string, request: RelinkCardRequest) =>
   api.post<{ data: RelinkCardResult }>(
     `/admin/v1/users/${userId}/card/relink`,
     request,
+  );
+
+export const getCardCountryException = (userId: string) =>
+  api.get<{ data: CardCountryExceptionState }>(
+    `/admin/v1/users/${userId}/card/country-exception`,
+    { quietErrors: true },
+  );
+
+export const changeCardCountryException = (
+  userId: string,
+  { action, ...input }: CardCountryExceptionChange,
+) =>
+  api.post<{ data: { success: boolean } }>(
+    `/admin/v1/users/${userId}/card/country-exception/${action}`,
+    input,
   );
 
 /**
