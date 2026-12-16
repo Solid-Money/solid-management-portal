@@ -95,6 +95,9 @@ import {
   CashbackBandsPreview,
   CashbackBandsPreviewRequest,
   CashbackBandsUserView,
+  HoldingCorrectionItemPage,
+  HoldingCorrectionRun,
+  StartHoldingCorrection,
 } from "@/types";
 
 declare module "axios" {
@@ -1667,3 +1670,43 @@ export const settleTierRefundPaid = (
   );
 
 export default api;
+
+// --- Config → Rewards: Holding points correction ---------------------------
+
+const HOLDING_CORRECTIONS = "/admin/v1/points/holding-corrections";
+
+/** Recent holding points corrections, newest first. */
+export const listHoldingCorrections = () =>
+  api.get<{ data: HoldingCorrectionRun[] }>(HOLDING_CORRECTIONS);
+
+export const getHoldingCorrection = (runId: string) =>
+  api.get<{ data: HoldingCorrectionRun }>(`${HOLDING_CORRECTIONS}/${runId}`);
+
+/** The awards a correction found short, most points first. */
+export const getHoldingCorrectionItems = (
+  runId: string,
+  params: { page: number; pageSize: number },
+) =>
+  api.get<{ data: HoldingCorrectionItemPage }>(
+    `${HOLDING_CORRECTIONS}/${runId}/items`,
+    { params },
+  );
+
+/**
+ * Start a preview: what holding awards paid in the window fell short. Runs in
+ * the background and credits nothing; poll the run.
+ */
+export const startHoldingCorrection = (body: StartHoldingCorrection) =>
+  api.post<{ data: HoldingCorrectionRun }>(
+    `${HOLDING_CORRECTIONS}/preview`,
+    body,
+  );
+
+/**
+ * Credit a ready preview, each award at most once. The admin identity comes
+ * from the Firebase token server-side.
+ */
+export const confirmHoldingCorrection = (runId: string) =>
+  api.post<{ data: HoldingCorrectionRun }>(
+    `${HOLDING_CORRECTIONS}/${runId}/confirm`,
+  );

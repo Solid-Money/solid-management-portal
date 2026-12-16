@@ -272,7 +272,8 @@ const CONFIG_ENTRIES: SearchEntry[] = [
   ...(
     [
       ["tier-thresholds", "Tier thresholds", ["levels", "points needed"]],
-      ["points-earning", "Points earning", ["points", "earn rate"]],
+      ["points-earning", "Points earning", ["points", "earn rate", "holding points", "counted vaults", "sofuse", "soeth"]],
+      ["holding-points-correction", "Holding points correction", ["points", "holding points", "correction", "backfill", "sofuse", "soeth", "vault rate", "preview", "confirm"]],
       ["referral-system", "Referral system", ["referral rewards", "invite"]],
       ["referral-cashback", "Referral cashback program", ["referrer cashback"]],
       ["card-cashback", "Cashback on card transactions", ["cashback rate", "card rewards"]],

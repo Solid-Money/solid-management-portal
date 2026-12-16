@@ -13,6 +13,7 @@ import {
 import { AlertTriangle } from "lucide-react";
 import { AnalyticsKpiCard } from "@/components/analytics/kpi-card";
 import { MetricLabel } from "@/components/analytics/metric-label";
+import { rewardTypeLabel } from "@/lib/holding-points";
 import { NotInstrumented } from "@/components/analytics/not-instrumented";
 import { Panel } from "@/components/analytics/panel";
 import { useRewardsOwed } from "@/hooks/use-analytics";
@@ -307,7 +308,9 @@ export function RewardsOwedView() {
                 <tbody className="divide-y divide-gray-100">
                   {points.byType.map((row) => (
                     <tr key={row.type}>
-                      <td className="py-2 pr-4 text-gray-900">{row.type}</td>
+                      <td className="py-2 pr-4 text-gray-900" title={row.type}>
+                        {rewardTypeLabel(row.type)}
+                      </td>
                       <td className="py-2 pr-4 text-right text-gray-700">
                         {formatNumber(row.points, 0, 0)}
                       </td>
