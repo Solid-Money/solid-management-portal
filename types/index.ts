@@ -5762,3 +5762,85 @@ export interface SafeRecoveryAdminUser {
   /** Path in the app where the user moves the funds. */
   appPath: string;
 }
+
+/** A Wirex bank account's status, as Wirex reports it. */
+export type WirexBankAccountStatus =
+  | "Pending"
+  | "Active"
+  | "Failed"
+  | "Blocked"
+  | "Closed";
+
+/** One Wirex bank account, as last read from Wirex. */
+export interface WirexBankAccountAdminView {
+  /** Wirex's rail: `Sepa` (EUR IBAN), `Ach` (USD), … */
+  accountType: string;
+  currency: string;
+  /** A Wirex status; a string so a status Wirex adds still shows. */
+  status: WirexBankAccountStatus | string;
+  /** What the status was before its last change, if it changed. */
+  previousStatus?: string;
+  /** Whether the account has the details to receive money. */
+  canReceive: boolean;
+  /** Last four of the IBAN or account number; never the whole thing. */
+  last4?: string;
+  wirexAccountId: string;
+  /** When Wirex was last asked about this account. */
+  statusCheckedAt?: string;
+  /** When the status last changed (or the account was first seen). */
+  statusChangedAt?: string;
+  createdAt?: string;
+}
+
+export type WirexBankAccountWatchReason = "kyc_approved" | "activation";
+
+export type WirexBankAccountWatchState =
+  | "polling"
+  | "awaiting_provider"
+  | "done"
+  | "failed"
+  | "ended"
+  | "needs_user"
+  | "unavailable"
+  | "not_routed"
+  | "expired";
+
+/**
+ * A rail being read from Wirex until it gives a final answer: after KYC
+ * approval (SEPA) or after the user asked for the account.
+ */
+export interface WirexBankAccountWatchAdminView {
+  accountType: string;
+  reason: WirexBankAccountWatchReason | string;
+  state: WirexBankAccountWatchState | string;
+  startedAt?: string;
+  /** The watch gives up after this. */
+  deadline?: string;
+  nextCheckAt?: string;
+  attempts: number;
+  lastCheckedAt?: string;
+  lastAccountStatus?: string;
+  lastCapabilityStatus?: string;
+  lastError?: string;
+  finishedAt?: string;
+}
+
+/** What `users/:id/wirex-bank-accounts` returns. */
+export interface WirexBankAccountsAdminState {
+  userId: string;
+  accounts: WirexBankAccountAdminView[];
+  watches: WirexBankAccountWatchAdminView[];
+}
+
+/** What `users/:id/wirex-bank-accounts/refresh` returns. */
+export interface WirexBankAccountsAdminRefresh {
+  /** Whether Wirex could be read. */
+  ok: boolean;
+  /** Why not, when it could not. */
+  error?: string;
+  /** Whether Wirex serves this user's virtual account today. */
+  routed?: boolean;
+  /** How many accounts Wirex listed. */
+  listed?: number;
+  state: WirexBankAccountsAdminState;
+}
