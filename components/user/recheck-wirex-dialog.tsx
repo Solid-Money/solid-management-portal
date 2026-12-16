@@ -6,7 +6,11 @@ import { Ban, Bell, Info, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
 import { WIREX_RECHECK_QUERY_KEY } from "@/hooks/use-general-config";
-import { previewWirexRecheck, recheckWirexStatus } from "@/lib/api";
+import {
+  describeApiError,
+  previewWirexRecheck,
+  recheckWirexStatus,
+} from "@/lib/api";
 import { formatDateTime } from "@/lib/utils";
 import type { WirexRecheckPreview } from "@/types";
 import { Badge } from "@/components/ui/badge";
@@ -124,7 +128,12 @@ export default function RecheckWirexDialog({
           !result.notifiedUser) ||
         (!result.changed && preview.data?.keepsRecordedDecision === true);
       if (needsFollowUp) {
-        toast.warning(result.message, { duration: 15000 });
+        // Stays until the admin closes it: the dialog closes now, and this is
+        // the only place the follow-up is said.
+        toast.warning(result.message, {
+          duration: Number.POSITIVE_INFINITY,
+          closeButton: true,
+        });
       } else if (result.changed) {
         toast.success(result.message);
       } else {
@@ -146,10 +155,24 @@ export default function RecheckWirexDialog({
         queryKey: ["user-rain-sunset", userId],
       });
     },
-    onError: () => {
+    onError: (error) => {
       // The API layer already shows the server's message as a toast. The
       // usual refusal is "changed since the preview", so take a fresh one and
       // keep the dialog — and the typed reason — open.
+      //
+      // A refusal is audited too. When that entry could not be written the
+      // server says so in the message; that part stays on screen until the
+      // admin closes it, since the error toast goes on its own.
+      if (/audit entry could not be written/i.test(describeApiError(error))) {
+        toast.warning(
+          "This refused re-check could not be written to the audit log. Note it on the ticket.",
+          {
+            id: "wirex-recheck-refusal-audit",
+            duration: Number.POSITIVE_INFINITY,
+            closeButton: true,
+          },
+        );
+      }
       void preview.refetch();
     },
   });
