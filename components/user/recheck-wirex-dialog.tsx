@@ -114,7 +114,18 @@ export default function RecheckWirexDialog({
       return (await recheckWirexStatus(userId, token, trimmedReason)).data.data;
     },
     onSuccess: (result) => {
-      if (result.changed) {
+      // Something is left for the admin to do: note the re-check on the ticket
+      // when the audit entry was not written, tell the user a decision they
+      // were not sent, or ask Wirex about a decision it no longer reports.
+      const needsFollowUp =
+        result.auditRecorded === false ||
+        (result.changed &&
+          preview.data?.notifiesUser === true &&
+          !result.notifiedUser) ||
+        (!result.changed && preview.data?.keepsRecordedDecision === true);
+      if (needsFollowUp) {
+        toast.warning(result.message, { duration: 15000 });
+      } else if (result.changed) {
         toast.success(result.message);
       } else {
         toast.info(result.message);
@@ -204,7 +215,9 @@ export default function RecheckWirexDialog({
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
                 {wirexStatus ? (
-                  <Badge variant={wirexStatus.variant}>{wirexStatus.label}</Badge>
+                  <Badge variant={wirexStatus.variant}>
+                    {wirexStatus.label}
+                  </Badge>
                 ) : null}
                 {data.changes ? (
                   <Badge variant="warning">Our record is behind</Badge>
@@ -299,13 +312,13 @@ export default function RecheckWirexDialog({
 
               {row?.heldUpdate ? (
                 <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-                  An update from Wirex (&ldquo;{row.heldUpdate.verificationStatus}
+                  An update from Wirex (&ldquo;
+                  {row.heldUpdate.verificationStatus}
                   &rdquo;
                   {row.heldUpdate.receivedAt
                     ? `, ${formatDateTime(row.heldUpdate.receivedAt)}`
                     : ""}
-                  ) arrived before the registration was saved and is still
-                  held.
+                  ) arrived before the registration was saved and is still held.
                   {data.changes
                     ? " Confirming records Wirex’s current answer and clears it."
                     : null}
@@ -317,8 +330,7 @@ export default function RecheckWirexDialog({
                   <Bell className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" />
                   <span>
                     Confirming tells the user Wirex&apos;s decision, the same
-                    push and email they would have had from Wirex&apos;s
-                    update.
+                    push and email they would have had from Wirex&apos;s update.
                   </span>
                 </div>
               ) : null}

@@ -5178,6 +5178,8 @@ export interface WirexRecheckPreview {
   wirexVerificationStatusAfter: string | null;
   changes: boolean;
   notifiesUser: boolean;
+  /** Our record holds a decision that Wirex no longer reports; it is kept. */
+  keepsRecordedDecision?: boolean;
   summary: string;
   blocker: string | null;
   previewToken: string | null;
@@ -5188,7 +5190,10 @@ export interface WirexRecheckResult {
   changed: boolean;
   kycStatus: string | null;
   wirexVerificationStatus: string | null;
+  /** Whether the user was actually sent the decision. */
   notifiedUser: boolean;
+  /** False when the audit entry could not be written; the message says so. */
+  auditRecorded?: boolean;
   message: string;
 }
 
