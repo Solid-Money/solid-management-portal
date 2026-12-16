@@ -4719,6 +4719,107 @@ export interface PartialRefundRestoreResult {
   users: number;
 }
 
+/** One cashback row a payout marked as sending and stopped on, as Config → Bulk lists it. */
+export interface StuckSendRow {
+  id: string;
+  userId: string;
+  username?: string;
+  email?: string;
+  transactionId: string;
+  merchantName?: string;
+  currency: "USD" | "EUR";
+  token: "soUSD" | "soEUR";
+  /** What the payout was sending, in vault shares, before debts. */
+  shares: string | null;
+  /** `shares` at today's vault rate, in the row's currency. */
+  valueApprox: number | null;
+  status: string;
+  /** When the payout marked it, right before its broadcast. */
+  markedAt: string;
+  /** A hash a payout already wrote on it: sent, never recorded. */
+  parkedTxHash: string | null;
+  parkedChainId: number | null;
+  /** Debts the payout took off it and has not given back. */
+  pendingDebts: number;
+  lastError?: string;
+}
+
+export interface StuckSendList {
+  rows: StuckSendRow[];
+  total: number;
+  truncated: boolean;
+  summary: { users: number; valueApproxUsd: number; valueApproxEur: number };
+  /** The rules the check applies. */
+  rules: {
+    staleAfterMinutes: number;
+    releaseAfterHours: number;
+    windowHours: number;
+  };
+  generatedAt: string;
+}
+
+export type StuckSendOutcome = "sent" | "not_sent" | "unclear";
+export type StuckSendAction = "close_paid" | "release";
+
+/** One transfer from the payout wallet to the user that the check found. */
+export interface StuckSendTransfer {
+  txHash: string;
+  chainId: number;
+  chain: string;
+  token: "soUSD" | "soEUR";
+  amount: string;
+  at: string;
+  blockNumber: number;
+  /** Another cashback row it is recorded on. */
+  recordedOn: string | null;
+  /** Exactly what this payout would have sent. */
+  exactAmount: boolean;
+}
+
+/** What the chain shows for one stuck row, and what Confirm would do. */
+export interface StuckSendPreview {
+  cashbackId: string;
+  userId: string;
+  username?: string;
+  email?: string;
+  transactionId: string;
+  merchantName?: string;
+  currency: "USD" | "EUR";
+  token: "soUSD" | "soEUR";
+  status: string;
+  markedAt: string;
+  shares: string | null;
+  expectedAmount: string | null;
+  debtsTaken: string | null;
+  payoutWallet: string | null;
+  userAddress: string | null;
+  searched: {
+    chainId: number;
+    chain: string;
+    token: "soUSD" | "soEUR";
+    fromBlock: number;
+    toBlock: number;
+    pending: number;
+  }[];
+  transfers: StuckSendTransfer[];
+  outcome: StuckSendOutcome;
+  action: StuckSendAction | null;
+  transfer: StuckSendTransfer | null;
+  reasons: string[];
+  /** The vault rate a close writes (today's). */
+  rate: string | null;
+  confirmation: string | null;
+  checkedAt: string;
+}
+
+export interface StuckSendResolveResult {
+  cashbackId: string;
+  action: StuckSendAction;
+  status: string;
+  txHash: string | null;
+  chainId: number | null;
+}
+
 /** One activated tier trial and the cashback terms its tier grants today. */
 export interface TrialCashbackWindow {
   trialId: string;
