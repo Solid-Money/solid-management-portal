@@ -2,8 +2,15 @@
 
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Gavel, Loader2, RefreshCw } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Gavel,
+  Loader2,
+  RefreshCw,
+} from "lucide-react";
 
+import ActionsTable from "@/components/liquidations/actions-table";
 import PositionDetail from "@/components/liquidations/position-detail";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,30 +30,41 @@ import {
   formatCountdown,
   formatHealth,
   getLiquidations,
+  units,
   usd,
+  waitingProposals,
 } from "@/lib/liquidations";
 import { chainName } from "@/lib/withdraw-queues";
-import { formatDateTime, formatUsd } from "@/lib/utils";
+import { CopyableValue } from "@/components/ui/copy-button";
+import { formatDateTime, formatUsd, getExplorerAddressUrl } from "@/lib/utils";
 import type { LiquidationState } from "@/types/liquidations";
 
 /** The solver reads every two minutes; refresh a little faster than that. */
 const REFRESH_MS = 60_000;
+/** While a proposal waits for signatures, follow it more closely. */
+const WAITING_REFRESH_MS = 15_000;
+
+type Tab = LiquidationState | "history";
 
 /**
  * Card credit loans on the cash cores (Fuse v2, Base v2, Base v3): their
  * health, the 24-hour grace clock, and the liquidation each would take.
  *
- * Phase 1 only watches. The solver service stamps the grace clock with
- * `pokeHealth` when its keeper is on, and prices a plan for every loan under
- * 1.0; proposing that plan to the Liquidation Safe comes next.
+ * The solver service stamps the grace clock with `pokeHealth` when its keeper
+ * is on and prices a plan for every loan under 1.0. An operator proposes a
+ * liquidatable loan's plan to the Liquidation Safe on its chain; two owners
+ * sign and execute it in the Safe app, and the page follows it from there.
  */
 export default function LiquidationsPage() {
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["liquidations"],
     queryFn: getLiquidations,
-    refetchInterval: REFRESH_MS,
+    refetchInterval: (query) =>
+      query.state.data?.actions.some((action) => action.status === "proposed")
+        ? WAITING_REFRESH_MS
+        : REFRESH_MS,
   });
-  const [tab, setTab] = useState<LiquidationState | null>(null);
+  const [tab, setTab] = useState<Tab | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const now = useNow();
 
@@ -57,12 +75,31 @@ export default function LiquidationsPage() {
     return result;
   }, [data]);
 
-  // Open on the most urgent tab that has anything in it.
-  const activeTab: LiquidationState =
-    tab ?? STATE_TABS.find((state) => counts[state] > 0) ?? "healthy";
-  const rows = (data?.positions ?? []).filter((p) => p.state === activeTab);
+  // Open on the most urgent tab that has anything in it, then stay there:
+  // a refresh that brings a loan into a more urgent state must not move the
+  // view (and close the row an operator is reading).
+  const firstTab: LiquidationState =
+    STATE_TABS.find((state) => counts[state] > 0) ?? "healthy";
+  if (data && tab === null) setTab(firstTab);
+  const activeTab: Tab = tab ?? firstTab;
+  const rows =
+    activeTab === "history"
+      ? []
+      : (data?.positions ?? []).filter((p) => p.state === activeTab);
   const coreLabel = (key: string) =>
     data?.cores.find((core) => core.key === key)?.label ?? key;
+  const waiting = waitingProposals(data?.actions ?? []);
+  const settled = (data?.actions ?? []).filter(
+    (action) => action.status !== "proposed",
+  );
+  // The largest float a liquidatable loan on each chain would need.
+  const largestPlan = (chainId: number) =>
+    Math.max(
+      0,
+      ...(data?.positions ?? [])
+        .filter((p) => p.chainId === chainId && p.state === "liquidatable")
+        .map((p) => usd(p.plan?.floatUsd)),
+    );
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 pb-16">
@@ -72,16 +109,26 @@ export default function LiquidationsPage() {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-bold text-gray-900">Liquidations</h1>
-              <Badge variant="muted">Read-only</Badge>
+              {data && !data.proposalsEnabled ? (
+                <Badge variant="muted">
+                  Read-only: {data.proposalsDisabledReason ?? "proposals off"}
+                </Badge>
+              ) : null}
+              {data && !data.canAct ? (
+                <Badge variant="muted">View only</Badge>
+              ) : null}
               {data && !data.keeperEnabled ? (
-                <Badge variant="warning">Keeper off: grace clocks not stamped</Badge>
+                <Badge variant="warning">
+                  Keeper off: grace clocks not stamped
+                </Badge>
               ) : null}
             </div>
             <p className="mt-1 max-w-3xl text-sm text-gray-500">
               Every card credit loan and where it stands against its sell line.
               A loan under 1.0 waits 24 hours from its grace stamp before part
               of it can be sold; the plan shows what a liquidation would take,
-              lowest (1 + bonus) × threshold first, aiming for health 1.10.
+              lowest (1 + bonus) × threshold first, aiming for health 1.10. A
+              proposal goes to the Liquidation Safe, where two owners sign it.
             </p>
           </div>
         </div>
@@ -123,7 +170,9 @@ export default function LiquidationsPage() {
             {data.cores.map((core) => (
               <div key={core.key} className="rounded-lg border bg-white p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-gray-900">{core.label}</span>
+                  <span className="font-semibold text-gray-900">
+                    {core.label}
+                  </span>
                   {core.liquidationsPaused ? (
                     <Badge variant="warning">Liquidations paused</Badge>
                   ) : null}
@@ -131,10 +180,14 @@ export default function LiquidationsPage() {
                 <dl className="mt-2 grid grid-cols-2 gap-y-1 text-sm">
                   <dt className="text-gray-500">Debt</dt>
                   <dd className="text-right font-medium">
-                    {core.totalDebtUsd ? formatUsd(usd(core.totalDebtUsd)) : "—"}
+                    {core.totalDebtUsd
+                      ? formatUsd(usd(core.totalDebtUsd))
+                      : "—"}
                   </dd>
                   <dt className="text-gray-500">Open loans</dt>
-                  <dd className="text-right font-medium">{core.openLoanCount}</dd>
+                  <dd className="text-right font-medium">
+                    {core.openLoanCount}
+                  </dd>
                   <dt className="text-gray-500">Ever borrowed</dt>
                   <dd className="text-right">{core.borrowerCount}</dd>
                 </dl>
@@ -151,9 +204,94 @@ export default function LiquidationsPage() {
                     Last read failed: {core.error}
                   </p>
                 ) : null}
+                {core.liquidator.ready ? (
+                  <p className="mt-2 text-xs text-emerald-700">
+                    Liquidator ready
+                  </p>
+                ) : (
+                  <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs text-gray-500">
+                    {core.liquidator.problems.map((problem) => (
+                      <li key={problem}>{problem}</li>
+                    ))}
+                  </ul>
+                )}
               </div>
             ))}
           </div>
+
+          {data.safes.length > 0 ? (
+            <div className="grid gap-3 md:grid-cols-2">
+              {data.safes.map((safe) => {
+                const held =
+                  safe.floatBalance !== null && safe.repayTokenDecimals !== null
+                    ? Number(BigInt(safe.floatBalance)) /
+                      10 ** safe.repayTokenDecimals
+                    : null;
+                const needed = largestPlan(safe.chainId);
+                return (
+                  <div
+                    key={safe.chainId}
+                    className="rounded-lg border bg-white p-4 text-sm"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-gray-900">
+                        Liquidation Safe, {chainName(safe.chainId)}
+                      </span>
+                      {safe.address ? (
+                        <CopyableValue
+                          value={safe.address}
+                          href={getExplorerAddressUrl(
+                            safe.address,
+                            safe.chainId,
+                          )}
+                        />
+                      ) : (
+                        <Badge variant="warning">Not set</Badge>
+                      )}
+                    </div>
+                    {safe.address ? (
+                      <dl className="mt-2 grid grid-cols-2 gap-y-1">
+                        <dt className="text-gray-500">Float</dt>
+                        <dd className="text-right font-medium">
+                          {units(safe.floatBalance, safe.repayTokenDecimals)}{" "}
+                          {safe.repayTokenSymbol ?? ""}
+                        </dd>
+                        <dt className="text-gray-500">Largest plan waiting</dt>
+                        <dd className="text-right">
+                          {needed > 0 ? formatUsd(needed) : "—"}
+                        </dd>
+                        <dt className="text-gray-500">Safe nonce</dt>
+                        <dd className="text-right">{safe.nonce ?? "—"}</dd>
+                      </dl>
+                    ) : null}
+                    {held !== null && needed > held ? (
+                      <p className="mt-2 text-xs text-red-700">
+                        The float is smaller than the largest liquidatable plan:
+                        top it up from the treasury before proposing.
+                      </p>
+                    ) : null}
+                    {safe.error ? (
+                      <p className="mt-2 text-xs text-red-700">{safe.error}</p>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {waiting.length > 0 ? (
+            <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-4">
+              <h2 className="text-sm font-semibold text-amber-900">
+                Waiting in the Safe ({waiting.length})
+              </h2>
+              <p className="text-xs text-amber-900">
+                Signed and executed in the Safe app. A stale one would revert
+                now and holds its nonce: reject it there, or propose that loan
+                again to take its nonce.
+              </p>
+              <ActionsTable actions={waiting} coreLabel={coreLabel} now={now} />
+            </div>
+          ) : null}
 
           <div className="flex flex-wrap gap-2">
             {STATE_TABS.map((state) => (
@@ -174,10 +312,36 @@ export default function LiquidationsPage() {
                 <span className="text-gray-400">{counts[state]}</span>
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => {
+                setTab("history");
+                setOpen(null);
+              }}
+              className={`rounded-full border px-3 py-1 text-sm ${
+                activeTab === "history"
+                  ? "border-indigo-600 bg-indigo-50 text-indigo-700"
+                  : "bg-white text-gray-600 hover:bg-gray-50"
+              }`}
+            >
+              History <span className="text-gray-400">{settled.length}</span>
+            </button>
           </div>
-          <p className="text-sm text-gray-500">{STATE_HELP[activeTab]}</p>
+          <p className="text-sm text-gray-500">
+            {activeTab === "history"
+              ? "Every proposal that executed, was replaced or was dropped, most recent first."
+              : STATE_HELP[activeTab]}
+          </p>
 
-          {rows.length === 0 ? (
+          {activeTab === "history" ? (
+            settled.length === 0 ? (
+              <p className="rounded-md border bg-white py-12 text-center text-sm text-gray-500">
+                No liquidation has been proposed yet.
+              </p>
+            ) : (
+              <ActionsTable actions={settled} coreLabel={coreLabel} now={now} />
+            )
+          ) : rows.length === 0 ? (
             <p className="rounded-md border bg-white py-12 text-center text-sm text-gray-500">
               No loans in this state.
             </p>
@@ -215,7 +379,8 @@ export default function LiquidationsPage() {
                             )}
                           </TableCell>
                           <TableCell className="font-mono text-xs">
-                            {position.safe.slice(0, 6)}…{position.safe.slice(-4)}
+                            {position.safe.slice(0, 6)}…
+                            {position.safe.slice(-4)}
                           </TableCell>
                           <TableCell className="text-sm">
                             {coreLabel(position.coreKey)}
@@ -250,13 +415,34 @@ export default function LiquidationsPage() {
                                     ? ` (+${position.plan!.calls.length - 1} calls)`
                                     : ""
                                 }, health → ${formatHealth(position.plan!.healthAfterWad)}`
-                              : position.blockers[0] ?? "—"}
+                              : (position.blockers[0] ?? "—")}
                           </TableCell>
                         </TableRow>
                         {expanded ? (
                           <TableRow>
                             <TableCell colSpan={8} className="p-0">
-                              <PositionDetail position={position} now={now} />
+                              <PositionDetail
+                                position={position}
+                                now={now}
+                                core={data.cores.find(
+                                  (core) => core.key === position.coreKey,
+                                )}
+                                safe={data.safes.find(
+                                  (safe) => safe.chainId === position.chainId,
+                                )}
+                                actions={data.actions.filter(
+                                  (action) =>
+                                    action.coreKey === position.coreKey &&
+                                    action.safe.toLowerCase() ===
+                                      position.safe.toLowerCase(),
+                                )}
+                                canAct={data.canAct}
+                                proposalsEnabled={data.proposalsEnabled}
+                                proposalsDisabledReason={
+                                  data.proposalsDisabledReason
+                                }
+                                coreLabel={coreLabel}
+                              />
                             </TableCell>
                           </TableRow>
                         ) : null}

@@ -2,12 +2,9 @@
  * Mirrors solid-backend libs/common/src/types/liquidation.types.ts.
  *
  * Admin → Treasury → Liquidations: every card credit loan on the cash cores
- * (Fuse v2, Base v2, Base v3), its health, its grace clock and what a
- * liquidation of it would take.
- *
- * The solver service watches the cores and answers two signed TCP reads.
- * admins-service signs each call with `ADMIN_LIQUIDATION_SECRET`, which only
- * admins-service and the solver service hold (see `signRelayCall`).
+ * (Fuse v2, Base v2, Base v3), its health, its grace clock, what a
+ * liquidation of it would take, and the proposals made to the Liquidation
+ * Safe.
  *
  * Amounts: USD figures are integer strings in micro-dollars (6 decimals), as
  * the cash module reports them. Token amounts are integer strings in the
@@ -56,6 +53,88 @@ export interface LiquidationCoreView {
   readAt: string | null;
   /** The last read's error, if it failed; the positions shown are then older. */
   error: string | null;
+  /** The liquidator proposals call on this core, and whether it is wired right. */
+  liquidator: LiquidationLiquidatorView;
+}
+
+export interface LiquidationLiquidatorView {
+  address: string | null;
+  /** The stablecoin each liquidation repays with. */
+  repayToken: string;
+  /** Every check passed: this core's loans can be proposed. */
+  ready: boolean;
+  /** What stops proposals on this core, in words. */
+  problems: string[];
+}
+
+/**
+ * The Liquidation Safe on one chain: it holds the float (the repay token
+ * each batch sends the liquidator) and receives what is seized.
+ */
+export interface LiquidationSafeView {
+  chainId: number;
+  address: string | null;
+  repayToken: string | null;
+  repayTokenSymbol: string | null;
+  repayTokenDecimals: number | null;
+  /** The Safe's repay-token balance, token units. */
+  floatBalance: string | null;
+  /** The Safe's on-chain nonce. */
+  nonce: number | null;
+  error: string | null;
+}
+
+export type LiquidationActionStatus =
+  "proposed" | "executed" | "replaced" | "failed";
+
+/**
+ * One liquidation proposal and what became of it. Kept for good: it is the
+ * record of taking a customer's collateral.
+ */
+export interface LiquidationActionView {
+  actionId: string;
+  coreKey: string;
+  chainId: number;
+  safe: string;
+  adminEmail: string;
+  /** The operator's reason, required when they chose the asset. */
+  reason: string | null;
+  /** The asset the operator chose to seize first; null for the policy order. */
+  collateralOverride: string | null;
+  plan: LiquidationPlanView;
+  /** Health when proposed, WAD. */
+  healthWad: string | null;
+  debtUsd: string;
+  repayToken: string;
+  repayTokenSymbol: string;
+  repayTokenDecimals: number;
+  /** Repay token sent to the liquidator, token units; what is left is swept back. */
+  floatAmount: string;
+  liquidator: string;
+  liquidationSafe: string;
+  nonce: number;
+  safeTxHash: string;
+  proposalUrl: string | null;
+  /** The nonce of the proposal this one replaced, if any. */
+  replacedNonce: number | null;
+  status: LiquidationActionStatus;
+  /** A waiting proposal that would now revert, and why. */
+  stale: string | null;
+  confirmations: number | null;
+  confirmationsRequired: number | null;
+  executedTxHash: string | null;
+  executedAt: string | null;
+  /** What the core actually repaid and seized, from its `Liquidated` events. */
+  executed: Array<{
+    collateralToken: string;
+    symbol: string;
+    repaidUsd: string;
+    seized: string;
+  }>;
+  /** Why it failed or was replaced. */
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface LiquidationTokenView {
@@ -144,13 +223,37 @@ export interface LiquidationOverview {
   checkedAt: string;
   /** Whether the keeper may send `pokeHealth` (LIQUIDATION_ENABLED and a key). */
   keeperEnabled: boolean;
+  /** Whether proposals can be made at all (LIQUIDATION_ENABLED and a proposer key). */
+  proposalsEnabled: boolean;
+  /** Why not, when they cannot. */
+  proposalsDisabledReason: string | null;
   cores: LiquidationCoreView[];
-  /** Loans with debt, and stamped loans whose debt is gone. Most urgent first. */
+  /** The Liquidation Safe on each chain. */
+  safes: LiquidationSafeView[];
+  /** Loans with debt on the watched cores. Most urgent first. */
   positions: LiquidationPositionView[];
+  /** Proposals still waiting, then the most recent others; newest first within each. */
+  actions: LiquidationActionView[];
 }
 
-/** GET /admin/v1/liquidations: the overview plus this admin's rights. */
+/** One loan read live, with every proposal ever made for it. */
+export interface LiquidationPositionDetail extends LiquidationPositionView {
+  history: LiquidationActionView[];
+}
+
+export interface LiquidationProposeResult {
+  action: LiquidationActionView;
+}
+
+/** GET /admin/v1/liquidations */
 export interface LiquidationsView extends LiquidationOverview {
-  /** In WITHDRAW_QUEUE_ADMIN_EMAILS: may propose once proposals exist. */
+  /** Whether this admin may propose (WITHDRAW_QUEUE_ADMIN_EMAILS). */
   canAct: boolean;
+}
+
+/** POST /admin/v1/liquidations/:coreKey/:safe/propose */
+export interface ProposeLiquidationBody {
+  actionId: string;
+  collateralToken?: string;
+  reason?: string;
 }

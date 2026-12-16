@@ -41,7 +41,7 @@ import {
 import type { VaultFundsView } from "@/types/withdraw-queues";
 
 import { WITHDRAW_QUEUES_KEY } from "./query-keys";
-import { useConfirmedAction } from "./use-confirmed-action";
+import { useConfirmedAction } from "@/components/use-confirmed-action";
 
 /**
  * Ways to raise a queue's chain balance when its vault cannot pay: bridge

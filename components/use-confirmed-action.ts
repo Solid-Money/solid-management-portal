@@ -37,7 +37,9 @@ export function useConfirmedAction<P>() {
      * The body to send: the request already sent under this id, or the one
      * `build` makes now, which is then fixed to the id.
      */
-    submit: (build: () => SentRequest<P>): (P & { actionId: string }) | null => {
+    submit: (
+      build: () => SentRequest<P>,
+    ): (P & { actionId: string }) | null => {
       if (!state) return null;
       const sent = state.sent ?? build();
       if (!state.sent) setState({ actionId: state.actionId, sent });

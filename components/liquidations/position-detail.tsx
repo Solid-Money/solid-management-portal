@@ -4,6 +4,8 @@ import { useMutation } from "@tanstack/react-query";
 import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import Link from "next/link";
 
+import ActionsTable from "@/components/liquidations/actions-table";
+import ProposePanel from "@/components/liquidations/propose-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CopyableValue } from "@/components/ui/copy-button";
@@ -25,25 +27,64 @@ import {
   usd,
   wad,
 } from "@/lib/liquidations";
-import { formatDateTime, formatUsd, getExplorerAddressUrl, getExplorerTxUrl } from "@/lib/utils";
-import type { LiquidationPositionView } from "@/types/liquidations";
+import {
+  formatDateTime,
+  formatUsd,
+  getExplorerAddressUrl,
+  getExplorerTxUrl,
+} from "@/lib/utils";
+import type {
+  LiquidationActionView,
+  LiquidationCoreView,
+  LiquidationPositionView,
+  LiquidationSafeView,
+} from "@/types/liquidations";
 
 /**
  * One loan in full: each locked asset in the order a liquidation would take
- * it, the plan the solver priced, and why the core would refuse one now.
+ * it, the plan the solver priced, why the core would refuse one now, and,
+ * when it is liquidatable, the button that proposes it to the Liquidation
+ * Safe. Every proposal ever made for the loan is listed under it.
  */
 export default function PositionDetail({
   position: stored,
   now,
+  core,
+  safe,
+  actions,
+  canAct,
+  proposalsEnabled,
+  proposalsDisabledReason,
+  coreLabel,
 }: {
   position: LiquidationPositionView;
   now: number;
+  core: LiquidationCoreView | undefined;
+  /** The Liquidation Safe on this loan's chain. */
+  safe: LiquidationSafeView | undefined;
+  /** The overview's proposals for this loan. */
+  actions: LiquidationActionView[];
+  canAct: boolean;
+  proposalsEnabled: boolean;
+  proposalsDisabledReason: string | null;
+  coreLabel: (key: string) => string;
 }) {
   const live = useMutation({
     mutationFn: () => getLiquidationPosition(stored.coreKey, stored.safe),
   });
-  const position = live.data ?? stored;
+  // A live read is shown only while it is at least as new as the overview's
+  // row: the page refreshes every minute, and an older live snapshot must
+  // not hide a newer read.
+  const liveCurrent =
+    live.data && Date.parse(live.data.readAt) >= Date.parse(stored.readAt)
+      ? live.data
+      : null;
+  const position: LiquidationPositionView = liveCurrent ?? stored;
   const plan = position.plan;
+  // The live read carries the loan's full history; the overview only its
+  // waiting proposals and the most recent others.
+  const history = liveCurrent?.history ?? actions;
+  const waiting = history.filter((action) => action.status === "proposed");
 
   return (
     <div className="space-y-4 bg-gray-50 px-4 py-4">
@@ -59,7 +100,7 @@ export default function PositionDetail({
           Find the user <ExternalLink className="h-3 w-3" />
         </Link>
         <span>
-          {live.data ? "Read live" : "Read"} {formatDateTime(position.readAt)}
+          {liveCurrent ? "Read live" : "Read"} {formatDateTime(position.readAt)}
         </span>
         <Button
           variant="outline"
@@ -74,9 +115,9 @@ export default function PositionDetail({
           )}
           Read live
         </Button>
-        {live.data && live.data.state !== stored.state ? (
-          <Badge variant={STATE_VARIANT[live.data.state]}>
-            Now {STATE_LABEL[live.data.state]}
+        {liveCurrent && liveCurrent.state !== stored.state ? (
+          <Badge variant={STATE_VARIANT[liveCurrent.state]}>
+            Now {STATE_LABEL[liveCurrent.state]}
           </Badge>
         ) : null}
         {live.error ? (
@@ -87,13 +128,26 @@ export default function PositionDetail({
         ) : null}
       </div>
 
+      <ProposePanel
+        position={position}
+        core={core}
+        safe={safe}
+        waiting={waiting}
+        canAct={canAct}
+        proposalsEnabled={proposalsEnabled}
+        proposalsDisabledReason={proposalsDisabledReason}
+      />
+
       <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm md:grid-cols-4">
         <Fact label="Debt" value={formatUsd(usd(position.debtUsd))} />
         <Fact
           label="Locked value"
           value={formatUsd(usd(position.lockedValueUsd))}
         />
-        <Fact label="Cover (value × threshold)" value={formatUsd(usd(position.capacityUsd))} />
+        <Fact
+          label="Cover (value × threshold)"
+          value={formatUsd(usd(position.capacityUsd))}
+        />
         <Fact label="Health" value={formatHealth(position.healthWad)} />
         <Fact
           label="Grace"
@@ -104,7 +158,9 @@ export default function PositionDetail({
           }
           detail={
             position.graceEndsAt
-              ? `Ends in ${formatCountdown(position.graceEndsAt - now)}`
+              ? position.graceEndsAt > now
+                ? `Ends in ${formatCountdown(position.graceEndsAt - now)}`
+                : "Over"
               : undefined
           }
         />
@@ -131,7 +187,10 @@ export default function PositionDetail({
           detail={
             position.lastPoke ? (
               <a
-                href={getExplorerTxUrl(position.lastPoke.txHash, position.chainId)}
+                href={getExplorerTxUrl(
+                  position.lastPoke.txHash,
+                  position.chainId,
+                )}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-indigo-600 hover:underline"
@@ -153,8 +212,8 @@ export default function PositionDetail({
       {position.staleStamp ? (
         <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           This loan is back above 1.0 but still carries a grace stamp from an
-          earlier dip. Until it is cleared, a new dip would allow a sale with
-          no wait. The keeper clears it.
+          earlier dip. Until it is cleared, a new dip would allow a sale with no
+          wait. The keeper clears it.
         </p>
       ) : null}
 
@@ -172,7 +231,9 @@ export default function PositionDetail({
                 <TableHead>Price</TableHead>
                 <TableHead className="text-right">Threshold</TableHead>
                 <TableHead className="text-right">Bonus</TableHead>
-                <TableHead className="text-right">(1 + bonus) × threshold</TableHead>
+                <TableHead className="text-right">
+                  (1 + bonus) × threshold
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -196,7 +257,10 @@ export default function PositionDetail({
                     ) : !token.inBand ? (
                       <Badge variant="warning">Above ceiling</Badge>
                     ) : (
-                      formatUsd(usd(token.priceUsd), usd(token.priceUsd) < 10 ? 4 : 2)
+                      formatUsd(
+                        usd(token.priceUsd),
+                        usd(token.priceUsd) < 10 ? 4 : 2,
+                      )
                     )}
                   </TableCell>
                   <TableCell className="text-right">
@@ -226,7 +290,7 @@ export default function PositionDetail({
             ) : null}
           </h3>
           <p className="mb-2 text-xs text-gray-500">
-            Read-only for now. Repays {formatUsd(usd(plan.totalRepayUsd))} with{" "}
+            Repays {formatUsd(usd(plan.totalRepayUsd))} with{" "}
             {formatUsd(usd(plan.floatUsd))} of float; the user pays{" "}
             {formatUsd(usd(plan.totalBonusUsd))} in bonus. Health after:{" "}
             {formatHealth(plan.healthAfterWad)}, debt after{" "}
@@ -247,7 +311,7 @@ export default function PositionDetail({
               <TableBody>
                 {plan.calls.map((call, i) => {
                   const token = position.tokens.find(
-                    (t) => t.address === call.collateralToken
+                    (t) => t.address === call.collateralToken,
                   );
                   return (
                     <TableRow key={i}>
@@ -278,6 +342,20 @@ export default function PositionDetail({
           {plan.shortfall ? (
             <p className="mt-2 text-xs text-amber-800">{plan.shortfall}</p>
           ) : null}
+        </div>
+      ) : null}
+
+      {history.length > 0 ? (
+        <div>
+          <h3 className="mb-1 text-sm font-semibold text-gray-900">
+            Proposals for this loan
+          </h3>
+          <ActionsTable
+            actions={history}
+            coreLabel={coreLabel}
+            showLoan={false}
+            now={now}
+          />
         </div>
       ) : null}
     </div>
