@@ -303,6 +303,10 @@ const CONFIG_ENTRIES: SearchEntry[] = [
       keywords: ["fee", "onboarding", "one-time"],
     })
   ),
+  section("/fees-config#fee-fx-pricing", "Wirex card FX pricing", "Config › Fees", BadgeDollarSign, {
+    description: "Each tier's FX fee on Wirex card purchases, mode and guards",
+    keywords: ["fx", "foreign exchange", "currency", "wirex", "tier", "core", "prime", "ultra", "fx_pricing", "conversion", "guard"],
+  }),
   section("/fees-config#minimum-charge", "Minimum fee charge", "Config › Fees", Scale, {
     keywords: ["floor", "waived", "minimum"],
   }),
@@ -311,6 +315,9 @@ const CONFIG_ENTRIES: SearchEntry[] = [
   }),
   section("/deposit-fees#deposit-fee-rates", "Deposit fee rates", "Config › Deposit Fees", ArrowRightLeft, {
     keywords: ["bridge fee", "route", "source chain", "percent"],
+  }),
+  section("/deposit-fees#deposit-fee-tier-pricing", "Deposit flat fee by tier", "Config › Deposit Fees", ArrowRightLeft, {
+    keywords: ["flat fee", "$1", "dollar", "tier", "core", "prime", "ultra", "cross-chain", "savings deposit"],
   }),
   section("/deposit-fees#deposit-fee-history", "Deposit fee history", "Config › Deposit Fees", History, {
     keywords: ["changes", "audit"],
