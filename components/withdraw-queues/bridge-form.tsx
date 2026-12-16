@@ -97,6 +97,26 @@ export default function BridgeForm({
     toChain: number;
     amount: string;
   }>();
+  // The request the confirmation was opened for. A refresh that moves the
+  // route or the amount hides the dialog rather than sending another one.
+  const [opened, setOpened] = useState<{
+    fromChain: number;
+    toChain: number;
+    amount: bigint;
+  } | null>(null);
+  const openedStillShown =
+    opened !== null &&
+    opened.fromChain === fromChain &&
+    opened.toChain === toChain &&
+    opened.amount === amount;
+  const openConfirm = () => {
+    if (!check.ok || fromChain === null || toChain === null || amount === null)
+      return;
+    // Pin the route, so a refresh only drops it when a chain stops qualifying.
+    setPicked({ fromChain, toChain });
+    setOpened({ fromChain, toChain, amount });
+    confirm.open();
+  };
   const bridge = useMutation({
     mutationFn: bridgeVaultFunds,
     onSuccess: ({ run }) => {
@@ -193,6 +213,7 @@ export default function BridgeForm({
         <div className="space-y-2">
           <div className="flex flex-wrap items-end gap-3">
             <ChainSelect
+              id={`${idPrefix}-from`}
               label="From"
               value={fromChain}
               chains={sources}
@@ -215,6 +236,7 @@ export default function BridgeForm({
                   <ArrowLeftRight />
                 </Button>
                 <ChainSelect
+                  id={`${idPrefix}-to`}
                   label="To"
                   value={toChain}
                   chains={destinations}
@@ -260,7 +282,7 @@ export default function BridgeForm({
             </div>
             <Button
               disabled={!canAct || !check.ok || bridge.isPending}
-              onClick={confirm.open}
+              onClick={openConfirm}
             >
               {bridge.isPending ? <Loader2 className="animate-spin" /> : null}
               Bridge
@@ -286,11 +308,14 @@ export default function BridgeForm({
         isOpen={
           confirm.isOpen &&
           (confirm.sent !== null ||
-            (check.ok && source !== null && destination !== null))
+            (check.ok &&
+              source !== null &&
+              destination !== null &&
+              openedStillShown))
         }
         title={
-          source && destination
-            ? `Bridge from ${chainName(source.chainId)} to ${chainName(destination.chainId)}?`
+          opened
+            ? `Bridge from ${chainName(opened.fromChain)} to ${chainName(opened.toChain)}?`
             : "Bridge?"
         }
         message={
@@ -329,18 +354,22 @@ export default function BridgeForm({
         confirmText="Bridge"
         confirmDisabled={bridge.isPending}
         onConfirm={() => {
-          if (!confirm.sent && (!check.ok || !source || !destination)) return;
-          const body = confirm.submit(() => ({
-            payload: {
-              tokenId: funds.tokenId,
-              fromChain: source!.chainId,
-              toChain: destination!.chainId,
-              amount: amount!.toString(),
-            },
-            summary: [
-              `Bridge ${formatUnits(amount, funds.decimals, 6)} ${fromSymbol} from the ${chainName(source!.chainId)} vault to the ${chainName(destination!.chainId)} vault`,
-            ],
-          }));
+          if (!confirm.sent && (!check.ok || !openedStillShown)) return;
+          const body = confirm.submit(() => {
+            // Only reached with `opened` set: built from it, not the live route.
+            const request = opened!;
+            return {
+              payload: {
+                tokenId: funds.tokenId,
+                fromChain: request.fromChain,
+                toChain: request.toChain,
+                amount: request.amount.toString(),
+              },
+              summary: [
+                `Bridge ${formatUnits(request.amount, funds.decimals, 6)} ${chainSymbol(funds, request.fromChain)} from the ${chainName(request.fromChain)} vault to the ${chainName(request.toChain)} vault`,
+              ],
+            };
+          });
           if (body) bridge.mutate(body);
         }}
         onCancel={confirm.close}
@@ -387,11 +416,13 @@ function ChainTile({
 }
 
 function ChainSelect({
+  id,
   label,
   value,
   chains,
   onChange,
 }: {
+  id: string;
   label: string;
   value: number | null;
   chains: VaultFundsChain[];
@@ -399,12 +430,14 @@ function ChainSelect({
 }) {
   return (
     <div>
-      <Label className="mb-1 block text-xs text-gray-500">{label}</Label>
+      <Label htmlFor={id} className="mb-1 block text-xs text-gray-500">
+        {label}
+      </Label>
       <Select
         value={value === null ? undefined : String(value)}
         onValueChange={(next: string) => onChange(Number(next))}
       >
-        <SelectTrigger className="w-44 bg-white">
+        <SelectTrigger id={id} className="w-44 bg-white">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
