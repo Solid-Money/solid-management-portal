@@ -26,17 +26,19 @@ const ITEMS_QUERY_KEY = ["holding-correction-items"] as const;
 const WORKING_POLL_MS = 3_000;
 
 /**
- * Recent holding points corrections, newest first. Polls while the latest is
- * previewing or crediting, so progress moves on its own; idle otherwise.
+ * Recent holding points corrections, newest first. Polls while any of them is
+ * previewing or crediting, so progress moves on its own; idle otherwise. An
+ * older ready run can be confirmed after a newer preview started, so the
+ * newest run alone does not say whether one is working.
  */
 export function useHoldingCorrections() {
   return useQuery<HoldingCorrectionRun[]>({
     queryKey: HOLDING_CORRECTIONS_QUERY_KEY,
     queryFn: async () => (await listHoldingCorrections()).data.data,
-    refetchInterval: (query) => {
-      const status = query.state.data?.[0]?.status;
-      return status && isCorrectionWorking(status) ? WORKING_POLL_MS : false;
-    },
+    refetchInterval: (query) =>
+      query.state.data?.some((run) => isCorrectionWorking(run.status))
+        ? WORKING_POLL_MS
+        : false,
   });
 }
 

@@ -76,7 +76,7 @@ export function HoldingPointsCorrectionSection() {
         </p>
       </div>
 
-      {!working ? <PreviewForm /> : null}
+      {!working ? <PreviewForm onStarted={setSelectedId} /> : null}
 
       {error ? (
         <div className="border-t border-gray-100 p-4 text-xs text-red-700">
@@ -93,7 +93,7 @@ export function HoldingPointsCorrectionSection() {
       {run ? (
         <div className="space-y-4 border-t border-gray-100 p-4">
           <RunSummary run={run} />
-          {run.confirmable ? <ConfirmPanel run={run} /> : null}
+          {run.confirmable ? <ConfirmPanel key={run.id} run={run} /> : null}
           {run.status !== "failed" ? (
             <OwedAwards key={run.id} run={run} />
           ) : null}
@@ -111,7 +111,12 @@ export function HoldingPointsCorrectionSection() {
   );
 }
 
-function PreviewForm() {
+function PreviewForm({
+  onStarted,
+}: {
+  /** Called with the new run's id, so the section shows it. */
+  onStarted: (runId: string) => void;
+}) {
   const start = useStartHoldingCorrection();
   const [reason, setReason] = useState("");
   const [fromDay, setFromDay] = useState("");
@@ -140,8 +145,10 @@ function PreviewForm() {
         ...(ids.length ? { userIds: ids } : {}),
       },
       {
-        onSuccess: () =>
-          toast.success("Preview started. Reading share history…"),
+        onSuccess: (started) => {
+          onStarted(started.id);
+          toast.success("Preview started. Reading share history…");
+        },
         onError: (err) =>
           toast.error(describeError(err, "Could not start the preview.")),
       },

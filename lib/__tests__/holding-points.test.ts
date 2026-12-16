@@ -94,6 +94,23 @@ describe("pointsConfigError", () => {
       ),
     ).toMatch(/0–100%/);
   });
+
+  it("refuses a cleared field instead of reading it as zero", () => {
+    const cleared = "" as unknown as number;
+    expect(
+      pointsConfigError(
+        config({ holdingCorrectionFailedReadTolerancePercent: cleared }),
+      ),
+    ).toMatch(/0–100%/);
+    expect(
+      pointsConfigError(
+        config({ holdingCorrectionFailedReadTolerancePercent: 0 }),
+      ),
+    ).toBeNull();
+    expect(
+      pointsConfigError(config({ holdingFundsMaxBalanceAgeHours: cleared })),
+    ).toMatch(/1–168 hours/);
+  });
 });
 
 describe("parseUserIds", () => {

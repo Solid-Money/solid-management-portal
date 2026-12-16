@@ -128,19 +128,32 @@ export function pointsConfigError(config: PointsEarningConfig): string | null {
   if (config.holdingFundsCountedVaults.length === 0) {
     return "Pick at least one vault that earns holding points.";
   }
-  const hours = Number(config.holdingFundsMaxBalanceAgeHours);
+  const hours = numberOrNaN(config.holdingFundsMaxBalanceAgeHours);
   if (!Number.isInteger(hours) || hours < 1 || hours > 168) {
     return "The balance measurement window must be 1–168 hours.";
   }
-  const tolerance = Number(config.holdingCorrectionFailedReadTolerancePercent);
+  const tolerance = numberOrNaN(
+    config.holdingCorrectionFailedReadTolerancePercent,
+  );
   if (!Number.isFinite(tolerance) || tolerance < 0 || tolerance > 100) {
     return "The failed-read tolerance must be 0–100%.";
   }
-  const ttl = Number(config.holdingCorrectionPreviewTtlHours);
+  const ttl = numberOrNaN(config.holdingCorrectionPreviewTtlHours);
   if (!Number.isInteger(ttl) || ttl < 1 || ttl > 168) {
     return "The correction preview window must be 1–168 hours.";
   }
   return null;
+}
+
+/**
+ * A numeric input's value as a number. A cleared input is stored as "", which
+ * `Number` reads as 0; that would pass a 0–100 check and save a value nobody
+ * entered, so a blank reads as NaN and fails every range check.
+ */
+function numberOrNaN(value: unknown): number {
+  if (value === null || value === undefined) return Number.NaN;
+  if (typeof value === "string" && value.trim() === "") return Number.NaN;
+  return Number(value);
 }
 
 // --- Correction runs ---------------------------------------------------------
