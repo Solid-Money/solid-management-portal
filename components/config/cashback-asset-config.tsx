@@ -1980,7 +1980,7 @@ function PoolBuySettings({
           onChange={(value) => setPayout("poolBuyMaxUsd", value)}
           suffix="USD"
           error={errors["payout.poolBuyMaxUsd"]}
-          help="The most one buy swaps, oldest rewards first; the rest waits for the next buy. 0: no cap."
+          help="The most one buy swaps, oldest rewards first; the rest waits for the next buy. A single reward whose share is larger is still bought, on its own. 0: no cap."
         />
         <NumberBox
           id="cashback-asset-pool-buy-reserve"

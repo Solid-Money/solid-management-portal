@@ -160,8 +160,8 @@ export default function StuckSendCashbackBulk({ open }: { open: boolean }) {
           </p>
           {truncated && (
             <p className="text-xs text-amber-700">
-              Showing the oldest {rows.length} of {total}. Resolve these and
-              refresh for the rest.
+              Showing {rows.length} of {total}: rows still owed first, oldest
+              first. Resolve these and refresh for the rest.
             </p>
           )}
         </div>
