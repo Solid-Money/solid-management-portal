@@ -20,6 +20,7 @@ import type {
   CashbackAssetEntry,
   CashbackAssetKey,
   CashbackAssetOffHoursRule,
+  CashbackAssetOwedView,
   CashbackAssetPayoutSettings,
   CashbackAssetPoolBuy,
   CashbackAssetPoolBuyStatus,
@@ -128,6 +129,7 @@ export const CASHBACK_ASSET_PAYOUT_LABELS: Record<
   string
 > = {
   recordRewards: "Record rewards in the ledger",
+  fuseOnlySources: "Paid only in FUSE",
   legacyPayoutsEndAt: "Old cashback payouts end",
   maxSlippagePercent: "Max slippage",
   maxPriceGapPercent: "Max gap to market price",
@@ -156,6 +158,24 @@ const ROUTE_FIELD_LABELS: Record<keyof CashbackAssetRoute, string> = {
   hops: "Swaps",
   referenceId: "CoinGecko id",
   marketHours: "US market hours",
+  payFromBalance: "Paid from the wallet's balance",
+};
+
+/**
+ * The rewards that may be paid only in FUSE, in the order the backend stores
+ * them: card cashback always follows the user's pick.
+ */
+export const CASHBACK_ASSET_FUSE_ONLY_SOURCES: readonly CashbackAssetRewardSource[] =
+  ["referral", "ai_api_cashback"];
+
+/** Each FUSE-only source as the payout settings list it. */
+export const CASHBACK_ASSET_FUSE_ONLY_LABELS: Record<
+  CashbackAssetRewardSource,
+  string
+> = {
+  card_cashback: "Card cashback",
+  referral: "Referral rewards",
+  ai_api_cashback: "AI API cashback",
 };
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
@@ -942,7 +962,12 @@ export type CashbackAssetPayoutDraft = Omit<
   | "poolBuyMaxUsd"
   | "poolBuyEveryHours"
   | "poolBuyReserveUsd"
+  | "fuseOnlySources"
 > & {
+  /** The rewards paid only in FUSE, in stored order. */
+  fuseOnlySources: CashbackAssetRewardSource[];
+  /** The backend sends them: false from an older one, which is not sent them. */
+  supportsFuseOnly: boolean;
   maxSlippagePercent: string;
   maxPriceGapPercent: string;
   fuseMaxClaimUsd: string;
@@ -1016,6 +1041,8 @@ export function toCashbackAssetDraft(
     payout: config.payout
       ? {
           ...config.payout,
+          fuseOnlySources: [...(config.payout.fuseOnlySources ?? [])],
+          supportsFuseOnly: Array.isArray(config.payout.fuseOnlySources),
           maxSlippagePercent: String(config.payout.maxSlippagePercent),
           maxPriceGapPercent: String(config.payout.maxPriceGapPercent),
           fuseMaxClaimUsd: String(config.payout.fuseMaxClaimUsd),
@@ -1584,6 +1611,8 @@ function payoutFromDraft(
   draft: CashbackAssetPayoutDraft,
 ): CashbackAssetPayoutSettings {
   const {
+    supportsFuseOnly,
+    fuseOnlySources,
     supportsCutoff,
     legacyPayoutsEndAt,
     supportsGasMargin,
@@ -1605,6 +1634,11 @@ function payoutFromDraft(
     maxSlippagePercent: Number(payout.maxSlippagePercent.trim()),
     maxPriceGapPercent: Number(payout.maxPriceGapPercent.trim()),
     fuseMaxClaimUsd: Number(payout.fuseMaxClaimUsd.trim()),
+    ...(supportsFuseOnly && {
+      fuseOnlySources: CASHBACK_ASSET_FUSE_ONLY_SOURCES.filter((source) =>
+        fuseOnlySources.includes(source),
+      ),
+    }),
     ...(supportsGasMargin && {
       gasMarginPercent: Number(gasMarginPercent.trim()),
     }),
@@ -1635,6 +1669,10 @@ function fromRouteDraft(route: CashbackAssetRouteDraft): CashbackAssetRoute {
     })),
     referenceId: route.referenceId.trim(),
     marketHours: route.marketHours,
+    // Sent only to a backend that sends it, which keeps the stored one otherwise.
+    ...(route.payFromBalance !== undefined && {
+      payFromBalance: route.payFromBalance,
+    }),
   };
 }
 
@@ -1659,6 +1697,7 @@ const routeKey = (route: CashbackAssetRoute | undefined) => {
       : null,
     route.referenceId,
     route.marketHours,
+    route.payFromBalance ?? null,
   ]);
 };
 
@@ -1728,7 +1767,8 @@ export function cashbackAssetPatch(
   if (next.payout && saved.payout) {
     const payout: Partial<CashbackAssetPayoutSettings> = {};
     for (const field of PAYOUT_FIELDS) {
-      if (next.payout[field] !== saved.payout[field]) {
+      // The FUSE-only sources are a list: compared by what is in it.
+      if (formChanged(next.payout[field], saved.payout[field])) {
         (payout as Record<string, unknown>)[field] = next.payout[field];
       }
     }
@@ -1851,6 +1891,13 @@ export function formatCashbackAssetValue(
     return value === 1 ? "Every hour" : `Every ${value} hours`;
   }
   if (field === "payout.poolBuyRecipient" && value === "") return "Not set";
+  if (field === "payout.fuseOnlySources" && Array.isArray(value)) {
+    return value.length === 0
+      ? "None: every reward follows the pick"
+      : (value as CashbackAssetRewardSource[])
+          .map((source) => CASHBACK_ASSET_FUSE_ONLY_LABELS[source] ?? source)
+          .join(", ");
+  }
   if (field === "payout.offHoursRule" && typeof value === "string") {
     return (
       CASHBACK_ASSET_OFF_HOURS_LABELS[value as CashbackAssetOffHoursRule] ??
@@ -2102,4 +2149,65 @@ export function formatCashbackAssetPrice(value: number | null | undefined) {
   if (value >= 1 || value === 0) return formatUsd(value, 2);
   const digits = Math.min(8, Math.max(2, 2 - Math.floor(Math.log10(value))));
   return formatUsd(value, digits);
+}
+
+/** A token the payout wallet pays from its own balance, against what is owed in it. */
+export interface CashbackAssetBalanceNeed {
+  asset: CashbackAssetKey;
+  label: string;
+  payoutToken: string;
+  /** What is owed in it, a decimal string. */
+  owed: string;
+  /** What the wallet holds of it, a decimal string; null unknown. */
+  holds: string | null;
+  /** The wallet holds less than is owed: claims beyond it are not sent. */
+  short: boolean;
+}
+
+/** `a` < `b` for two decimal strings, exactly (no float rounding). */
+function decimalLess(a: string, b: string): boolean | null {
+  const parse = (text: string) => /^(\d+)(?:\.(\d+))?$/.exec(text.trim());
+  const x = parse(a);
+  const y = parse(b);
+  if (!x || !y) return null;
+  const decimals = Math.max(x[2]?.length ?? 0, y[2]?.length ?? 0);
+  const units = (match: RegExpExecArray) =>
+    BigInt(match[1] + (match[2] ?? "").padEnd(decimals, "0"));
+  return units(x) < units(y);
+}
+
+/**
+ * What the payout wallet must hold for everything owed: USDC to buy every
+ * asset it does not pay from its own balance (all of them on an older
+ * backend), and each token it pays from its balance (FUSE) against what is
+ * owed in it. `usdcShort` is null while either side is unknown.
+ */
+export function cashbackAssetWalletNeeds(owed: CashbackAssetOwedView): {
+  usdcCostUsdNow: number | null;
+  usdcShort: boolean | null;
+  balances: CashbackAssetBalanceNeed[];
+} {
+  const usdcCostUsdNow =
+    owed.usdcCostUsdNow === undefined
+      ? owed.totalCostUsdNow
+      : owed.usdcCostUsdNow;
+  const usdc = owed.wallet.usdc === null ? null : Number(owed.wallet.usdc);
+  const usdcShort =
+    usdc === null || usdcCostUsdNow === null || !Number.isFinite(usdc)
+      ? null
+      : usdc < usdcCostUsdNow;
+  const balances = owed.assets
+    .filter((row) => row.payFromBalance)
+    .map((row) => {
+      const holds = row.walletHolds ?? null;
+      return {
+        asset: row.asset,
+        label: row.label,
+        payoutToken: row.payoutToken,
+        owed: row.tokenAmount,
+        holds,
+        short: holds !== null && decimalLess(holds, row.tokenAmount) === true,
+      };
+    });
+  return { usdcCostUsdNow, usdcShort, balances };
 }

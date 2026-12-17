@@ -7,6 +7,7 @@ import {
   cashbackAssetPatch,
   cashbackAssetPoolBuyFuse,
   cashbackAssetRewardsByAsset,
+  cashbackAssetWalletNeeds,
   describeCashbackAssetField,
   fillCashbackAssetCopy,
   fitCashbackAssetSample,
@@ -24,7 +25,11 @@ import {
   shortAddress,
   toCashbackAssetDraft,
 } from "@/lib/cashback-asset";
-import type { CashbackAssetConfig, CashbackAssetCopy } from "@/types";
+import type {
+  CashbackAssetConfig,
+  CashbackAssetCopy,
+  CashbackAssetOwedView,
+} from "@/types";
 
 // Every line, carrying the placeholders it is expected to.
 const copy = Object.fromEntries(
@@ -1131,5 +1136,195 @@ describe("cashback asset referral pool FUSE buy", () => {
       "—",
     );
     expect(CASHBACK_ASSET_POOL_BUY_STATUS_LABELS.sending).toBe("Buying");
+  });
+});
+
+describe("cashback asset FUSE-only rewards and FUSE paid from the balance", () => {
+  const fuseOnly: CashbackAssetConfig = {
+    ...routed,
+    assets: routed.assets.map((entry) =>
+      entry.route
+        ? {
+            ...entry,
+            route: { ...entry.route, payFromBalance: entry.key === "FUSE" },
+          }
+        : entry,
+    ),
+    payout: routed.payout && {
+      ...routed.payout,
+      recordRewards: true,
+      fuseOnlySources: ["referral", "ai_api_cashback"],
+    },
+  };
+
+  it("opens both and sends nothing while they are left alone", () => {
+    const draft = toCashbackAssetDraft(fuseOnly);
+    expect(draft.payout).toMatchObject({
+      supportsFuseOnly: true,
+      fuseOnlySources: ["referral", "ai_api_cashback"],
+    });
+    expect(draft.assets[0].route?.payFromBalance).toBe(true);
+    expect(draft.assets[1].route?.payFromBalance).toBe(false);
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    expect(cashbackAssetPatch(fuseOnly, fromCashbackAssetDraft(draft))).toEqual(
+      {},
+    );
+  });
+
+  it("sends the sources that moved, in stored order, and a route that moved to its balance", () => {
+    const draft = toCashbackAssetDraft(fuseOnly);
+    draft.payout!.fuseOnlySources = ["ai_api_cashback"];
+    expect(cashbackAssetPatch(fuseOnly, fromCashbackAssetDraft(draft))).toEqual(
+      { payout: { fuseOnlySources: ["ai_api_cashback"] } },
+    );
+    draft.payout!.fuseOnlySources = ["ai_api_cashback", "referral"];
+    // The same two in another order: nothing to save.
+    expect(cashbackAssetPatch(fuseOnly, fromCashbackAssetDraft(draft))).toEqual(
+      {},
+    );
+    draft.assets[0].route!.payFromBalance = false;
+    const patch = cashbackAssetPatch(fuseOnly, fromCashbackAssetDraft(draft));
+    expect(patch.assets?.[0].route?.payFromBalance).toBe(false);
+  });
+
+  it("never sends either to a backend that does not know them", () => {
+    const draft = toCashbackAssetDraft(routed);
+    expect(draft.payout?.supportsFuseOnly).toBe(false);
+    expect(draft.assets[0].route?.payFromBalance).toBeUndefined();
+    const next = fromCashbackAssetDraft(draft);
+    expect(next.payout).not.toHaveProperty("fuseOnlySources");
+    expect(next.assets[0].route).not.toHaveProperty("payFromBalance");
+    expect(cashbackAssetPatch(routed, next)).toEqual({});
+  });
+
+  it("merges the sources against another save like any other setting", () => {
+    const base = toCashbackAssetDraft(fuseOnly);
+    const latest = toCashbackAssetDraft({
+      ...fuseOnly,
+      payout: fuseOnly.payout && { ...fuseOnly.payout, maxSlippagePercent: 1 },
+    });
+    const draft = toCashbackAssetDraft(fuseOnly);
+    draft.payout!.fuseOnlySources = ["referral"];
+    const { draft: merged, conflicts } = rebaseCashbackAssetDraft(
+      base,
+      latest,
+      draft,
+    );
+    expect(conflicts).toEqual([]);
+    expect(merged.payout?.fuseOnlySources).toEqual(["referral"]);
+    expect(merged.payout?.maxSlippagePercent).toBe("1");
+  });
+
+  it("reads plainly in a change", () => {
+    expect(describeCashbackAssetField("payout.fuseOnlySources")).toBe(
+      "Paid only in FUSE",
+    );
+    expect(
+      formatCashbackAssetValue("payout.fuseOnlySources", [
+        "referral",
+        "ai_api_cashback",
+      ]),
+    ).toBe("Referral rewards, AI API cashback");
+    expect(formatCashbackAssetValue("payout.fuseOnlySources", [])).toBe(
+      "None: every reward follows the pick",
+    );
+    expect(describeCashbackAssetField("assets.FUSE.route.payFromBalance")).toBe(
+      "FUSE · Route paid from the wallet's balance",
+    );
+    expect(
+      formatCashbackAssetValue("assets.FUSE.route.payFromBalance", true),
+    ).toBe("On");
+  });
+
+  describe("what the payout wallet needs", () => {
+    const owed = (
+      over: Partial<CashbackAssetOwedView> = {},
+    ): CashbackAssetOwedView => ({
+      assets: [
+        {
+          asset: "FUSE",
+          label: "FUSE",
+          payoutToken: "FUSE",
+          count: 10,
+          tokenAmount: "1500.5",
+          earnedUsd: 9.9,
+          unpricedUsd: 0,
+          priceUsdNow: 0.0066,
+          costUsdNow: 9.9,
+          poolUsd: 0,
+          payFromBalance: true,
+          walletHolds: "1000",
+        },
+        {
+          asset: "BTC",
+          label: "BTC",
+          payoutToken: "soBTC",
+          count: 2,
+          tokenAmount: "0.0001",
+          earnedUsd: 9,
+          unpricedUsd: 0,
+          priceUsdNow: 90000,
+          costUsdNow: 9,
+          poolUsd: 1,
+          payFromBalance: false,
+          walletHolds: null,
+        },
+      ],
+      totalEarnedUsd: 18.9,
+      totalCostUsdNow: 18.9,
+      usdcCostUsdNow: 9,
+      poolUsd: 1,
+      wallet: { address: "0xwallet", usdc: "8.5", eth: "0.01", tokens: [] },
+      ...over,
+    });
+
+    it("needs USDC only for what it buys, and the FUSE owed in FUSE", () => {
+      const needs = cashbackAssetWalletNeeds(owed());
+      expect(needs.usdcCostUsdNow).toBe(9);
+      expect(needs.usdcShort).toBe(true);
+      expect(needs.balances).toEqual([
+        {
+          asset: "FUSE",
+          label: "FUSE",
+          payoutToken: "FUSE",
+          owed: "1500.5",
+          holds: "1000",
+          short: true,
+        },
+      ]);
+    });
+
+    it("is not short with enough of each, compared exactly", () => {
+      const view = owed({
+        wallet: { address: "0xwallet", usdc: "9", eth: "0.01" },
+      });
+      view.assets[0].walletHolds = "1500.50";
+      const needs = cashbackAssetWalletNeeds(view);
+      expect(needs.usdcShort).toBe(false);
+      expect(needs.balances[0].short).toBe(false);
+    });
+
+    it("leaves a shortfall unknown when a side cannot be read", () => {
+      const view = owed({
+        usdcCostUsdNow: null,
+        wallet: { address: null, usdc: null, eth: null },
+      });
+      view.assets[0].walletHolds = null;
+      const needs = cashbackAssetWalletNeeds(view);
+      expect(needs.usdcShort).toBeNull();
+      expect(needs.balances[0].short).toBe(false);
+    });
+
+    it("counts everything as bought with USDC from an older backend", () => {
+      const view = owed();
+      delete view.usdcCostUsdNow;
+      for (const row of view.assets) {
+        delete row.payFromBalance;
+        delete row.walletHolds;
+      }
+      const needs = cashbackAssetWalletNeeds(view);
+      expect(needs.usdcCostUsdNow).toBe(18.9);
+      expect(needs.balances).toEqual([]);
+    });
   });
 });

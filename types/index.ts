@@ -2741,6 +2741,13 @@ export interface CashbackAssetRoute {
   hops: CashbackAssetSwapHop[];
   referenceId: string;
   marketHours: boolean;
+  /**
+   * Claims are paid from the payout wallet's own balance of the payout token
+   * (FUSE, topped up by the admin), never bought with USDC: a claim the
+   * balance does not cover is not sent. The swaps still price it. Absent
+   * from an older backend.
+   */
+  payFromBalance?: boolean;
 }
 
 /** How a stock reward earned outside US market hours is priced. */
@@ -2772,6 +2779,13 @@ export interface CashbackAssetPayoutSettings {
   gasMarginPercent?: number;
   /** Card cashback, referral rewards and AI API cashback of users who picked an asset go to the ledger. */
   recordRewards: boolean;
+  /**
+   * The rewards paid only in FUSE, whatever the user picked, with no pool
+   * share, and never held for a pick: referral rewards and AI API cashback,
+   * never card cashback. Applies while rewards are recorded. Absent from an
+   * older backend.
+   */
+  fuseOnlySources?: CashbackAssetRewardSource[];
   /**
    * When the old payouts end (ISO 8601, UTC); null never. From then, rewards
    * of users offered the picker who have not picked an asset are held until
@@ -3073,6 +3087,19 @@ export interface CashbackAssetOwedAsset {
   costUsdNow: number | null;
   /** The referral pool's share recorded with these rewards, USD. */
   poolUsd: number;
+  /** Paid from the wallet's own balance, not bought; absent from an older backend. */
+  payFromBalance?: boolean;
+  /** What the wallet holds of it when paid from its balance; null unknown or bought. */
+  walletHolds?: string | null;
+}
+
+/** A token the payout wallet pays from its own balance, and what it holds. */
+export interface CashbackAssetWalletToken {
+  asset: CashbackAssetKey;
+  payoutToken: string;
+  token: string;
+  /** Decimal string; null when it could not be read. */
+  balance: string | null;
 }
 
 /** What is owed across the ledger, and what the payout wallet holds. */
@@ -3081,9 +3108,20 @@ export interface CashbackAssetOwedView {
   totalEarnedUsd: number;
   /** Null when one asset's price could not be read. */
   totalCostUsdNow: number | null;
+  /**
+   * The part of it bought with USDC: every asset not paid from the wallet's
+   * own balance. Null when unknown; absent from an older backend.
+   */
+  usdcCostUsdNow?: number | null;
   poolUsd: number;
   /** The Cashback Asset Payout Wallet on Base; null fields are unknown. */
-  wallet: { address: string | null; usdc: string | null; eth: string | null };
+  wallet: {
+    address: string | null;
+    usdc: string | null;
+    eth: string | null;
+    /** The tokens it pays from its own balance; absent from an older backend. */
+    tokens?: CashbackAssetWalletToken[];
+  };
   /** Rewards held until their users pick an asset; absent from an older backend. */
   held?: { count: number; users: number; usd: number };
 }

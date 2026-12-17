@@ -63,6 +63,8 @@ import {
   CASHBACK_ASSET_BOUNDS,
   CASHBACK_ASSET_COPY_FIELDS,
   CASHBACK_ASSET_COPY_GROUPS,
+  CASHBACK_ASSET_FUSE_ONLY_LABELS,
+  CASHBACK_ASSET_FUSE_ONLY_SOURCES,
   CASHBACK_ASSET_KEY_NAMES,
   CASHBACK_ASSET_OFF_HOURS_LABELS,
   CASHBACK_ASSET_OFF_HOURS_RULES,
@@ -72,6 +74,7 @@ import {
   cashbackAssetPoolBuyFuse,
   cashbackAssetPatch,
   cashbackAssetRewardsByAsset,
+  cashbackAssetWalletNeeds,
   describeCashbackAssetField,
   formatCashbackAssetPrice,
   formatCashbackAssetTokenAmount,
@@ -118,6 +121,7 @@ import type {
   CashbackAssetPoolBuyStatus,
   CashbackAssetPoolView,
   CashbackAssetPreview,
+  CashbackAssetRewardSource,
 } from "@/types";
 
 export const CASHBACK_ASSET_OVERVIEW_KEY = ["cashback-asset-overview"] as const;
@@ -692,7 +696,9 @@ function CashbackAssetBody({
                 {!draft.payout
                   ? "Until the conversion pipeline ships, rewards are still paid as they are today (soUSD / soEURC), whatever users pick."
                   : draft.payout.recordRewards
-                    ? "Card cashback and referral rewards of users who pick go to the rewards ledger, priced in their asset when earned, and are claimed through Aero. Check that the payout wallet holds enough USDC and ETH on Base for the amount owed."
+                    ? draft.payout.fuseOnlySources.length > 0
+                      ? `Card cashback of users who pick goes to the rewards ledger in their asset, and the rewards under “${CASHBACK_ASSET_PAYOUT_LABELS.fuseOnlySources}” go there in FUSE. All are priced when earned and claimed from the rewards screen. Check that the payout wallet holds enough USDC, FUSE and ETH on Base for the amount owed.`
+                      : "Card cashback and referral rewards of users who pick go to the rewards ledger, priced in their asset when earned, and are claimed through Aero. Check that the payout wallet holds enough USDC and ETH on Base for the amount owed."
                     : "While “Record rewards in the ledger” is off (under Payouts), rewards are still paid as they are today (soUSD / soEURC), whatever users pick."}
               </p>
             </div>
@@ -1197,13 +1203,16 @@ function emptyLedgerNote(saved: CashbackAssetConfig): string {
     return "No rewards on the ledger yet. Rewards are recorded once the conversion pipeline ships; until then tagged members see the empty rewards screen.";
   }
   return saved.payout.recordRewards
-    ? "No rewards on the ledger yet. Card cashback and referral rewards of users with the picker who picked an asset are recorded as they are paid."
+    ? (saved.payout.fuseOnlySources ?? []).length > 0
+      ? "No rewards on the ledger yet. Card cashback of users with the picker who picked an asset, and the rewards paid only in FUSE, are recorded as they are paid."
+      : "No rewards on the ledger yet. Card cashback and referral rewards of users with the picker who picked an asset are recorded as they are paid."
     : "No rewards on the ledger yet. They are recorded once “Record rewards in the ledger” is switched on under Payouts.";
 }
 
 /**
  * What is owed per asset across every user, what buying it would cost now,
- * and what the payout wallet holds to pay it.
+ * and what the payout wallet holds to pay it: USDC for what it buys, and its
+ * own balance of what it pays from that (FUSE).
  */
 function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
   if (!owed) {
@@ -1213,12 +1222,10 @@ function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
       </p>
     );
   }
-  const usdc = owed.wallet.usdc === null ? null : Number(owed.wallet.usdc);
-  const short =
-    usdc !== null &&
-    owed.totalCostUsdNow !== null &&
-    Number.isFinite(usdc) &&
-    usdc < owed.totalCostUsdNow;
+  const needs = cashbackAssetWalletNeeds(owed);
+  const short = needs.usdcShort === true;
+  const fromBalance = owed.assets.some((row) => row.payFromBalance);
+  const walletTokens = owed.wallet.tokens ?? [];
   return (
     <div className="rounded-md border border-gray-100 bg-gray-50 p-3">
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 md:grid-cols-4">
@@ -1238,6 +1245,20 @@ function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
             )
           }
         />
+        {fromBalance && (
+          <Stat
+            label="Bought with USDC now"
+            value={
+              needs.usdcCostUsdNow === null ? (
+                figure(null)
+              ) : (
+                <span className={cn(short && "text-amber-700")}>
+                  {formatCashbackAssetUsd(needs.usdcCostUsdNow)}
+                </span>
+              )
+            }
+          />
+        )}
         <Stat
           label="Referral pool share"
           value={formatCashbackAssetUsd(owed.poolUsd)}
@@ -1274,22 +1295,51 @@ function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
         {owed.wallet.usdc === null
           ? "an unknown amount of"
           : formatCashbackAssetTokenAmount(owed.wallet.usdc, 2)}{" "}
-        USDC and{" "}
+        USDC,{" "}
+        {walletTokens.map((token) => (
+          <span key={token.asset}>
+            {token.balance === null
+              ? "an unknown amount of"
+              : formatCashbackAssetTokenAmount(token.balance, 2)}{" "}
+            {token.payoutToken},{" "}
+          </span>
+        ))}
+        and{" "}
         {owed.wallet.eth === null
           ? "an unknown amount of"
           : formatCashbackAssetTokenAmount(owed.wallet.eth, 5)}{" "}
-        ETH on Base. Claims buy each asset with its USDC and pay gas in ETH. The
-        referral pool share is recorded but not bought yet. Held rewards are not
-        in the amount owed: they join it in their user&apos;s asset once they
-        pick.
+        ETH on Base.{" "}
+        {fromBalance
+          ? `Claims pay ${needs.balances.map((need) => need.payoutToken).join(" and ")} from what the wallet holds, buy every other asset with its USDC, and pay gas in ETH.`
+          : "Claims buy each asset with its USDC and pay gas in ETH."}{" "}
+        The referral pool share is recorded but not bought yet. Held rewards are
+        not in the amount owed: they join it in their user&apos;s asset once
+        they pick.
       </p>
       {short && (
         <p className="mt-2 flex gap-2 text-xs text-amber-800">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          The wallet holds less USDC than buying everything owed would cost now.
-          Claims beyond it fail until it is topped up.
+          The wallet holds less USDC than buying everything owed{" "}
+          {fromBalance ? "in the assets it buys " : ""}would cost now. Claims
+          beyond it fail until it is topped up.
         </p>
       )}
+      {needs.balances
+        .filter((need) => need.short)
+        .map((need) => (
+          <p
+            key={need.asset}
+            className="mt-2 flex gap-2 text-xs text-amber-800"
+          >
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            The wallet holds{" "}
+            {formatCashbackAssetTokenAmount(need.holds ?? "0", 2)}{" "}
+            {need.payoutToken} and{" "}
+            {formatCashbackAssetTokenAmount(need.owed, 2)} {need.payoutToken} is
+            owed. {need.label} claims beyond it are not sent, and stay ready to
+            claim, until it is topped up with {need.payoutToken} on Base.
+          </p>
+        ))}
       {owed.assets.length > 0 && (
         <div className="mt-3 overflow-x-auto rounded-md border bg-white">
           <Table>
@@ -1302,6 +1352,9 @@ function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
                 <TableHead className="text-right">Not priced yet</TableHead>
                 <TableHead className="text-right">Price now</TableHead>
                 <TableHead className="text-right">Cost now</TableHead>
+                {fromBalance && (
+                  <TableHead className="text-right">Paid from</TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1329,6 +1382,32 @@ function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
                       ? "—"
                       : formatCashbackAssetUsd(row.costUsdNow)}
                   </TableCell>
+                  {fromBalance && (
+                    <TableCell className="text-right whitespace-nowrap">
+                      {row.payFromBalance ? (
+                        <span
+                          className={cn(
+                            needs.balances.find(
+                              (need) => need.asset === row.asset,
+                            )?.short && "text-amber-700",
+                          )}
+                        >
+                          {row.walletHolds === null ||
+                          row.walletHolds === undefined
+                            ? "Unknown"
+                            : formatCashbackAssetTokenAmount(
+                                row.walletHolds,
+                                2,
+                              )}{" "}
+                          <span className="text-gray-500">
+                            {row.payoutToken} held
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="text-gray-500">USDC, bought</span>
+                      )}
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>
@@ -1944,7 +2023,7 @@ function PayoutSection({
   return (
     <Group
       title="Payouts"
-      description="How rewards are priced when they are earned, and how claims are bought on Aero and paid from the Cashback Asset Payout Wallet on Base, which holds only USDC and ETH."
+      description="How rewards are priced when they are earned, and how claims are paid from the Cashback Asset Payout Wallet on Base: bought with its USDC on Aero, or paid from its own balance of the asset (FUSE), with gas paid in ETH."
     >
       <SwitchRow
         id="cashback-asset-record-rewards"
@@ -1953,6 +2032,14 @@ function PayoutSection({
         onChange={(value) => setPayout("recordRewards", value)}
         help="On: card cashback, referral rewards and AI API cashback of users who have the picker and picked an asset go to the rewards ledger, priced in their asset when paid, and wait for them to claim. Off: every reward is paid as today. Switch it on once the preview's route checks pass and the wallet is funded."
       />
+      {payout.supportsFuseOnly && (
+        <FuseOnlySources
+          value={payout.fuseOnlySources}
+          recording={payout.recordRewards}
+          onChange={(value) => setPayout("fuseOnlySources", value)}
+          error={errors["payout.fuseOnlySources"]}
+        />
+      )}
       {payout.supportsCutoff && (
         <CutoffBox
           value={payout.legacyPayoutsEndAt}
@@ -2294,6 +2381,37 @@ function RouteRow({
             US market hours
           </Label>
         </div>
+        {route.payFromBalance !== undefined && (
+          <div className="flex items-center gap-2">
+            <Switch
+              id={`cashback-asset-pay-from-balance-${entry.key}`}
+              checked={route.payFromBalance}
+              onCheckedChange={(value) =>
+                onChange((prev) => ({ ...prev, payFromBalance: value }))
+              }
+              aria-describedby={
+                route.payFromBalance
+                  ? `cashback-asset-pay-from-balance-${entry.key}-help`
+                  : undefined
+              }
+            />
+            <Label
+              htmlFor={`cashback-asset-pay-from-balance-${entry.key}`}
+              className="text-xs"
+            >
+              Paid from the wallet&apos;s balance
+            </Label>
+          </div>
+        )}
+        {route.payFromBalance && (
+          <p
+            id={`cashback-asset-pay-from-balance-${entry.key}-help`}
+            className="text-xs text-gray-500"
+          >
+            Claims send the {entry.payoutToken} the payout wallet holds; none is
+            bought with USDC. Top it up with {entry.payoutToken} on Base.
+          </p>
+        )}
       </TableCell>
     </TableRow>
   );
@@ -2509,6 +2627,63 @@ function FieldHelp({
     >
       {error ?? warning ?? help}
     </p>
+  );
+}
+
+/**
+ * The rewards paid only in FUSE: they skip the picker, take no pool share,
+ * and are never held for a pick. Card cashback always follows the pick.
+ */
+function FuseOnlySources({
+  value,
+  recording,
+  onChange,
+  error,
+}: {
+  value: CashbackAssetRewardSource[];
+  recording: boolean;
+  onChange: (value: CashbackAssetRewardSource[]) => void;
+  error?: string;
+}) {
+  const toggle = (source: CashbackAssetRewardSource, on: boolean) =>
+    onChange(
+      CASHBACK_ASSET_FUSE_ONLY_SOURCES.filter((candidate) =>
+        candidate === source ? on : value.includes(candidate),
+      ),
+    );
+  return (
+    <div className="mt-4 space-y-2">
+      <div className="space-y-1">
+        <Label>{CASHBACK_ASSET_PAYOUT_LABELS.fuseOnlySources}</Label>
+        <p id="cashback-asset-fuse-only-help" className="text-xs text-gray-500">
+          Ticked rewards are always paid in FUSE on Base, whatever the user
+          picked, with no referral pool share, and are never held for a pick.
+          They are still claimed from the rewards screen. Card cashback always
+          follows the user&apos;s pick.
+          {!recording &&
+            " Applies once rewards are recorded in the ledger: until then they are paid as today."}
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-x-6 gap-y-2">
+        {CASHBACK_ASSET_FUSE_ONLY_SOURCES.map((source) => (
+          <div key={source} className="flex items-center gap-2">
+            <Checkbox
+              id={`cashback-asset-fuse-only-${source}`}
+              checked={value.includes(source)}
+              onCheckedChange={(checked) => toggle(source, checked === true)}
+              aria-describedby="cashback-asset-fuse-only-help"
+            />
+            <Label
+              htmlFor={`cashback-asset-fuse-only-${source}`}
+              className="text-xs"
+            >
+              {CASHBACK_ASSET_FUSE_ONLY_LABELS[source]}
+            </Label>
+          </div>
+        ))}
+      </div>
+      {error && <p className="text-xs text-red-600">{error}</p>}
+    </div>
   );
 }
 
