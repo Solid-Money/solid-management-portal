@@ -201,7 +201,7 @@ export const AUTO_REFILL_SETTING_FIELDS: NumericSettingField[] = [
   {
     key: "refillBelowPercent",
     label: "Refill tokens below",
-    help: "Auto-refill only tops up tokens at or below this much of their full amount, and brings them back to full.",
+    help: "Auto-refill tops up tokens at or below this much of their full amount, and any yellow or red token, and brings them back to full.",
     unit: "% left",
     min: 5,
     max: 100,
