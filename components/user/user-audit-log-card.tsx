@@ -148,6 +148,14 @@ const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
       label: "Cashback restored after partial refund",
       variant: "info",
     },
+    cashback_stuck_send_closed: {
+      label: "Stuck cashback closed as paid",
+      variant: "success",
+    },
+    cashback_stuck_send_released: {
+      label: "Stuck cashback released to pay again",
+      variant: "info",
+    },
     kyc_verification_reset: {
       label: "KYC verification reset",
       variant: "warning",
@@ -475,6 +483,32 @@ function detailFor(entry: AdminAuditEntry): string | null {
     return [
       `${count} row${count === 1 ? "" : "s"} back in the payout queue`,
       typeof usd === "number" && usd > 0 ? `about ${formatUsd(usd)}` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+
+  if (entry.action === "cashback_stuck_send_closed") {
+    const merchant = entry.metadata?.merchantName;
+    const sent = entry.metadata?.sentAmount;
+    const token = entry.metadata?.token;
+    const txHash = entry.metadata?.txHash;
+    return [
+      typeof merchant === "string" ? merchant : null,
+      typeof sent === "string"
+        ? `${sent}${typeof token === "string" ? ` ${token}` : ""} sent`
+        : null,
+      typeof txHash === "string" ? `tx ${txHash.slice(0, 10)}…` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+
+  if (entry.action === "cashback_stuck_send_released") {
+    const merchant = entry.metadata?.merchantName;
+    return [
+      typeof merchant === "string" ? merchant : null,
+      "no transfer went out; back in the payout queue",
     ]
       .filter(Boolean)
       .join(" · ");

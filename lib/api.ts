@@ -75,6 +75,10 @@ import {
   PartialRefundRestoreResult,
   PartialRefundVoidedList,
   StuckCashbackList,
+  StuckSendAction,
+  StuckSendList,
+  StuckSendPreview,
+  StuckSendResolveResult,
   WithholdCashbackResult,
   TrialCashbackCorrectionPlan,
   ApplyTrialCashbackTermsResult,
@@ -97,6 +101,9 @@ import {
   CashbackAssetOverview,
   CashbackAssetSaveResult,
   CashbackAssetPreview,
+  CashbackAssetPoolBuy,
+  CashbackAssetPoolBuyPreview,
+  CashbackAssetPoolBuyRequest,
   CashbackAssetUserView,
   CashbackBandsConfigUpdate,
   CashbackBandsOverview,
@@ -728,6 +735,39 @@ export const restorePartialRefundVoidedCashback = (
   api.post<{ data: PartialRefundRestoreResult }>(
     "/admin/v1/cashback/partial-refund-voided/restore",
     { cashbackIds, reason: reason || undefined },
+  );
+
+/**
+ * Cashback a payout marked as sending and stopped on before recording its
+ * transfer, across every user. Read-only.
+ */
+export const getStuckCashbackSends = () =>
+  api.get<{ data: StuckSendList }>("/admin/v1/cashback/stuck-sends");
+
+/**
+ * Check one on chain: the payout wallet's transfers to the user since the
+ * mark, and what Confirm would do. Writes nothing. Its refusals are shown in
+ * the dialog, so they are not also toasted.
+ */
+export const previewStuckCashbackSend = (cashbackId: string) =>
+  api.post<{ data: StuckSendPreview }>(
+    `/admin/v1/cashback/stuck-sends/${cashbackId}/preview`,
+    {},
+    { quietErrors: true },
+  );
+
+/**
+ * Close it as paid, or release it to be paid again, as its check decided. The
+ * server runs the check again and writes only if it still matches
+ * `confirmation`.
+ */
+export const resolveStuckCashbackSend = (
+  cashbackId: string,
+  body: { action: StuckSendAction; confirmation: string; reason?: string },
+) =>
+  api.post<{ data: StuckSendResolveResult }>(
+    `/admin/v1/cashback/stuck-sends/${cashbackId}/resolve`,
+    { ...body, reason: body.reason || undefined },
   );
 
 /**
@@ -1556,6 +1596,27 @@ export const previewCashbackAssetConfig = (body: CashbackAssetConfigPatch) =>
 export const updateCashbackAssetConfig = (body: CashbackAssetConfigUpdate) =>
   api.patch<{ data: CashbackAssetSaveResult }>(
     "/admin/v1/cashback-asset",
+    body,
+  );
+
+/**
+ * What buying the referral pool's FUSE now would do: the rewards it takes,
+ * the USDC it swaps, the FUSE quoted and anything blocking it. Read-only.
+ */
+export const previewCashbackAssetPoolBuy = () =>
+  api.post<{ data: CashbackAssetPoolBuyPreview }>(
+    "/admin/v1/cashback-asset/pool-buys/preview",
+    {},
+  );
+
+/**
+ * Buy what the preview showed. 409: what the pool is owed or the payout
+ * wallet holds changed since, or a buy is already running. Answers with the
+ * buy as started; the swap goes on server-side and the overview follows it.
+ */
+export const buyCashbackAssetPoolFuse = (body: CashbackAssetPoolBuyRequest) =>
+  api.post<{ data: CashbackAssetPoolBuy }>(
+    "/admin/v1/cashback-asset/pool-buys",
     body,
   );
 

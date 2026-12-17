@@ -2741,6 +2741,13 @@ export interface CashbackAssetRoute {
   hops: CashbackAssetSwapHop[];
   referenceId: string;
   marketHours: boolean;
+  /**
+   * Claims are paid from the payout wallet's own balance of the payout token
+   * (FUSE, topped up by the admin), never bought with USDC: a claim the
+   * balance does not cover is not sent. The swaps still price it. Absent
+   * from an older backend.
+   */
+  payFromBalance?: boolean;
 }
 
 /** How a stock reward earned outside US market hours is priced. */
@@ -2773,11 +2780,30 @@ export interface CashbackAssetPayoutSettings {
   /** Card cashback, referral rewards and AI API cashback of users who picked an asset go to the ledger. */
   recordRewards: boolean;
   /**
+   * The rewards paid only in FUSE, whatever the user picked, with no pool
+   * share, and never held for a pick: referral rewards and AI API cashback,
+   * never card cashback. Applies while rewards are recorded. Absent from an
+   * older backend.
+   */
+  fuseOnlySources?: CashbackAssetRewardSource[];
+  /**
    * When the old payouts end (ISO 8601, UTC); null never. From then, rewards
    * of users offered the picker who have not picked an asset are held until
    * they pick one. Absent from an older backend.
    */
   legacyPayoutsEndAt?: string | null;
+  /**
+   * The referral pool's FUSE buy (absent from an older backend): whether it
+   * runs on a schedule, the pool's wallet on Base ("" not set), the least
+   * and most one buy spends (USD, 0 no cap), hours between buys (1–168),
+   * and the USDC the payout wallet keeps for claims (USD).
+   */
+  poolBuyEnabled?: boolean;
+  poolBuyRecipient?: string;
+  poolBuyMinUsd?: number;
+  poolBuyMaxUsd?: number;
+  poolBuyEveryHours?: number;
+  poolBuyReserveUsd?: number;
 }
 
 /**
@@ -2939,7 +2965,107 @@ export interface CashbackAssetOverview {
     rewards: CashbackAssetRewardTotals | null;
     /** What is owed per asset, and the payout wallet; absent from an older backend. */
     owed?: CashbackAssetOwedView | null;
+    /** The referral pool's FUSE buys; absent from an older backend. */
+    pool?: CashbackAssetPoolView | null;
   };
+}
+
+/** Where a referral pool FUSE buy stands. */
+export type CashbackAssetPoolBuyStatus =
+  | "reserved"
+  | "sending"
+  | "bought"
+  | "failed";
+
+/** One referral pool FUSE buy. Amounts are decimal strings; dates ISO 8601. */
+export interface CashbackAssetPoolBuy {
+  buyId: string;
+  status: CashbackAssetPoolBuyStatus;
+  trigger: "schedule" | "admin";
+  adminEmail: string | null;
+  reason: string | null;
+  /** The pool's wallet the FUSE went to (Base). */
+  recipient: string;
+  chainId: number;
+  /** Rewards whose pool share it covers, and that share in USD. */
+  rows: number;
+  usd: number;
+  usdcIn: string;
+  quotedFuse: string | null;
+  minFuse: string | null;
+  marketPriceUsd: number | null;
+  usdcSpent: string | null;
+  fuseOut: string | null;
+  /** USD paid per FUSE, once bought. */
+  priceUsd: number | null;
+  txHash: string | null;
+  error: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+/** The referral pool's FUSE: what it is owed, and what was bought. */
+export interface CashbackAssetPoolView {
+  /** The pool's share of priced rewards, not bought yet. */
+  owed: {
+    rows: number;
+    usd: number;
+    oldestAt: string | null;
+    /** Its share of rewards not priced yet, bought once they are. */
+    waitingUsd: number;
+  };
+  bought: {
+    buys: number;
+    rows: number;
+    usd: number;
+    usdcSpent: string;
+    fuseOut: string;
+  };
+  /** The buy running now; null when none is. */
+  active: CashbackAssetPoolBuy | null;
+  /** When the next scheduled buy is due; null while scheduled buys are off. */
+  nextBuyAt: string | null;
+  recent: CashbackAssetPoolBuy[];
+}
+
+/** What buying the referral pool's FUSE now would do, shown before Confirm. */
+export interface CashbackAssetPoolBuyPreview {
+  recipient: string;
+  owed: { rows: number; usd: number };
+  /** What this buy takes: the oldest owed first, within its cap. */
+  buy: { rows: number; usd: number; usdcIn: string };
+  /** The cap on one buy; null for none. */
+  maxUsd: number | null;
+  minUsd: number;
+  wallet: {
+    address: string | null;
+    usdc: string | null;
+    eth: string | null;
+    reserveUsd: number;
+    /** USDC a buy may spend now; null when unknown. */
+    availableUsd: number | null;
+  };
+  quote: {
+    fuseOut: string;
+    minFuseOut: string;
+    poolPriceUsd: number;
+    marketPriceUsd: number | null;
+    gapPercent: number | null;
+    maxSlippagePercent: number;
+  } | null;
+  /** Why it cannot run now; empty when it can. */
+  blockers: string[];
+  warnings: string[];
+  /** What Confirm sends; null while blocked. */
+  confirmation: string | null;
+}
+
+/** Confirm a previewed referral pool FUSE buy. */
+export interface CashbackAssetPoolBuyRequest {
+  /** The preview's buy, USD: the buy takes no more. */
+  usd: number;
+  confirmation: string;
+  reason?: string;
 }
 
 /** What is owed in one asset, across every user. */
@@ -2961,6 +3087,19 @@ export interface CashbackAssetOwedAsset {
   costUsdNow: number | null;
   /** The referral pool's share recorded with these rewards, USD. */
   poolUsd: number;
+  /** Paid from the wallet's own balance, not bought; absent from an older backend. */
+  payFromBalance?: boolean;
+  /** What the wallet holds of it when paid from its balance; null unknown or bought. */
+  walletHolds?: string | null;
+}
+
+/** A token the payout wallet pays from its own balance, and what it holds. */
+export interface CashbackAssetWalletToken {
+  asset: CashbackAssetKey;
+  payoutToken: string;
+  token: string;
+  /** Decimal string; null when it could not be read. */
+  balance: string | null;
 }
 
 /** What is owed across the ledger, and what the payout wallet holds. */
@@ -2969,9 +3108,20 @@ export interface CashbackAssetOwedView {
   totalEarnedUsd: number;
   /** Null when one asset's price could not be read. */
   totalCostUsdNow: number | null;
+  /**
+   * The part of it bought with USDC: every asset not paid from the wallet's
+   * own balance. Null when unknown; absent from an older backend.
+   */
+  usdcCostUsdNow?: number | null;
   poolUsd: number;
   /** The Cashback Asset Payout Wallet on Base; null fields are unknown. */
-  wallet: { address: string | null; usdc: string | null; eth: string | null };
+  wallet: {
+    address: string | null;
+    usdc: string | null;
+    eth: string | null;
+    /** The tokens it pays from its own balance; absent from an older backend. */
+    tokens?: CashbackAssetWalletToken[];
+  };
   /** Rewards held until their users pick an asset; absent from an older backend. */
   held?: { count: number; users: number; usd: number };
 }
@@ -4621,6 +4771,113 @@ export interface PartialRefundRestoreResult {
     reason: PartialRefundRestoreSkipReason;
   }[];
   users: number;
+}
+
+/** One cashback row a payout marked as sending and stopped on, as Config → Bulk lists it. */
+export interface StuckSendRow {
+  id: string;
+  userId: string;
+  username?: string;
+  email?: string;
+  transactionId: string;
+  merchantName?: string;
+  currency: "USD" | "EUR";
+  token: "soUSD" | "soEUR";
+  /** What the payout was sending, in vault shares, before debts. */
+  shares: string | null;
+  /** `shares` at today's vault rate, in the row's currency. */
+  valueApprox: number | null;
+  status: string;
+  /** When the payout marked it, right before its broadcast. */
+  markedAt: string;
+  /** A hash a payout already wrote on it: sent, never recorded. */
+  parkedTxHash: string | null;
+  parkedChainId: number | null;
+  /** Debts the payout took off it and has not given back. */
+  pendingDebts: number;
+  lastError?: string;
+}
+
+export interface StuckSendList {
+  rows: StuckSendRow[];
+  total: number;
+  truncated: boolean;
+  summary: { users: number; valueApproxUsd: number; valueApproxEur: number };
+  /** The rules the check applies. */
+  rules: {
+    staleAfterMinutes: number;
+    releaseAfterHours: number;
+    windowHours: number;
+  };
+  generatedAt: string;
+}
+
+export type StuckSendOutcome = "sent" | "not_sent" | "unclear";
+export type StuckSendAction = "close_paid" | "release";
+
+/** One transfer from the payout wallet to the user that the check found. */
+export interface StuckSendTransfer {
+  txHash: string;
+  chainId: number;
+  chain: string;
+  token: "soUSD" | "soEUR";
+  amount: string;
+  at: string;
+  blockNumber: number;
+  /** Another cashback row it is recorded on. */
+  recordedOn: string | null;
+  /** Exactly what this payout would have sent. */
+  exactAmount: boolean;
+}
+
+/** What the chain shows for one stuck row, and what Confirm would do. */
+export interface StuckSendPreview {
+  cashbackId: string;
+  userId: string;
+  username?: string;
+  email?: string;
+  transactionId: string;
+  merchantName?: string;
+  currency: "USD" | "EUR";
+  token: "soUSD" | "soEUR";
+  status: string;
+  markedAt: string;
+  shares: string | null;
+  expectedAmount: string | null;
+  debtsTaken: string | null;
+  payoutWallet: string | null;
+  userAddress: string | null;
+  searched: {
+    chainId: number;
+    chain: string;
+    token: "soUSD" | "soEUR";
+    fromBlock: number;
+    toBlock: number;
+    pending: number;
+  }[];
+  transfers: StuckSendTransfer[];
+  outcome: StuckSendOutcome;
+  action: StuckSendAction | null;
+  transfer: StuckSendTransfer | null;
+  reasons: string[];
+  /** The vault rate a close writes (today's). */
+  rate: string | null;
+  confirmation: string | null;
+  checkedAt: string;
+}
+
+export interface StuckSendResolveResult {
+  cashbackId: string;
+  action: StuckSendAction;
+  status: string;
+  txHash: string | null;
+  chainId: number | null;
+  /**
+   * Done, but its audit entry could not be settled and is left pending (it
+   * still records the resolve). Not a reason to resolve it again. Absent
+   * from a backend that predates it.
+   */
+  auditPending?: boolean;
 }
 
 /** One activated tier trial and the cashback terms its tier grants today. */

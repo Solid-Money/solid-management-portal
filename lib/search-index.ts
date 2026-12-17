@@ -340,6 +340,10 @@ const CONFIG_ENTRIES: SearchEntry[] = [
     description: "Re-send cashback that gave up after five payout attempts",
     keywords: ["permanently failed", "failed cashback", "re-send", "retry", "payout", "bulk"],
   }),
+  section("/bulk#stuck-send-cashback", "Cashback stuck mid-send", "Config › Bulk", CircleAlert, {
+    description: "Check cashback a payout stopped on mid-send on chain, then close it as paid or release it",
+    keywords: ["stuck", "sending", "payout", "close as paid", "release", "unrecorded", "transfer", "on chain"],
+  }),
   section("/bulk#tier-trials", "Tier trials", "Config › Bulk", Sparkles, {
     keywords: ["prime", "ultra", "batch", "trial", "gift", "bulk"],
   }),
