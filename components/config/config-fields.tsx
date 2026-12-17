@@ -187,6 +187,42 @@ export function ToggleField({
   );
 }
 
+/** A titled block of related fields inside a section. */
+export function ConfigGroup({
+  title,
+  tooltip,
+  children,
+}: {
+  title: string;
+  tooltip?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="rounded-lg border-2 border-gray-200 bg-white p-4 shadow-sm">
+      <h4 className="mb-3 font-semibold text-gray-800">
+        {title}
+        {tooltip && <InfoTooltip text={tooltip} />}
+      </h4>
+      {children}
+    </div>
+  );
+}
+
+/** The one-line explanation under a field, or its error in red. */
+export function FieldHelp({
+  children,
+  error = false,
+}: {
+  children: React.ReactNode;
+  error?: boolean;
+}) {
+  return (
+    <p className={`mt-1 text-xs ${error ? "text-red-600" : "text-gray-500"}`}>
+      {children}
+    </p>
+  );
+}
+
 export function TierGrid({ children }: { children: React.ReactNode }) {
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-3">{children}</div>

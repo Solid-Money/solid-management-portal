@@ -151,6 +151,11 @@ import type {
   BulkSessionPreview,
 } from "@/types/bulk-session";
 import type {
+  PointsSeasonRunRequest,
+  PointsSeasonRunResult,
+  PointsSeasonStatus,
+} from "@/types/points-program";
+import type {
   CardSpendBlockList,
   CardSpendBlockListQuery,
   ClosureBlockLiftPreview,
@@ -1631,6 +1636,28 @@ export const getTierRecipients = (tier: number) =>
 
 export const sendTierEmail = (tier: number, templateId: number) =>
   api.post(`/admin/v1/points/send-tier-email`, { tier, templateId });
+
+/**
+ * Where Points Season 2 stands: live or scheduled, the first balance day,
+ * points awarded so far and the known open items. Read quietly — the panel
+ * shows its own state when it fails, including on a backend without it.
+ */
+export const getPointsSeasonStatus = async () =>
+  unwrapData<PointsSeasonStatus>(
+    (
+      await api.get("/admin/v1/points/season/status", { quietErrors: true })
+    ).data,
+  );
+
+/**
+ * Preview (`dryRun: true`) or run one Season 2 job: a day of balance points,
+ * an activity catch-up, or Season 1 missed holding points. A refusal is shown
+ * by the global error toast with the backend's reason.
+ */
+export const runPointsSeasonJob = async (request: PointsSeasonRunRequest) =>
+  unwrapData<PointsSeasonRunResult>(
+    (await api.post("/admin/v1/points/season/run", request)).data,
+  );
 
 export const getLatestCohortSnapshots = () =>
   api.get("/admin/v1/cohort-snapshots/latest");
