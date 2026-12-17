@@ -163,15 +163,17 @@ export function pointsConfigError(config: PointsEarningConfig): string | null {
   if (config.holdingFundsCountedVaults.length === 0) {
     return "Pick at least one vault that earns holding points.";
   }
-  const hours = Number(config.holdingFundsMaxBalanceAgeHours);
+  const hours = numberOrNaN(config.holdingFundsMaxBalanceAgeHours);
   if (!Number.isInteger(hours) || hours < 1 || hours > 168) {
     return "The balance measurement window must be 1–168 hours.";
   }
-  const tolerance = Number(config.holdingCorrectionFailedReadTolerancePercent);
+  const tolerance = numberOrNaN(
+    config.holdingCorrectionFailedReadTolerancePercent,
+  );
   if (!Number.isFinite(tolerance) || tolerance < 0 || tolerance > 100) {
     return "The failed-read tolerance must be 0–100%.";
   }
-  const ttl = Number(config.holdingCorrectionPreviewTtlHours);
+  const ttl = numberOrNaN(config.holdingCorrectionPreviewTtlHours);
   if (!Number.isInteger(ttl) || ttl < 1 || ttl > 168) {
     return "The correction preview window must be 1–168 hours.";
   }
@@ -205,6 +207,17 @@ export function pointsConfigWarning(
     return "Both ways of finding new savers are off: only savers already paid will earn holding points.";
   }
   return null;
+}
+
+/**
+ * A numeric input's value as a number. A cleared input is stored as "", which
+ * `Number` reads as 0; that would pass a 0–100 check and save a value nobody
+ * entered, so a blank reads as NaN and fails every range check.
+ */
+function numberOrNaN(value: unknown): number {
+  if (value === null || value === undefined) return Number.NaN;
+  if (typeof value === "string" && value.trim() === "") return Number.NaN;
+  return Number(value);
 }
 
 // --- Correction runs ---------------------------------------------------------
@@ -257,6 +270,20 @@ export function correctionProgress(run: HoldingCorrectionRun): number {
       : [run.usersProcessed, run.usersTotal];
   if (total <= 0) return run.status === "running" ? 0 : 100;
   return Math.min(100, Math.floor((done / total) * 100));
+}
+
+/**
+ * Whether a confirm has already started on this run, so part of it may be
+ * credited. Its stored counters can then lag what was credited (a confirm
+ * that stopped records them before each award, or could not read them at
+ * all), so the panel must not promise the full preview amount from them.
+ */
+export function isCorrectionResuming(run: HoldingCorrectionRun): boolean {
+  return (
+    run.status === "confirming" ||
+    run.confirmStartedAt !== null ||
+    run.itemsCredited > 0
+  );
 }
 
 /** User ids from a pasted list: commas, spaces or new lines between them. */

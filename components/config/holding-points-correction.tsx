@@ -23,6 +23,7 @@ import {
   correctionPhraseMatches,
   correctionProgress,
   correctionWindow,
+  isCorrectionResuming,
   isCorrectionWorking,
   parseUserIds,
   skipLabel,
@@ -76,7 +77,7 @@ export function HoldingPointsCorrectionSection() {
         </p>
       </div>
 
-      {!working ? <PreviewForm /> : null}
+      {!working ? <PreviewForm onStarted={setSelectedId} /> : null}
 
       {error ? (
         <div className="border-t border-gray-100 p-4 text-xs text-red-700">
@@ -93,7 +94,7 @@ export function HoldingPointsCorrectionSection() {
       {run ? (
         <div className="space-y-4 border-t border-gray-100 p-4">
           <RunSummary run={run} />
-          {run.confirmable ? <ConfirmPanel run={run} /> : null}
+          {run.confirmable ? <ConfirmPanel key={run.id} run={run} /> : null}
           {run.status !== "failed" ? (
             <OwedAwards key={run.id} run={run} />
           ) : null}
@@ -111,7 +112,12 @@ export function HoldingPointsCorrectionSection() {
   );
 }
 
-function PreviewForm() {
+function PreviewForm({
+  onStarted,
+}: {
+  /** Called with the new run's id, so the section shows it. */
+  onStarted: (runId: string) => void;
+}) {
   const start = useStartHoldingCorrection();
   const [reason, setReason] = useState("");
   const [fromDay, setFromDay] = useState("");
@@ -140,8 +146,10 @@ function PreviewForm() {
         ...(ids.length ? { userIds: ids } : {}),
       },
       {
-        onSuccess: () =>
-          toast.success("Preview started. Reading share history…"),
+        onSuccess: (started) => {
+          onStarted(started.id);
+          toast.success("Preview started. Reading share history…");
+        },
         onError: (err) =>
           toast.error(describeError(err, "Could not start the preview.")),
       },
@@ -364,9 +372,7 @@ function ConfirmPanel({ run }: { run: HoldingCorrectionRun }) {
   const confirm = useConfirmHoldingCorrection();
   const [confirming, setConfirming] = useState(false);
   const [typed, setTyped] = useState("");
-  const remaining =
-    run.itemsOwed - run.itemsCredited - run.itemsAlreadyCorrected;
-  const resuming = run.itemsCredited > 0 || run.status === "confirming";
+  const resuming = isCorrectionResuming(run);
 
   if (run.itemsOwed === 0) {
     return (
@@ -392,7 +398,7 @@ function ConfirmPanel({ run }: { run: HoldingCorrectionRun }) {
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-gray-200 p-3">
       <p className="text-xs text-gray-500">
         {resuming
-          ? `${count(run.itemsCredited)} awards are credited; confirm again to credit the remaining ${count(remaining)}.`
+          ? "An earlier confirm credited part of this correction. Confirm again to credit the rest; awards it already credited are skipped."
           : `Credits ${count(run.pointsOwed)} points over ${count(run.itemsOwed)} awards to ${count(run.usersOwed)} users.`}
       </p>
       <button
@@ -435,10 +441,15 @@ function ConfirmPanel({ run }: { run: HoldingCorrectionRun }) {
             </div>
             <ul className="list-disc space-y-1 pl-5">
               <li>
+                {resuming ? "What is left of " : null}
                 {count(run.pointsOwed)} points over {count(run.itemsOwed)}{" "}
                 awards, to {count(run.usersOwed)} users
               </li>
-              <li>Awards another run already corrected are skipped</li>
+              <li>
+                {resuming
+                  ? "Awards this run or another already credited are skipped"
+                  : "Awards another run already corrected are skipped"}
+              </li>
               <li>
                 Whether these points count toward referral rewards follows the
                 Points Earning setting
