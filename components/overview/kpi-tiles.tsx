@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { change, compactUsd, formatCount, formatRatio } from "@/lib/overview-format";
+import { signedCompactUsd, signedTotalChange } from "@/lib/revenue-tab";
 import type { OverviewKpis, OverviewResponse } from "@/types/overview";
 import {
   ChangeChip,
@@ -32,6 +33,8 @@ export function KpiTiles({
   const spend = kpis.cardSpend;
   const decline = kpis.declineRate;
   const costRatio = kpis.rewardsCost.costToRevenue;
+  // Absent from a backend that predates the card FX margin.
+  const cardFx = kpis.revenue.cardFxUsd;
 
   return (
     <div className="grid grid-cols-1 gap-3.5 min-[480px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
@@ -87,15 +90,29 @@ export function KpiTiles({
         value={compactUsd(kpis.revenue.usd.current)}
         chip={
           compare ? (
-            <ChangeChip change={change(kpis.revenue.usd.current, kpis.revenue.usd.previous)} />
+            <ChangeChip change={signedTotalChange(kpis.revenue.usd.current, kpis.revenue.usd.previous)} />
           ) : null
         }
-        context="Excludes treasury interest and partner card markups"
+        context={
+          cardFx
+            ? "Includes the card FX margin on Wirex cards. Excludes treasury interest"
+            : "Excludes treasury interest and partner card markups"
+        }
       >
         <SplitBar
           parts={[
             { label: `Memberships ${compactUsd(kpis.revenue.primeUsd.current)}`, value: kpis.revenue.primeUsd.current, color: OVERVIEW_ACCENT },
             { label: `Fees ${compactUsd(kpis.revenue.feesUsd.current)}`, value: kpis.revenue.feesUsd.current, color: "#a3a7ee" },
+            // A loss has no width on the bar but keeps its label, so the parts add up to the tile.
+            ...(cardFx
+              ? [
+                  {
+                    label: `Card FX ${signedCompactUsd(cardFx.current)}`,
+                    value: cardFx.current,
+                    color: cardFx.current < 0 ? "#dc6b6b" : "#6b7280",
+                  },
+                ]
+              : []),
           ]}
         />
       </Tile>

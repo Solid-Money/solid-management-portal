@@ -100,6 +100,11 @@ export interface OverviewKpis {
     usd: Compared;
     primeUsd: Compared;
     feesUsd: Compared;
+    /**
+     * The margin on Wirex card payments, part of `usd`; can be negative.
+     * Absent from a backend that predates it.
+     */
+    cardFxUsd?: Compared;
     primeCharges: Compared;
     sparkline: number[];
   };
@@ -578,7 +583,7 @@ export interface IncentivesResponse {
 // Revenue tab, `GET /admin/v1/overview/revenue`
 // ---------------------------------------------------------------------------
 
-export type RevenueTabGroup = "memberships" | "everyday";
+export type RevenueTabGroup = "memberships" | "everyday" | "cardFx";
 
 /** One line of "Where it came from". */
 export interface RevenueTabSource {
@@ -599,6 +604,8 @@ export interface RevenueTabPeriod {
   to: string;
   membershipsUsd: number;
   everydayUsd: number;
+  /** The margin on Wirex card payments. Can be negative. */
+  cardFxUsd: number;
 }
 
 export type RevenueTabCheckStatus = "ok" | "watch";
@@ -617,6 +624,8 @@ export interface RevenueTabResponse {
     revenue: Compared;
     memberships: Compared;
     everyday: Compared;
+    /** What customers were charged on Wirex card payments less what Wirex took. Can be negative. */
+    cardFx: Compared;
     membershipPayments: Compared;
   };
   sources: RevenueTabSource[];
@@ -625,7 +634,17 @@ export interface RevenueTabResponse {
   periods: RevenueTabPeriod[];
   notCounted: {
     treasuryInterestUsd: number;
-    lastPartnerPayout: { date: string; usd: number } | null;
+    /** `provider` is the card partner that paid, lower case. */
+    lastPartnerPayout: { date: string; usd: number; provider: string } | null;
+    /**
+     * The markup Wirex collects for Solid inside its charge: an estimate until
+     * Wirex pays it out. Wirex's whole charge is already in the card FX margin.
+     */
+    wirexMarkup: { estimateUsd: number; baseUsd: number; rate: number; payoutRecorded: boolean };
+    /** Cashback kept back to buy FUSE: a lower rewards cost, not revenue. */
+    fuseShareUsd: number;
+    /** AI API charges: what the models cost is not on record, so no margin is counted. */
+    aiApi: { chargedUsd: number; charges: number };
     waived: { cardFxBaseUsd: number; bankDepositBaseUsd: number; otherBaseUsd: number };
     creditInterestRecorded: boolean;
   };
@@ -634,6 +653,8 @@ export interface RevenueTabResponse {
     memberships: { status: RevenueTabCheckStatus; withTransaction: number; payments: number };
     savingsFee: { status: RevenueTabCheckStatus; recorded: number; days: number };
     leftOut: { status: RevenueTabCheckStatus; rows: number; usd: number };
+    /** Wirex card payments whose margin could be worked out. */
+    cardFx: { status: RevenueTabCheckStatus; priced: number; payments: number };
   };
   generatedAt: string;
 }
