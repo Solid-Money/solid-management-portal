@@ -1300,7 +1300,7 @@ function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
           <span key={token.asset}>
             {token.balance === null
               ? "an unknown amount of"
-              : formatCashbackAssetTokenAmount(token.balance, 2)}{" "}
+              : formatCashbackAssetTokenAmount(token.balance)}{" "}
             {token.payoutToken},{" "}
           </span>
         ))}
@@ -1332,12 +1332,13 @@ function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
             className="mt-2 flex gap-2 text-xs text-amber-800"
           >
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            The wallet holds{" "}
-            {formatCashbackAssetTokenAmount(need.holds ?? "0", 2)}{" "}
-            {need.payoutToken} and{" "}
-            {formatCashbackAssetTokenAmount(need.owed, 2)} {need.payoutToken} is
-            owed. {need.label} claims beyond it are not sent, and stay ready to
-            claim, until it is topped up with {need.payoutToken} on Base.
+            The wallet holds {formatCashbackAssetTokenAmount(
+              need.holds ?? "0",
+            )}{" "}
+            {need.payoutToken} and {formatCashbackAssetTokenAmount(need.owed)}{" "}
+            {need.payoutToken} is owed. {need.label} claims beyond it are not
+            sent, and stay ready to claim, until it is topped up with{" "}
+            {need.payoutToken} on Base.
           </p>
         ))}
       {owed.assets.length > 0 && (
@@ -1397,7 +1398,6 @@ function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
                             ? "Unknown"
                             : formatCashbackAssetTokenAmount(
                                 row.walletHolds,
-                                2,
                               )}{" "}
                           <span className="text-gray-500">
                             {row.payoutToken} held
@@ -1593,6 +1593,7 @@ function PoolCard({
             setPreviewing(false);
             onChanged();
           }}
+          onUncertain={onChanged}
         />
       )}
     </div>
@@ -1666,9 +1667,12 @@ function PoolBuyRow({ buy }: { buy: CashbackAssetPoolBuy }) {
 function PoolBuyDialog({
   onClose,
   onStarted,
+  onUncertain,
 }: {
   onClose: () => void;
   onStarted: () => void;
+  /** A confirm whose result is unknown: refresh the pool's buys. */
+  onUncertain: () => void;
 }) {
   const [reason, setReason] = useState("");
   const preview = useQuery({
@@ -1696,6 +1700,8 @@ function PoolBuyDialog({
     onError: (error) => {
       // Something changed since the quote: show the new one to confirm.
       if (statusOf(error) === 409) void preview.refetch();
+      // The buy may have started: the pool's recent buys show whether it did.
+      if (!poolBuyRefused(error)) onUncertain();
     },
   });
 
@@ -1703,7 +1709,14 @@ function PoolBuyDialog({
     if (!mutation.isPending) onClose();
   };
   const plan = preview.data;
-  const blocked = !plan || plan.blockers.length > 0 || !plan.confirmation;
+  // A confirm whose result is unknown needs a fresh quote before another.
+  const uncertain = mutation.isError && !poolBuyRefused(mutation.error);
+  const blocked =
+    !plan ||
+    preview.isError ||
+    uncertain ||
+    plan.blockers.length > 0 ||
+    !plan.confirmation;
 
   return (
     <Dialog open onOpenChange={(open) => (open ? null : close())}>
@@ -1752,11 +1765,20 @@ function PoolBuyDialog({
         {mutation.isError && (
           <p className="flex gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>
-              <strong>Not bought.</strong> {describeApiError(mutation.error)}
-              {statusOf(mutation.error) === 409 &&
-                " The quote above is fresh; check it and confirm again."}
-            </span>
+            {uncertain ? (
+              <span>
+                <strong>Result unknown.</strong>{" "}
+                {describeApiError(mutation.error)} The buy may have started:
+                check the pool&apos;s recent buys before buying again, and
+                refresh the quote to confirm another.
+              </span>
+            ) : (
+              <span>
+                <strong>Not bought.</strong> {describeApiError(mutation.error)}
+                {statusOf(mutation.error) === 409 &&
+                  " The quote above is fresh; check it and confirm again."}
+              </span>
+            )}
           </p>
         )}
 
@@ -1795,6 +1817,16 @@ function PoolBuyDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * Whether a failed confirm was refused before any buy started: the server
+ * answers 4xx only before it reserves the rewards. No answer, or a 5xx, may
+ * come after the buy has started.
+ */
+function poolBuyRefused(error: unknown): boolean {
+  const status = statusOf(error);
+  return status !== undefined && status >= 400 && status < 500;
 }
 
 function PoolBuyPlan({ plan }: { plan: CashbackAssetPoolBuyPreview }) {

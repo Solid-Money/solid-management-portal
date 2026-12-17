@@ -322,7 +322,12 @@ function CheckDialog({
     refetchOnWindowFocus: false,
   });
 
-  const confirmable = stuckSendConfirmable(check.data);
+  // Only the check now on screen: a failed or running re-check keeps the
+  // earlier result's data, whose action is no longer shown.
+  const confirmable =
+    check.isSuccess && !check.isFetching
+      ? stuckSendConfirmable(check.data)
+      : null;
 
   const resolve = useMutation({
     mutationFn: async () => {
@@ -390,7 +395,7 @@ function CheckDialog({
           <CheckResult preview={check.data} />
         )}
 
-        {confirmable && !check.isFetching && (
+        {confirmable && (
           <div className="space-y-2">
             <Label htmlFor="resolve-stuck-send-reason">Reason</Label>
             <Textarea
@@ -416,7 +421,7 @@ function CheckDialog({
           >
             {confirmable ? "Cancel" : "Close"}
           </Button>
-          {check.data && !check.isFetching && (
+          {check.isSuccess && !check.isFetching && (
             <Button
               variant="outline"
               onClick={() => void check.refetch()}
@@ -427,7 +432,7 @@ function CheckDialog({
               Check again
             </Button>
           )}
-          {confirmable && !check.isFetching && (
+          {confirmable && (
             <Button
               onClick={() => resolve.mutate()}
               disabled={resolve.isPending}
