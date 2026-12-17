@@ -3402,6 +3402,20 @@ export interface CardActivationFailure {
   provider?: string;
 }
 
+export interface CardCountryExceptionState {
+  canGrant: boolean;
+  exception: {
+    grantId: string;
+    countryCode: string;
+    expiresAt: string;
+    status: "active" | "expired" | "revoked";
+  } | null;
+}
+
+export type CardCountryExceptionChange =
+  | { action: "grant"; countryCode: string; durationDays: number; reason: string }
+  | { action: "revoke"; grantId: string; reason: string };
+
 /** What clearing a card error answers with. */
 export interface ClearActivationFailureResult {
   userId: string;
@@ -3518,6 +3532,8 @@ export type CardAuditAction =
   | "card_canceled"
   | "card_relinked"
   | "card_activation_failure_cleared"
+  | "card_country_exception_granted"
+  | "card_country_exception_revoked"
   | "card_spend_closure_block_lifted";
 
 /** One entry in the admin audit trail for a card action. */
@@ -5182,6 +5198,248 @@ export interface UpdateRainSunsetConfig {
   noticeEnabled?: boolean | null;
   /** YYYY-MM-DD, or "" to clear. */
   closesAt?: string | null;
+}
+
+/**
+ * Existing Sumsub checks: Sumsub keeps one check per user, so a Rain user who
+ * already passed it (for buy crypto, say) gets that same check back when they
+ * start the move to Wirex. These settings decide when that check is linked to
+ * the move. Same layered settings as RTF, so each row reports every layer.
+ */
+export type SumsubLinkSetting = RainRtfSetting;
+
+export interface SumsubLinkResolved {
+  linkOnSession: boolean;
+  autoForward: boolean;
+  holdRiskLabelCategories: string[];
+  /** Null: the card level the app verifies against. */
+  cardLevels: string[] | null;
+  /** 0: not checked. */
+  proofOfAddressMaxAgeDays: number;
+}
+
+/** A Rain user whose move to Wirex waits on a Sumsub check they already had. */
+export interface SumsubLinkCandidate {
+  userId: string;
+  username: string | null;
+  moveRowId: string;
+  moveStartedAt: string | null;
+  kycStatus: string | null;
+  /** `waiting`: the move has no check of its own; `held`: a linked approval waits for an admin. */
+  state: "waiting" | "held";
+  holdReasons: string[];
+  linkedAt: string | null;
+  existingApplicantId: string | null;
+  existingReviewAnswer: string | null;
+  existingReviewStatus: string | null;
+}
+
+export interface SumsubLinkConfig {
+  settings: SumsubLinkSetting[];
+  resolved: SumsubLinkResolved;
+  candidates: SumsubLinkCandidate[];
+}
+
+/**
+ * An edit to the linking settings. Absent leaves a setting as it is; `null`
+ * hands it back to the environment. An empty hold list is stored as "none".
+ */
+export interface UpdateSumsubLinkConfig {
+  linkOnSession?: boolean | null;
+  autoForward?: boolean | null;
+  holdRiskLabelCategories?: string | null;
+  cardLevels?: string | null;
+  proofOfAddressMaxAgeDays?: number | null;
+}
+
+export type SumsubLinkOutcome =
+  | "approved"
+  | "approved_other_level"
+  | "declined"
+  | "resubmission"
+  | "in_review"
+  | "awaiting_user"
+  | "not_submitted";
+
+export interface SumsubLinkRow {
+  rowId: string;
+  cardProvider: string | null;
+  rainSunsetMigration: boolean;
+  kycStatus: string | null;
+  sumsubApplicantId: string | null;
+  sumsubReviewAnswer: string | null;
+  sumsubReviewStatus: string | null;
+  wirexUserId: string | null;
+  linkedAt: string | null;
+  linkedBy: string | null;
+  holdReasons: string[];
+  createdAt: string | null;
+}
+
+/** What linking a user's existing Sumsub check would do. Read live from Sumsub. */
+export interface SumsubLinkPreview {
+  userId: string;
+  username: string | null;
+  move: SumsubLinkRow | null;
+  otherRows: SumsubLinkRow[];
+  applicant: {
+    applicantId: string;
+    externalUserId: string | null;
+    createdAt: string | null;
+    levelName: string | null;
+    reviewStatus: string | null;
+    reviewAnswer: string | null;
+    rejectType: string | null;
+    rejectLabels: string[];
+    moderationComment: string | null;
+    submittedAt: string | null;
+    reviewedAt: string | null;
+    attemptId: string | null;
+    riskLabels: Record<string, string[]>;
+    proofOfAddress: {
+      docType: string;
+      issuedAt: string | null;
+      ageDays: number | null;
+    } | null;
+  } | null;
+  outcome: SumsubLinkOutcome | null;
+  levelAccepted: boolean | null;
+  acceptedLevels: string[];
+  kycStatusAfter: string | null;
+  action: "link_and_send_to_wirex" | "link" | "none";
+  summary: string;
+  /** Why confirming is refused; null when it is not. */
+  blocker: string | null;
+  /** What an automatic send would have been held on; confirming decides past them. */
+  holds: string[];
+  notes: string[];
+  /** Ties the confirm to this preview. Null when confirming is refused. */
+  previewToken: string | null;
+}
+
+export interface SumsubLinkResult {
+  userId: string;
+  applicantId: string;
+  outcome: SumsubLinkOutcome;
+  kycStatus: string | null;
+  wirexForward:
+    | "forwarded"
+    | "already_registered"
+    | "in_progress"
+    | "missing_identity"
+    | "failed"
+    | null;
+  wirexUserId: string | null;
+  message: string;
+  /**
+   * False when the link is saved but its audit entry could not be settled;
+   * `message` then says so. Missing from servers that predate it.
+   */
+  auditRecorded?: boolean;
+}
+
+/**
+ * Waiting on Wirex: users we registered with Wirex (their Sumsub check passed)
+ * who still have no decision. Wirex can post its first update before our
+ * registration is saved; one lost that way leaves a user waiting on an update
+ * Wirex never resends. Same layered settings as RTF.
+ */
+export type WirexRecheckSetting = RainRtfSetting;
+
+export interface WirexRecheckResolved {
+  /** Whole minutes since registration before a user is listed. */
+  waitingAfterMinutes: number;
+  /** The most users the list shows. */
+  listLimit: number;
+}
+
+/** A Wirex update that arrived before the registration was saved, held for it. */
+export interface WirexHeldUpdate {
+  verificationStatus: string;
+  receivedAt: string | null;
+}
+
+/** One user registered with Wirex and still waiting on its decision. */
+export interface WirexWaitingUser {
+  userId: string;
+  username: string | null;
+  rowId: string;
+  wirexUserId: string;
+  kycStatus: string | null;
+  wirexVerificationStatus: string | null;
+  registeredAt: string | null;
+  /** The row predates the registration time being kept: this is when the row was created. */
+  registeredAtEstimated: boolean;
+  waitingMinutes: number | null;
+  /** The app shows them "verify your identity" though their check passed. */
+  sendsUserBackToVerify: boolean;
+  heldUpdate: WirexHeldUpdate | null;
+}
+
+export interface WirexRecheckConfig {
+  settings: WirexRecheckSetting[];
+  resolved: WirexRecheckResolved;
+  waiting: WirexWaitingUser[];
+  /**
+   * On a save's answer only: false when the edit was saved but its audit
+   * entry could not be written; `warning` then says so. Missing from servers
+   * that predate it.
+   */
+  auditRecorded?: boolean;
+  /** On a save's answer only: what the admin should act on; null when nothing. */
+  warning?: string | null;
+}
+
+/** A whole number sets it; null hands it back to the environment. */
+export interface UpdateWirexRecheckConfig {
+  waitingAfterMinutes?: number | null;
+  listLimit?: number | null;
+}
+
+/** Preview of a Wirex re-check: Wirex's answer read live, and what confirming does. */
+export interface WirexRecheckPreview {
+  userId: string;
+  username: string | null;
+  row: {
+    rowId: string;
+    wirexUserId: string;
+    kycStatus: string | null;
+    wirexVerificationStatus: string | null;
+    registeredAt: string | null;
+    registeredAtEstimated: boolean;
+    heldUpdate: WirexHeldUpdate | null;
+  } | null;
+  /** Ids and statuses only; Wirex's personal data is not passed on. */
+  wirex: {
+    verificationStatus: string | null;
+    userStatus: string | null;
+    /** Each verification level, as `type: status`. */
+    levels: string[];
+  } | null;
+  kycStatusAfter: string | null;
+  wirexVerificationStatusAfter: string | null;
+  changes: boolean;
+  notifiesUser: boolean;
+  /** Our record holds a decision that Wirex no longer reports; it is kept. */
+  keepsRecordedDecision?: boolean;
+  summary: string;
+  blocker: string | null;
+  previewToken: string | null;
+}
+
+export interface WirexRecheckResult {
+  userId: string;
+  changed: boolean;
+  kycStatus: string | null;
+  wirexVerificationStatus: string | null;
+  /**
+   * Whether the decision push was handed to the notifications service: not
+   * that it reached the user's phone.
+   */
+  notifiedUser: boolean;
+  /** False when the audit entry could not be written; the message says so. */
+  auditRecorded?: boolean;
+  message: string;
 }
 
 /**
