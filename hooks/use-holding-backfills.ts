@@ -26,17 +26,19 @@ const ITEMS_QUERY_KEY = ["holding-backfill-items"] as const;
 const WORKING_POLL_MS = 3_000;
 
 /**
- * Recent missed holding points backfills, newest first. Polls while the
- * latest is previewing or crediting, so progress moves on its own.
+ * Recent missed holding points backfills, newest first. Polls while any of
+ * them is previewing or crediting, so progress moves on its own. An older
+ * ready run can be confirmed after a newer preview started, so the newest run
+ * alone does not say whether one is working.
  */
 export function useHoldingBackfills() {
   return useQuery<HoldingBackfillRun[]>({
     queryKey: HOLDING_BACKFILLS_QUERY_KEY,
     queryFn: async () => (await listHoldingBackfills()).data.data,
-    refetchInterval: (query) => {
-      const status = query.state.data?.[0]?.status;
-      return status && isCorrectionWorking(status) ? WORKING_POLL_MS : false;
-    },
+    refetchInterval: (query) =>
+      query.state.data?.some((run) => isCorrectionWorking(run.status))
+        ? WORKING_POLL_MS
+        : false,
   });
 }
 

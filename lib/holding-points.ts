@@ -177,15 +177,15 @@ export function pointsConfigError(config: PointsEarningConfig): string | null {
   if (!Number.isInteger(ttl) || ttl < 1 || ttl > 168) {
     return "The correction preview window must be 1–168 hours.";
   }
-  const lookback = Number(config.holdingFundsFirstAccrualLookbackHours);
+  const lookback = numberOrNaN(config.holdingFundsFirstAccrualLookbackHours);
   if (!Number.isInteger(lookback) || lookback < 1 || lookback > 168) {
     return "The first award look-back must be 1–168 hours.";
   }
-  const interval = Number(config.holdingBackfillSampleIntervalHours);
+  const interval = numberOrNaN(config.holdingBackfillSampleIntervalHours);
   if (!Number.isInteger(interval) || interval < 1 || interval > 24) {
     return "The backfill sample interval must be 1–24 hours.";
   }
-  const backfillTtl = Number(config.holdingBackfillPreviewTtlHours);
+  const backfillTtl = numberOrNaN(config.holdingBackfillPreviewTtlHours);
   if (!Number.isInteger(backfillTtl) || backfillTtl < 1 || backfillTtl > 168) {
     return "The backfill preview window must be 1–168 hours.";
   }
@@ -278,7 +278,12 @@ export function correctionProgress(run: HoldingCorrectionRun): number {
  * that stopped records them before each award, or could not read them at
  * all), so the panel must not promise the full preview amount from them.
  */
-export function isCorrectionResuming(run: HoldingCorrectionRun): boolean {
+export function isCorrectionResuming(
+  run: Pick<
+    HoldingCorrectionRun | HoldingBackfillRun,
+    "status" | "confirmStartedAt" | "itemsCredited"
+  >,
+): boolean {
   return (
     run.status === "confirming" ||
     run.confirmStartedAt !== null ||

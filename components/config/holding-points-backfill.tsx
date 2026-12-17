@@ -30,6 +30,7 @@ import {
   backfillPhraseMatches,
   backfillProgress,
   correctionWindow,
+  isCorrectionResuming,
   isCorrectionWorking,
   parseUserIds,
   skipLabel,
@@ -92,7 +93,7 @@ export function HoldingPointsBackfillSection() {
         </p>
       </div>
 
-      {!working ? <PreviewForm /> : null}
+      {!working ? <PreviewForm onStarted={setSelectedId} /> : null}
 
       {error ? (
         <div className="border-t border-gray-100 p-4 text-xs text-red-700">
@@ -109,7 +110,7 @@ export function HoldingPointsBackfillSection() {
       {run ? (
         <div className="space-y-4 border-t border-gray-100 p-4">
           <RunSummary run={run} />
-          {run.confirmable ? <ConfirmPanel run={run} /> : null}
+          {run.confirmable ? <ConfirmPanel key={run.id} run={run} /> : null}
           {run.status !== "failed" ? <OwedGaps key={run.id} run={run} /> : null}
         </div>
       ) : null}
@@ -125,7 +126,12 @@ export function HoldingPointsBackfillSection() {
   );
 }
 
-function PreviewForm() {
+function PreviewForm({
+  onStarted,
+}: {
+  /** Called with the new run's id, so the section shows it. */
+  onStarted: (runId: string) => void;
+}) {
   const start = useStartHoldingBackfill();
   const [reason, setReason] = useState("");
   const [fromDay, setFromDay] = useState("");
@@ -156,8 +162,10 @@ function PreviewForm() {
         ...(ids.length ? { userIds: ids } : { audience }),
       },
       {
-        onSuccess: () =>
-          toast.success("Preview started. Reading share history…"),
+        onSuccess: (started) => {
+          onStarted(started.id);
+          toast.success("Preview started. Reading share history…");
+        },
         onError: (err) =>
           toast.error(describeError(err, "Could not start the preview.")),
       },
@@ -404,8 +412,7 @@ function ConfirmPanel({ run }: { run: HoldingBackfillRun }) {
   const confirm = useConfirmHoldingBackfill();
   const [confirming, setConfirming] = useState(false);
   const [typed, setTyped] = useState("");
-  const remaining = run.itemsOwed - run.itemsCredited - run.itemsAlreadyCovered;
-  const resuming = run.itemsCredited > 0 || run.status === "confirming";
+  const resuming = isCorrectionResuming(run);
 
   if (run.itemsOwed === 0) {
     return (
@@ -431,7 +438,7 @@ function ConfirmPanel({ run }: { run: HoldingBackfillRun }) {
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-gray-200 p-3">
       <p className="text-xs text-gray-500">
         {resuming
-          ? `${count(run.itemsCredited)} stretches are credited; confirm again to credit the remaining ${count(remaining)}.`
+          ? "An earlier confirm credited part of this backfill. Confirm again to credit the rest; stretches it already credited are skipped."
           : `Credits up to ${count(run.pointsOwed)} points over ${count(run.itemsOwed)} stretches to ${count(run.usersOwed)} users.`}
       </p>
       <button
@@ -474,7 +481,8 @@ function ConfirmPanel({ run }: { run: HoldingBackfillRun }) {
             </div>
             <ul className="list-disc space-y-1 pl-5">
               <li>
-                Up to {count(run.pointsOwed)} points over {count(run.hoursOwed)}{" "}
+                {resuming ? "What is left of up to " : "Up to "}
+                {count(run.pointsOwed)} points over {count(run.hoursOwed)}{" "}
                 hours, to {count(run.usersOwed)} users
               </li>
               <li>

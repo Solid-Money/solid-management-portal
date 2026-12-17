@@ -154,6 +154,13 @@ describe("pointsConfigError", () => {
     expect(
       pointsConfigError(config({ holdingBackfillPreviewTtlHours: 0 })),
     ).toMatch(/backfill preview window/);
+    expect(
+      pointsConfigError(
+        config({
+          holdingBackfillSampleIntervalHours: "" as unknown as number,
+        }),
+      ),
+    ).toMatch(/sample interval/);
   });
 });
 
