@@ -29,10 +29,21 @@ export function SourcesCard({ data }: { data: RevenueTabResponse }) {
           <tbody>
             {data.sources.map((source) => {
               const empty = source.usd === 0;
+              const loss = source.usd < 0;
+              const barColor =
+                source.group === "memberships"
+                  ? REVENUE_COLORS.memberships
+                  : source.group === "cardFx"
+                    ? REVENUE_COLORS.cardFx
+                    : REVENUE_COLORS.everyday;
               return (
                 <tr key={source.key} className="h-[30px] border-b border-[#eef0f3]">
                   <td className="py-1.5 pr-3 font-medium whitespace-nowrap text-gray-900">{source.label}</td>
-                  <td className={`py-1.5 pr-3 text-right ${empty ? "text-gray-400" : "text-gray-700"}`}>
+                  <td
+                    className={`py-1.5 pr-3 text-right whitespace-nowrap ${
+                      empty ? "text-gray-400" : loss ? "text-red-600" : "text-gray-700"
+                    }`}
+                  >
                     {exactUsd(source.usd)}
                   </td>
                   <td className="py-1.5 pr-3 text-right text-gray-700">
@@ -49,13 +60,15 @@ export function SourcesCard({ data }: { data: RevenueTabResponse }) {
                           style={{
                             width: `${Math.min(Math.max(source.share * 100, 0), 100)}%`,
                             minWidth: source.usd > 0 ? 1 : 0,
-                            background:
-                              source.group === "memberships" ? REVENUE_COLORS.memberships : REVENUE_COLORS.everyday,
+                            background: barColor,
                           }}
                         />
                       </div>
-                      <span className={`w-11 shrink-0 text-right ${empty ? "text-gray-400" : "text-gray-700"}`}>
-                        {sharePercent(source.share)}
+                      <span
+                        className={`w-11 shrink-0 text-right ${empty || loss ? "text-gray-400" : "text-gray-700"}`}
+                      >
+                        {/* A line that lost money has no share of the total. */}
+                        {loss ? "—" : sharePercent(source.share)}
                       </span>
                     </div>
                   </td>
@@ -66,10 +79,12 @@ export function SourcesCard({ data }: { data: RevenueTabResponse }) {
           <tfoot>
             <tr className="h-[30px] font-semibold text-gray-900">
               <td className="py-1.5 pr-3">Total</td>
-              <td className="py-1.5 pr-3 text-right">{exactUsd(total)}</td>
+              <td className={`py-1.5 pr-3 text-right whitespace-nowrap ${total < 0 ? "text-red-600" : ""}`}>
+                {exactUsd(total)}
+              </td>
               <td className="py-1.5 pr-3 text-right">{formatCount(data.payments)}</td>
               <td className="py-1.5 pr-3" />
-              <td className="py-1.5 pl-1 text-right">{total > 0 ? "100%" : "—"}</td>
+              <td className="py-1.5 pl-1" />
             </tr>
           </tfoot>
         </table>

@@ -41,6 +41,7 @@ export function isRevenueTabResponse(value: unknown): value is RevenueTabRespons
     hasNumbers(totals.revenue, COMPARED) &&
     hasNumbers(totals.memberships, COMPARED) &&
     hasNumbers(totals.everyday, COMPARED) &&
+    hasNumbers(totals.cardFx, COMPARED) &&
     hasNumbers(totals.membershipPayments, COMPARED) &&
     isNumber(value.payments) &&
     isListOf(
@@ -49,11 +50,11 @@ export function isRevenueTabResponse(value: unknown): value is RevenueTabRespons
         hasStrings(s, ["key", "label"]) &&
         hasNumbers(s, ["usd", "share"]) &&
         isObject(s) &&
-        (s.group === "memberships" || s.group === "everyday") &&
+        (s.group === "memberships" || s.group === "everyday" || s.group === "cardFx") &&
         isNumberOrNull(s.payments) &&
         isNumberOrNull(s.payers),
     ) &&
-    isListOf(value.periods, (p) => hasStrings(p, ["from", "to"]) && hasNumbers(p, ["membershipsUsd", "everydayUsd"])) &&
+    isListOf(value.periods, (p) => hasStrings(p, ["from", "to"]) && hasNumbers(p, ["membershipsUsd", "everydayUsd", "cardFxUsd"])) &&
     Array.isArray(value.periods) &&
     value.periods.length > 0 &&
     isObject(notCounted) &&
@@ -61,22 +62,18 @@ export function isRevenueTabResponse(value: unknown): value is RevenueTabRespons
     typeof notCounted.creditInterestRecorded === "boolean" &&
     hasNumbers(notCounted.waived, ["cardFxBaseUsd", "bankDepositBaseUsd", "otherBaseUsd"]) &&
     (payout === null || (hasStrings(payout, ["date", "provider"]) && hasNumbers(payout, ["usd"]))) &&
-    hasNumbers(notCounted.wirexFx, [
-      "feesUsd",
-      "wirexChargedUsd",
-      "netUsd",
-      "markupEstimateUsd",
-      "markupBaseUsd",
-      "markupRate",
-    ]) &&
-    isObject(notCounted.wirexFx) &&
-    typeof notCounted.wirexFx.payoutRecorded === "boolean" &&
+    hasNumbers(notCounted.wirexMarkup, ["estimateUsd", "baseUsd", "rate"]) &&
+    isObject(notCounted.wirexMarkup) &&
+    typeof notCounted.wirexMarkup.payoutRecorded === "boolean" &&
+    isNumber(notCounted.fuseShareUsd) &&
+    hasNumbers(notCounted.aiApi, ["chargedUsd", "charges"]) &&
     isObject(checks) &&
     hasNumbers(checks.feeRecords, ["revenueUsd", "recordsUsd", "rows"]) &&
     hasNumbers(checks.memberships, ["withTransaction", "payments"]) &&
     hasNumbers(checks.savingsFee, ["recorded", "days"]) &&
     hasNumbers(checks.leftOut, ["rows", "usd"]) &&
-    [checks.feeRecords, checks.memberships, checks.savingsFee, checks.leftOut].every(
+    hasNumbers(checks.cardFx, ["priced", "payments"]) &&
+    [checks.feeRecords, checks.memberships, checks.savingsFee, checks.leftOut, checks.cardFx].every(
       (check) => isObject(check) && isStatus(check.status),
     )
   );
@@ -121,16 +118,26 @@ export function rangeSpan(data: RevenueTabResponse): string {
 
 export type ChangeTone = "good" | "bad" | "neutral";
 
-/** A change chip's text and tone. More revenue is good news. */
+/**
+ * A change chip's text and tone. More revenue is good news. A percent only
+ * means something between two positive amounts; when either side is zero or
+ * a loss, the chip says which way it moved and by how much.
+ */
 export function revenueChange(
   current: number,
   previous: number,
   days: number,
 ): { text: string; tone: ChangeTone } | null {
-  const text = changeVsText(current, previous, days);
-  if (!text) return null;
-  const pct = Math.round(((current - previous) / previous) * 100);
-  return { text, tone: pct > 0 ? "good" : pct < 0 ? "bad" : "neutral" };
+  const delta = current - previous;
+  const tone: ChangeTone = delta > 0 ? "good" : delta < 0 ? "bad" : "neutral";
+  if (current > 0 && previous > 0) {
+    const text = changeVsText(current, previous, days);
+    return text ? { text, tone: text.startsWith("0%") ? "neutral" : tone } : null;
+  }
+  if (current === 0 && previous === 0) return null;
+  const label = previousRangeLabel(days);
+  if (Math.round(Math.abs(delta)) === 0) return { text: `Same as ${label}`, tone: "neutral" };
+  return { text: `${wholeUsd(Math.abs(delta))} ${delta > 0 ? "better" : "worse"} than ${label}`, tone };
 }
 
 /** "Collected Dec 9 – 15. Last week was $6,399, with 41 memberships bought." */
@@ -168,13 +175,30 @@ export interface SplitPart {
   value: number;
 }
 
-/** Revenue = memberships + everyday fees. */
+/**
+ * Revenue = memberships + everyday fees + card FX margin. A part that lost
+ * money has no width on the bar (its value is clamped there) but keeps its
+ * label, so the three always add up to the tile.
+ */
 export function revenueSplit(data: RevenueTabResponse): SplitPart[] {
-  const { memberships, everyday } = data.totals;
+  const { memberships, everyday, cardFx } = data.totals;
   return [
     { label: `Memberships ${wholeUsd(memberships.current)}`, value: memberships.current },
     { label: `Everyday fees ${wholeUsd(everyday.current)}`, value: everyday.current },
+    { label: `Card FX ${wholeUsd(cardFx.current)}`, value: cardFx.current },
   ];
+}
+
+/**
+ * "What customers were charged on Wirex card payments, less what Wirex took.
+ * Solid paid the difference." The last sentence follows the sign.
+ */
+export function cardFxCaption(data: RevenueTabResponse): string {
+  const usd = data.totals.cardFx.current;
+  const base = "What customers were charged on Wirex card payments, less what Wirex took.";
+  if (usd < 0) return `${base} Wirex took more, so Solid paid the difference.`;
+  if (usd > 0) return `${base} Solid kept the difference.`;
+  return base;
 }
 
 export function membershipsSplit(data: RevenueTabResponse): SplitPart[] {
@@ -196,7 +220,7 @@ export function everydaySplit(data: RevenueTabResponse, max = 4): SplitPart[] {
 // Chart
 // ---------------------------------------------------------------------------
 
-export type RevenueSeries = "membershipsUsd" | "everydayUsd";
+export type RevenueSeries = "membershipsUsd" | "everydayUsd" | "cardFxUsd";
 
 /** "Revenue by week" for a seven-day range, "by day" for one, otherwise "by period". */
 export function chartTitle(days: number): string {
@@ -224,8 +248,9 @@ const periodsWord = (data: RevenueTabResponse) => {
  */
 export function seriesNote(data: RevenueTabResponse, series: RevenueSeries): string {
   const total = data.periods.reduce((sum, p) => sum + p[series], 0);
-  const base = `${periodsWord(data)}: ${compactUsd(total)}`;
-  if (total <= 0 || data.periods.length < 3) return base;
+  const base = `${periodsWord(data)}: ${signedCompactUsd(total)}`;
+  // Naming the biggest bar only reads right when every bar adds to the total.
+  if (total <= 0 || data.periods.length < 3 || data.periods.some((p) => p[series] < 0)) return base;
   const top = data.periods.reduce((best, p) => (p[series] > best[series] ? p : best));
   const share = top[series] / total;
   if (share < 0.5) return base;
@@ -238,19 +263,41 @@ export function seriesNote(data: RevenueTabResponse, series: RevenueSeries): str
   return `${base}, ${Math.round(share * 100)}% of it in ${where}`;
 }
 
+/** `compactUsd` with a real minus sign: `−$1.1K`. */
+export function signedCompactUsd(value: number): string {
+  const text = compactUsd(Math.abs(value));
+  return value < 0 && text !== "$0" ? `−${text}` : text;
+}
+
+/**
+ * The axis for a series: up to a round number above the tallest bar and, when
+ * any bar is a loss, down to a round number below the deepest one.
+ */
+export function axisRange(values: number[]): { min: number; max: number } {
+  const lows = values.filter((v) => v < 0).map((v) => -v);
+  const highs = values.filter((v) => v > 0);
+  if (lows.length === 0) return { min: 0, max: axisMax(values) };
+  return { min: -axisMax(lows), max: highs.length > 0 ? axisMax(highs) : 0 };
+}
+
 /**
  * A bar's value label: compact, but an amount under a dollar keeps its cents so
  * real revenue never reads as `$0`.
  */
 export function barUsd(value: number): string {
-  if (value > 0 && value < 1) return `$${value.toFixed(2)}`;
-  return compactUsd(value);
+  const abs = Math.abs(value);
+  const text = abs > 0 && abs < 1 ? `$${abs.toFixed(2)}` : compactUsd(abs);
+  return value < 0 && text !== "$0" ? `−${text}` : text;
 }
 
-/** An axis tick: `$0`, `$200`, `$15K`; a tick that is not whole dollars keeps its cents. */
+/** An axis tick: `$0`, `$200`, `−$2K`; a tick that is not whole dollars keeps its cents. */
 export function tickUsd(value: number): string {
-  if (value > 0 && value < 1_000 && !Number.isInteger(value)) return `$${value.toFixed(2)}`;
-  return compactUsd(value).replace(/\.0(?=[KM]$)/, "");
+  const abs = Math.abs(value);
+  const text =
+    abs > 0 && abs < 1_000 && !Number.isInteger(abs)
+      ? `$${abs.toFixed(2)}`
+      : compactUsd(abs).replace(/\.0(?=[KM]$)/, "");
+  return value < 0 ? `−${text}` : text;
 }
 
 /**
@@ -292,7 +339,7 @@ export function sourcesNote(data: RevenueTabResponse): string {
   const payout = data.notCounted.lastPartnerPayout;
   const year = data.range.today.slice(0, 4);
   return (
-    "Payers are different customers who paid. The savings fee is 10% of the yield customers earn, so it has no payments." +
+    "Payers are different customers who paid. The savings fee is 10% of the yield customers earn, so it has no payments. The card FX margin is what customers were charged on Wirex card payments less what Wirex took, counted from Oct 9, 2026." +
     (payout
       ? ` The last card FX payout was from ${partnerName(payout.provider)} on ${keepTogether(dayLabel(payout.date, year))}: ${exactUsd(payout.usd)}.`
       : "")
@@ -313,7 +360,8 @@ export interface NotCountedRow {
 }
 
 export function notCountedRows(data: RevenueTabResponse): NotCountedRow[] {
-  const { treasuryInterestUsd, lastPartnerPayout, wirexFx, waived, creditInterestRecorded } = data.notCounted;
+  const { treasuryInterestUsd, lastPartnerPayout, wirexMarkup, fuseShareUsd, aiApi, waived, creditInterestRecorded } =
+    data.notCounted;
   const year = data.range.today.slice(0, 4);
   const rows: NotCountedRow[] = [
     {
@@ -325,29 +373,39 @@ export function notCountedRows(data: RevenueTabResponse): NotCountedRow[] {
     },
   ];
 
-  // Measured on every Wirex purchase charged at the tier FX price: the fee the
-  // customer paid Solid against what Wirex charged Solid over Visa's price.
-  if (wirexFx.feesUsd !== 0 || wirexFx.wirexChargedUsd !== 0) {
+  // Cashback Solid did not pay out: it lowers what rewards cost, and no
+  // customer paid it, so it is not revenue.
+  if (fuseShareUsd > 0) {
     rows.push({
-      key: "wirex_fx",
-      label: "Card FX on Wirex cards",
-      why: `Customers paid ${exactUsd(wirexFx.feesUsd)} in card FX fees and Wirex charged us ${exactUsd(wirexFx.wirexChargedUsd)} for the same purchases. Neither is in the totals.`,
-      size: exactUsd(wirexFx.netUsd),
+      key: "fuse_share",
+      label: "Cashback kept back to buy FUSE",
+      why: "The 10% share of rewards taken in another asset. It lowers what rewards cost; no customer paid it.",
+      size: exactUsd(fuseShareUsd),
       strong: true,
     });
   }
 
-  // Wirex takes this inside its charge and has to pay it back, so it is an
-  // estimate until a payout arrives.
-  if (wirexFx.markupEstimateUsd > 0) {
+  if (aiApi.chargedUsd > 0) {
+    rows.push({
+      key: "ai_api",
+      label: "AI API charges",
+      why: "What customers paid for AI API usage. What the models cost Solid is not in the records, so the margin is not known.",
+      size: exactUsd(aiApi.chargedUsd),
+      strong: true,
+    });
+  }
+
+  // Wirex takes this inside its charge, which the card FX margin already
+  // counts in full. If Wirex pays it out, the payout is added to revenue.
+  if (wirexMarkup.estimateUsd > 0) {
     rows.push({
       key: "wirex_markup",
-      label: `Wirex's ${ratePercent(wirexFx.markupRate)} markup for Solid (estimate)`,
+      label: `Wirex's ${ratePercent(wirexMarkup.rate)} markup for Solid (estimate)`,
       why: (
-        `${ratePercent(wirexFx.markupRate)} of ${compactUsd(wirexFx.markupBaseUsd)} of Wirex purchases with a foreign-currency fee. Wirex collects it inside its charge, and it counts on the day Wirex pays it to us. ` +
-        (wirexFx.payoutRecorded ? "" : "No payout from Wirex has been recorded yet.")
+        `${ratePercent(wirexMarkup.rate)} of ${compactUsd(wirexMarkup.baseUsd)} of Wirex payments with a foreign-currency fee. It is inside what Wirex took, so the card FX margin already paid it. It counts as revenue on the day Wirex pays it back. ` +
+        (wirexMarkup.payoutRecorded ? "" : "No payout from Wirex has been recorded yet.")
       ).trim(),
-      size: `About ${wholeUsd(wirexFx.markupEstimateUsd)}`,
+      size: `About ${wholeUsd(wirexMarkup.estimateUsd)}`,
       strong: false,
     });
   }
@@ -415,7 +473,8 @@ function matchPercent(a: number, b: number): string {
 }
 
 export function checkRows(data: RevenueTabResponse): CheckRow[] {
-  const { feeRecords, memberships, savingsFee, leftOut } = data.checks;
+  const { feeRecords, memberships, savingsFee, leftOut, cardFx } = data.checks;
+  const unpriced = cardFx.payments - cardFx.priced;
   const span = rangeSpan(data);
   const same = feeRecords.revenueUsd.toFixed(2) === feeRecords.recordsUsd.toFixed(2);
   const noTx = memberships.payments - memberships.withTransaction;
@@ -470,6 +529,19 @@ export function checkRows(data: RevenueTabResponse): CheckRow[] {
           : `${plural(leftOut.rows, "row")} worth ${wholeUsd(leftOut.usd)} left out: voided, impossible, or a single fee of $1,000 or more.`,
       value: formatCount(leftOut.rows),
       status: leftOut.status,
+    },
+    {
+      key: "card_fx",
+      label: "Wirex card payments with a known cost",
+      detail:
+        cardFx.payments === 0
+          ? "No Wirex card payments in the range."
+          : unpriced <= 0
+            ? "What Wirex took is on record for every payment, so each has a margin."
+            : `${plural(unpriced, "payment")} ${unpriced === 1 ? "has" : "have"} no Wirex cost on record and ${unpriced === 1 ? "is" : "are"} left out of the card FX margin.`,
+      value:
+        cardFx.payments === 0 ? "—" : `${formatCount(cardFx.priced)} of ${formatCount(cardFx.payments)}`,
+      status: cardFx.status,
     },
   ];
 }

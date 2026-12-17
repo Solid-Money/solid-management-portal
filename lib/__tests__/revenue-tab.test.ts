@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import fixtureJson from "@/lib/__tests__/fixtures/revenue-dec9-15.json";
 import {
   axisMax,
+  axisRange,
   barUsd,
+  cardFxCaption,
   chartSubtitle,
   chartTitle,
   checkRows,
@@ -16,6 +18,7 @@ import {
   revenueChange,
   revenueSplit,
   seriesNote,
+  signedCompactUsd,
   sourcesNote,
   tickUsd,
 } from "@/lib/revenue-tab";
@@ -45,7 +48,7 @@ describe("isRevenueTabResponse", () => {
     ).toBe(false);
     expect(isRevenueTabResponse({ ...fixture, sources: [{ key: "x", label: "X", usd: "1" }] })).toBe(false);
     expect(
-      isRevenueTabResponse({ ...fixture, notCounted: { ...fixture.notCounted, wirexFx: undefined } }),
+      isRevenueTabResponse({ ...fixture, notCounted: { ...fixture.notCounted, wirexMarkup: undefined } }),
     ).toBe(false);
   });
 
@@ -67,12 +70,20 @@ describe("tiles", () => {
     expect(revenueChange(2590.91, 6399.22, 7)).toEqual({ text: "−60% vs last week", tone: "bad" });
     expect(revenueChange(201.09, 147.58, 7)).toEqual({ text: "+36% vs last week", tone: "good" });
     expect(revenueChange(100, 100, 7)).toEqual({ text: "0% vs last week", tone: "neutral" });
-    expect(revenueChange(100, 0, 7)).toBeNull();
+    expect(revenueChange(0, 0, 7)).toBeNull();
+  });
+
+  it("says how far a loss moved in dollars, since a percent of a loss means nothing", () => {
+    expect(revenueChange(-1059.48, -1607.86, 7)).toEqual({ text: "$548 better than last week", tone: "good" });
+    expect(revenueChange(-1607.86, -66.56, 7)).toEqual({ text: "$1,541 worse than last week", tone: "bad" });
+    expect(revenueChange(-200, 300, 7)).toEqual({ text: "$500 worse than last week", tone: "bad" });
+    expect(revenueChange(100, 0, 30)).toEqual({ text: "$100 better than the previous 30 days", tone: "good" });
+    expect(revenueChange(-0.2, 0, 7)).toEqual({ text: "Same as last week", tone: "neutral" });
   });
 
   it("says when it was collected and what the range before brought in", () => {
     expect(plain(revenueCaption(fixture, true))).toBe(
-      "Collected Dec 9 – 15. Last week was $6,399, with 41 memberships bought.",
+      "Collected Dec 9 – 15. Last week was $4,791, with 41 memberships bought.",
     );
     expect(plain(revenueCaption(fixture, false))).toBe("Collected Dec 9 – 15.");
     const month = withData((d) => {
@@ -80,7 +91,7 @@ describe("tiles", () => {
       d.totals.membershipPayments.previous = 1;
     });
     expect(plain(revenueCaption(month, true))).toContain(
-      "The previous 30 days were $6,399, with 1 membership bought.",
+      "The previous 30 days were $4,791, with 1 membership bought.",
     );
   });
 
@@ -98,10 +109,14 @@ describe("tiles", () => {
   });
 
   it("splits each tile into parts that add up to it", () => {
-    expect(revenueSplit(fixture)).toEqual([
+    const parts = revenueSplit(fixture);
+    expect(parts).toEqual([
       { label: "Memberships $2,390", value: 2389.82 },
       { label: "Everyday fees $201", value: 201.09 },
+      { label: "Card FX −$1,059", value: -1059.48 },
     ]);
+    expect(parts.reduce((sum, p) => sum + p.value, 0)).toBeCloseTo(fixture.totals.revenue.current, 2);
+    expect(fixture.totals.revenue.current).toBe(1531.43);
     expect(membershipsSplit(fixture).map((p) => p.label)).toEqual(["Prime $1,890", "Ultra $500"]);
     const everyday = everydaySplit(fixture);
     expect(everyday.map((p) => p.label)).toEqual([
@@ -111,6 +126,16 @@ describe("tiles", () => {
       "Bridge fee $1",
     ]);
     expect(everyday.reduce((sum, p) => sum + p.value, 0)).toBeCloseTo(201.09, 2);
+  });
+
+  it("says who paid the difference on card FX", () => {
+    expect(cardFxCaption(fixture)).toBe(
+      "What customers were charged on Wirex card payments, less what Wirex took. Wirex took more, so Solid paid the difference.",
+    );
+    expect(cardFxCaption(withData((d) => { d.totals.cardFx.current = 300; }))).toContain("Solid kept the difference.");
+    expect(cardFxCaption(withData((d) => { d.totals.cardFx.current = 0; }))).toBe(
+      "What customers were charged on Wirex card payments, less what Wirex took.",
+    );
   });
 
   it("folds the smallest everyday lines into Other once there are too many", () => {
@@ -149,6 +174,8 @@ describe("chart", () => {
   it("totals each series and names a bar that holds most of it", () => {
     expect(seriesNote(fixture, "membershipsUsd")).toBe("13 weeks: $40.9K, 68% of it in the week of Nov 25");
     expect(seriesNote(fixture, "everydayUsd")).toBe("13 weeks: $2.3K");
+    // Gains and losses: a total, and no bar singled out.
+    expect(seriesNote(fixture, "cardFxUsd")).toBe("13 weeks: −$800");
   });
 
   it("ends the axis on a round number at or above the tallest bar", () => {
@@ -157,6 +184,24 @@ describe("chart", () => {
     expect(axisMax([400])).toBe(400);
     expect(axisMax([0, 0])).toBe(1);
     expect(axisMax([])).toBe(1);
+  });
+});
+
+describe("losses on the chart", () => {
+  it("runs the axis below zero only when a bar is a loss", () => {
+    expect(axisRange([0, 398, 27926.93])).toEqual({ min: 0, max: 30000 });
+    expect(axisRange([723.95, 205.55, -66.56, -1607.86])).toEqual({ min: -2000, max: 800 });
+    expect(axisRange([-10, -300])).toEqual({ min: -300, max: 0 });
+    expect(axisRange([0, 0])).toEqual({ min: 0, max: 1 });
+  });
+
+  it("writes a loss with a real minus sign", () => {
+    expect(barUsd(-1607.86)).toBe("−$1.6K");
+    expect(barUsd(-66.56)).toBe("−$67");
+    expect(barUsd(-0.2)).toBe("−$0.20");
+    expect(tickUsd(-2000)).toBe("−$2K");
+    expect(signedCompactUsd(-799.98)).toBe("−$800");
+    expect(signedCompactUsd(-0.2)).toBe("$0");
   });
 });
 
@@ -198,33 +243,31 @@ describe("small amounts on the chart", () => {
 describe("where it came from", () => {
   it("explains payers and names the last partner payout", () => {
     expect(plain(sourcesNote(fixture))).toBe(
-      "Payers are different customers who paid. The savings fee is 10% of the yield customers earn, so it has no payments. The last card FX payout was from Rain on Nov 30: $70.54.",
+      "Payers are different customers who paid. The savings fee is 10% of the yield customers earn, so it has no payments. The card FX margin is what customers were charged on Wirex card payments less what Wirex took, counted from Oct 9, 2026. The last card FX payout was from Rain on Nov 30: $70.54.",
     );
     expect(sourcesNote(withData((d) => { d.notCounted.lastPartnerPayout = null; }))).not.toContain("payout");
   });
 });
 
 describe("not counted here", () => {
-  it("lists treasury interest, card FX on Wirex cards, the payouts to come, waived fees and credit interest", () => {
+  it("lists what looks like revenue and is not in the totals", () => {
     const rows = notCountedRows(fixture);
     expect(rows.map((r) => [r.label, r.size])).toEqual([
       ["Treasury interest", "$122.41"],
-      ["Card FX on Wirex cards", "−$421.81"],
+      ["Cashback kept back to buy FUSE", "$900.89"],
+      ["AI API charges", "$43.61"],
       ["Wirex's 0.5% markup for Solid (estimate)", "About $310"],
       ["Card FX payouts still to come", "Not known yet"],
       ["Fees we waived", "$0 collected"],
       ["Credit interest", "Not recorded"],
     ]);
-    expect(rows[1].why).toBe(
-      "Customers paid $629.95 in card FX fees and Wirex charged us $1,051.76 for the same purchases. Neither is in the totals.",
+    expect(rows[3].why).toBe(
+      "0.5% of $62.0K of Wirex payments with a foreign-currency fee. It is inside what Wirex took, so the card FX margin already paid it. It counts as revenue on the day Wirex pays it back. No payout from Wirex has been recorded yet.",
     );
-    expect(rows[2].why).toBe(
-      "0.5% of $62.0K of Wirex purchases with a foreign-currency fee. Wirex collects it inside its charge, and it counts on the day Wirex pays it to us. No payout from Wirex has been recorded yet.",
-    );
-    expect(plain(rows[3].why)).toBe(
+    expect(plain(rows[4].why)).toBe(
       "Counted on the day a card partner pays. The last payout was from Rain on Nov 30.",
     );
-    expect(rows[4].why).toBe(
+    expect(rows[5].why).toBe(
       "Card FX on $69.6K of spend (switched off), bank deposit fees on $52.9K of deposits (promotions and free tiers) and other fees on $52.",
     );
   });
@@ -232,12 +275,13 @@ describe("not counted here", () => {
   it("stops saying Wirex has not paid once a Wirex payout is recorded", () => {
     const rows = notCountedRows(
       withData((d) => {
-        d.notCounted.wirexFx.payoutRecorded = true;
+        d.notCounted.wirexMarkup.payoutRecorded = true;
         d.notCounted.lastPartnerPayout = { date: "2026-12-10", usd: 300, provider: "wirex" };
       }),
     );
-    expect(rows[2].why).not.toContain("No payout from Wirex");
-    expect(plain(rows[3].why)).toContain("The last payout was from Wirex on Dec 10.");
+    expect(rows[3].why).not.toContain("No payout from Wirex");
+    expect(rows[3].why.endsWith(".")).toBe(true);
+    expect(plain(rows[4].why)).toContain("The last payout was from Wirex on Dec 10.");
   });
 
   it("drops the rows that do not apply", () => {
@@ -246,42 +290,29 @@ describe("not counted here", () => {
         d.notCounted.waived = { cardFxBaseUsd: 0, bankDepositBaseUsd: 0, otherBaseUsd: 0 };
         d.notCounted.creditInterestRecorded = true;
         d.notCounted.lastPartnerPayout = null;
-        d.notCounted.wirexFx = {
-          feesUsd: 0,
-          wirexChargedUsd: 0,
-          netUsd: 0,
-          markupEstimateUsd: 0,
-          markupBaseUsd: 0,
-          markupRate: 0.005,
-          payoutRecorded: false,
-        };
+        d.notCounted.wirexMarkup = { estimateUsd: 0, baseUsd: 0, rate: 0.005, payoutRecorded: false };
+        d.notCounted.fuseShareUsd = 0;
+        d.notCounted.aiApi = { chargedUsd: 0, charges: 0 };
       }),
     );
     expect(rows.map((r) => r.key)).toEqual(["treasury_interest", "partner_payouts"]);
     expect(rows[1].why).toContain("No payout has been recorded yet.");
   });
-
-  it("shows a positive card FX result without a minus sign", () => {
-    const rows = notCountedRows(
-      withData((d) => {
-        d.notCounted.wirexFx.feesUsd = 500;
-        d.notCounted.wirexFx.wirexChargedUsd = 200;
-        d.notCounted.wirexFx.netUsd = 300;
-      }),
-    );
-    expect(rows[1].size).toBe("$300.00");
-  });
 });
 
 describe("checks", () => {
-  it("reads all four as passing on the fixture", () => {
+  it("reads the fixture: four pass, and two Wirex payments have no cost on record", () => {
     const rows = checkRows(fixture);
     expect(rows.map((r) => [r.label, r.value, r.status])).toEqual([
       ["Fees on record match the revenue records", "100%", "ok"],
       ["Membership payments confirmed on-chain", "13 of 13", "ok"],
       ["Savings fee recorded every day", "7 of 7", "ok"],
       ["Broken amounts left out", "0", "ok"],
+      ["Wirex card payments with a known cost", "7,983 of 7,985", "watch"],
     ]);
+    expect(rows[4].detail).toBe(
+      "2 payments have no Wirex cost on record and are left out of the card FX margin.",
+    );
     expect(plain(rows[0].detail)).toBe("Dec 9 – 15. 300 fee charges, $165.16 in both places.");
     expect(rows[1].detail).toBe("All 13 payments in the range have an on-chain transaction.");
     expect(rows[2].detail).toBe("Every day in the range has a savings fee entry.");
@@ -306,6 +337,13 @@ describe("checks", () => {
       "2 rows worth $1,049,999 left out: voided, impossible, or a single fee of $1,000 or more.",
     );
     expect(rows.every((r) => r.status === "watch")).toBe(true);
+    const priced = checkRows(
+      withData((d) => {
+        d.checks.cardFx = { status: "ok", priced: 100, payments: 100 };
+      }),
+    )[4];
+    expect([priced.value, priced.status]).toEqual(["100 of 100", "ok"]);
+    expect(priced.detail).toBe("What Wirex took is on record for every payment, so each has a margin.");
   });
 
   it("shows a dash where there is nothing to check", () => {
@@ -317,5 +355,7 @@ describe("checks", () => {
       }),
     );
     expect(rows.slice(0, 3).map((r) => r.value)).toEqual(["—", "—", "—"]);
+    const none = checkRows(withData((d) => { d.checks.cardFx = { status: "ok", priced: 0, payments: 0 }; }))[4];
+    expect(none.value).toBe("—");
   });
 });
