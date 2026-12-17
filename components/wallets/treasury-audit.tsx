@@ -3,18 +3,18 @@
 import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 
-import { formatDateTime, getWalletAudit } from "@/lib/wallets";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { exactAmount, formatDateTime, getWalletAudit } from "@/lib/wallets";
 import { WalletTreasuryAuditEntry } from "@/types";
 
-/**
- * Who changed what, newest first.
- *
- * Exists because the two things an operator can now do from this page — move a
- * threshold and say they have funded something — both change what everybody
- * else sees. A floor that quietly dropped by half explains an alert that
- * stopped firing, and without this the only way to find that out is to ask
- * around.
- */
+/** Who changed what on this page, newest first. */
 export default function TreasuryAudit() {
   const { data, isLoading, error } = useQuery<WalletTreasuryAuditEntry[]>({
     queryKey: ["wallet-audit"],
@@ -28,50 +28,66 @@ export default function TreasuryAudit() {
       </div>
     );
   }
-
   if (error) {
     return (
-      <div className="rounded-md border border-red-200 bg-red-50 p-4 text-red-800">
+      <p className="rounded-md border border-red-200 bg-red-50 p-4 text-red-800">
         Failed to load the history.
-      </div>
+      </p>
     );
   }
-
   if (!data || data.length === 0) {
     return (
-      <div className="rounded-md border border-gray-200 bg-gray-50 p-8 text-center text-gray-600">
+      <p className="text-muted-foreground rounded-md border p-8 text-center">
         Nothing has been changed from this page yet.
-      </div>
+      </p>
     );
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
-      <table className="w-full text-sm">
-        <thead className="bg-gray-50 text-left text-xs uppercase text-gray-500">
-          <tr>
-            <th className="px-4 py-2">When</th>
-            <th className="px-4 py-2">Who</th>
-            <th className="px-4 py-2">What</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-gray-100">
+    <div className="rounded-lg border bg-white">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>When</TableHead>
+            <TableHead>Who</TableHead>
+            <TableHead>What</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {data.map((entry, index) => (
-            <tr key={`${entry.at}:${index}`}>
-              <td className="whitespace-nowrap px-4 py-2 text-gray-500">
+            <TableRow key={`${entry.at}:${index}`}>
+              <TableCell className="text-muted-foreground whitespace-nowrap">
                 {formatDateTime(entry.at)}
-              </td>
-              <td className="px-4 py-2 text-gray-700">{entry.actor}</td>
-              <td className="px-4 py-2 text-gray-900">{describe(entry)}</td>
-            </tr>
+              </TableCell>
+              <TableCell>{entry.actor}</TableCell>
+              <TableCell>{describe(entry)}</TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   );
 }
 
-/** One entry as a sentence, because a row of codes is not a trail anyone reads. */
+const SETTING_LABELS: Record<string, string> = {
+  pingOnUrgent: "Slack mention",
+  alertIntervalMinutes: "Slack alert interval (minutes)",
+  redPercent: "Red line (%)",
+  yellowPercent: "Yellow line (%)",
+  autoRefillEnabled: "Auto-refill",
+  refillBelowPercent: "Refill below (%)",
+  maxPerRunUsd: "Max per run ($)",
+  maxPerDayUsd: "Max per day ($)",
+  maxPerAssetPerDay: "Max per token per day (× full)",
+  minLegUsd: "Smallest refill ($)",
+  maxSlippagePercent: "Max slippage (%)",
+  masterGasReserve: "Master wallet gas reserve (ETH)",
+};
+
+// Exactly as stored, never rounded: see `exactAmount`.
+const exact = exactAmount;
+
+/** One entry as a sentence. */
 function describe(entry: WalletTreasuryAuditEntry): string {
   const where = entry.walletName
     ? `${entry.walletName} · ${entry.symbol ?? entry.asset ?? ""}`
@@ -79,15 +95,20 @@ function describe(entry: WalletTreasuryAuditEntry): string {
 
   switch (entry.action) {
     case "threshold_changed":
-      return `Changed the ${where} threshold from ${entry.previousValue} to ${entry.newValue}`;
+      return `Changed the ${where} full amount from ${exact(entry.previousValue)} to ${exact(entry.newValue)}`;
     case "threshold_reset":
-      return `Reset the ${where} threshold to the configured ${entry.newValue}`;
+      return `Reset the ${where} full amount to the default ${exact(entry.newValue)}`;
     case "refill_acknowledged":
-      return `Marked ${where} as paid`;
-    case "setting_changed":
-      return entry.newValue === "true"
-        ? "Turned on the Slack mention for urgent balance alerts"
-        : "Turned off the Slack mention for urgent balance alerts";
+      return `Marked ${where} as paid by hand`;
+    case "setting_changed": {
+      const setting = String(entry.details?.setting ?? "");
+      const label = SETTING_LABELS[setting] ?? setting;
+      return `Changed ${label} from ${entry.previousValue} to ${entry.newValue}`;
+    }
+    case "auto_refill_asset_changed":
+      return `Turned auto-refill ${entry.newValue === "true" ? "on" : "off"} for ${where}`;
+    case "auto_refill_run":
+      return `Confirmed an auto-refill of ${exact(entry.newValue)} USDC`;
     default:
       return entry.action;
   }

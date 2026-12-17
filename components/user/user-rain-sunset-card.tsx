@@ -8,6 +8,7 @@ import { formatDateTime } from "@/lib/utils";
 import { UserRainSunsetState } from "@/types";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import LinkSumsubCheckDialog from "@/components/user/link-sumsub-check-dialog";
 
 interface UserRainSunsetCardProps {
   userId: string;
@@ -105,7 +106,16 @@ export default function UserRainSunsetCard({ userId }: UserRainSunsetCardProps) 
           <ArrowRightLeft className="h-4 w-4 text-gray-500" />
           Rain sunset
         </CardTitle>
-        {stage && <Badge variant={stage.variant}>{stage.label}</Badge>}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {/*
+            A move with no Wirex user yet may be waiting on a Sumsub check the
+            user already had; the dialog previews it and says if not.
+          */}
+          {data?.migration && !data.migration.wirexUserId ? (
+            <LinkSumsubCheckDialog userId={userId} />
+          ) : null}
+          {stage && <Badge variant={stage.variant}>{stage.label}</Badge>}
+        </div>
       </CardHeader>
 
       <CardContent>

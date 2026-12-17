@@ -14,6 +14,7 @@ import {
   cacheSummary,
   countsLine,
   describeGate,
+  describePortfolioGap,
   formatMs,
   gateHint,
   heldUpByPhrase,
@@ -72,15 +73,51 @@ function Explained({
 
 function BalancesAfterCell({ sample }: { sample: AppPerformanceSampleView }) {
   const { text, severity } = balancesAfter(sample);
+  const gaps = sample.portfolioGaps ?? [];
   return (
-    <span
-      className={cn(
-        "tabular-nums",
-        severity ? SEVERITY_TEXT_CLASS[severity] : "text-gray-500"
+    <>
+      <span
+        className={cn(
+          "tabular-nums",
+          severity ? SEVERITY_TEXT_CLASS[severity] : "text-gray-500"
+        )}
+      >
+        {text}
+      </span>
+      {gaps.length > 0 && (
+        <div
+          className="text-[10px] text-amber-700"
+          title={gaps.map(describePortfolioGap).join("\n")}
+        >
+          incomplete
+        </div>
       )}
-    >
-      {text}
-    </span>
+    </>
+  );
+}
+
+/**
+ * The balance parts the app could not read. The user was never told; this is
+ * where support and engineering find out.
+ */
+function PortfolioGaps({ gaps }: { gaps: string[] }) {
+  return (
+    <div className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5">
+      <h4 className="mb-0.5 font-semibold text-amber-900">
+        Balance incomplete
+        <span className="ml-1 font-normal text-amber-800">
+          (not shown to the user; the app retried in the background)
+        </span>
+      </h4>
+      <ul className="space-y-0.5 text-amber-900">
+        {gaps.map((gap) => (
+          <li key={gap} className="flex flex-wrap justify-between gap-x-3">
+            <span>{describePortfolioGap(gap)}</span>
+            <span className="font-mono text-amber-700">{gap}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -95,6 +132,7 @@ function SampleDetails({ sample }: { sample: AppPerformanceSampleView }) {
   return (
     <div className="space-y-3 text-xs">
       <p className="font-medium text-gray-900">{sampleHeadline(sample)}</p>
+      {sample.portfolioGaps?.length ? <PortfolioGaps gaps={sample.portfolioGaps} /> : null}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div>
           <h4 className="mb-1 font-semibold text-gray-700">Timings</h4>
@@ -351,6 +389,11 @@ function SamplesList({ samples }: { samples: AppPerformanceSampleView[] }) {
               </span>
               {held && ` · ${held}`}
             </div>
+            {sample.portfolioGaps?.length ? (
+              <div className="mt-0.5 text-amber-700">
+                Incomplete: {sample.portfolioGaps.map(describePortfolioGap).join("; ")}
+              </div>
+            ) : null}
           </li>
         );
       })}

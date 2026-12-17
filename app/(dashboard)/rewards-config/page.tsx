@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Calendar,
   Coins,
@@ -29,6 +30,11 @@ import {
   TierGrid,
   ToggleField,
 } from "@/components/config/config-fields";
+import CashbackAssetConfigSection from "@/components/config/cashback-asset-config";
+import CashbackBandsConfigSection, {
+  CASHBACK_BANDS_OVERVIEW_KEY,
+  CashbackBandsCapsNote,
+} from "@/components/config/cashback-bands-config";
 import ReferralV4ConfigSection from "@/components/config/referral-v4-config";
 import TierBalanceConfigSection from "@/components/config/tier-balance-config";
 import TierEmailModal from "@/components/tier-email-modal";
@@ -186,6 +192,7 @@ export default function RewardsConfigPage() {
     clearCache,
     refetch,
   } = useConfigEditor();
+  const queryClient = useQueryClient();
   const [tierUsersModal, setTierUsersModal] = useState<number | null>(null);
   const [tierEmailModal, setTierEmailModal] = useState<number | null>(null);
   const [accrualDay, setAccrualDay] = useState<"yesterday" | "today">(
@@ -345,6 +352,11 @@ export default function RewardsConfigPage() {
       },
       "cashback",
     );
+    // The bands read their own settings, but the caps note under this
+    // section reads the bands' overview: refresh it with the caps.
+    void queryClient.invalidateQueries({
+      queryKey: CASHBACK_BANDS_OVERVIEW_KEY,
+    });
   };
 
   const saveSubscriptionDiscountConfig = async () => {
@@ -1263,7 +1275,7 @@ export default function RewardsConfigPage() {
         <ConfigSection
           id="card-cashback"
           title="Cashback on Card Transactions"
-          description="Users earn cashback on card purchases based on their tier, in their card's currency: USD cardholders are paid in soUSD (from Base first, Fuse as the fallback) and held to the USD monthly caps; euro cardholders (Wirex main currency EUR) earn on the euro amount, are held to the euro monthly caps and are paid in soEUR on Base. The two are never converted or added together."
+          description="Users earn cashback on card purchases based on their tier, in their card's currency: USD cardholders are paid in soUSD (from Base first, Fuse as the fallback); euro cardholders (Wirex main currency EUR) earn on the euro amount and are paid in soEUR on Base. The two are never converted or added together. These tier rates and monthly caps (USD caps for USD cardholders, euro caps for euro cardholders) apply only to purchases that stay on capped terms; purchases on Cashback bands earn the bands' own rates, with no cap."
           icon={<Percent className="h-5 w-5 text-green-600" />}
         >
           <div className="flex items-center justify-between mb-4">
@@ -1397,6 +1409,10 @@ export default function RewardsConfigPage() {
               />
             </TierCard>
           </TierGrid>
+          {/* The caps stay: cardholders the bands do not cover are still
+              held to them. The tier percentages above price only capped
+              purchases; the bands have their own rates. */}
+          <CashbackBandsCapsNote />
           <button
             onClick={saveCashbackConfig}
             disabled={saving || !hasChanges("cashback")}
@@ -1406,6 +1422,14 @@ export default function RewardsConfigPage() {
             Save Cashback Config
           </button>
         </ConfigSection>
+
+        {/* Spend bands in place of the caps above (T-284). Their own
+            endpoints, with a server preview before every save. */}
+        <CashbackBandsConfigSection />
+
+        {/* The asset cashback and referral rewards are paid in (T-505): its
+            own endpoints, previewed by the server before every save. */}
+        <CashbackAssetConfigSection />
 
         {/* Yield Boost */}
         <ConfigSection

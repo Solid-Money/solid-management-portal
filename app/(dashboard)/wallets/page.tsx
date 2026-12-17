@@ -1,87 +1,31 @@
 "use client";
 
-import { Suspense, useCallback, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { Suspense, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Loader2, Zap } from "lucide-react";
 
-import WalletsBoard from "@/components/wallets/wallets-board";
-import FundingLedger from "@/components/wallets/funding-ledger";
+import AutoRefillDialog from "@/components/wallets/auto-refill-dialog";
+import AutoRefillHistory from "@/components/wallets/auto-refill-history";
 import RefillModal from "@/components/wallets/refill-modal";
 import TreasuryAudit from "@/components/wallets/treasury-audit";
-import AlertSettings from "@/components/wallets/alert-settings";
+import TreasurySettings from "@/components/wallets/treasury-settings";
+import WalletsBoard from "@/components/wallets/wallets-board";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useUrlTab } from "@/hooks/use-url-tab";
-import {
-  getTreasurySettings,
-  updateTreasurySettings,
-} from "@/lib/wallets";
-import {
-  WALLET_FILTERS,
-  WalletAssetPlan,
-  WalletFilter,
-  WalletTreasurySettings,
-} from "@/types";
+import api from "@/lib/api";
+import { formatDateTime, redTokens, RefillItem } from "@/lib/wallets";
+import { WALLET_FILTERS, WalletFilter, WalletStatusResponse } from "@/types";
 
-type Tab = "wallets" | "funding" | "history";
-
-const TAB_VALUES = ["wallets", "funding", "history"] as const;
-
-const TABS: Array<{ value: Tab; label: string; blurb: string }> = [
-  {
-    value: "wallets",
-    label: "Wallets",
-    blurb:
-      "Every wallet and pool we run in production, grouped by what stops " +
-      "working when it empties. Open a wallet to see what it actually costs, " +
-      "how long it has left, and who it has already blocked.",
-  },
-  {
-    value: "funding",
-    label: "Funding",
-    blurb: "What we have actually spent topping wallets up.",
-  },
-  {
-    value: "history",
-    label: "History",
-    blurb:
-      "Who changed a threshold, who said they had sent a top-up, and when.",
-  },
-];
-
-/** What changed, in the words the control uses, so the toast confirms the act. */
-function describeSettingChange(
-  next: WalletTreasurySettings,
-  sent: Partial<WalletTreasurySettings>
-): string {
-  if (sent.pingOnUrgent !== undefined) {
-    return next.pingOnUrgent
-      ? "Urgent balance alerts will mention Mark Smargon"
-      : "Urgent balance alerts will not mention anyone";
-  }
-  if (sent.criticalDays !== undefined) {
-    return `Tokens are red and critical at ${next.criticalDays} days of cover or less`;
-  }
-  if (sent.lowDays !== undefined) {
-    return `Tokens are yellow and low at ${next.lowDays} days of cover or less`;
-  }
-  if (sent.configuredCriticalPercent !== undefined) {
-    return `With no cost measured yet, tokens are red under ${next.configuredCriticalPercent}% of their threshold`;
-  }
-  if (sent.floorDays !== undefined) {
-    return `Every wallet's floor is now ${next.floorDays} days of cover`;
-  }
-  if (sent.targetDays !== undefined) {
-    return `Refills now bring a wallet to ${next.targetDays} days of cover`;
-  }
-  if (sent.headsUpDays !== undefined) {
-    return `Heads-up for tokens reaching their floor within ${next.headsUpDays} days`;
-  }
-  if (sent.alertIntervalMinutes !== undefined) {
-    return `Slack will hear at most every ${next.alertIntervalMinutes} minutes`;
-  }
-  return "Saved";
-}
+const TAB_VALUES = ["wallets", "auto-refill", "history"] as const;
+type Tab = (typeof TAB_VALUES)[number];
 
 export default function WalletsPage() {
   return (
@@ -93,149 +37,166 @@ export default function WalletsPage() {
 
 function WalletsScreen() {
   const [filter, setFilter] = useState<WalletFilter>("active");
-  // In the URL so the admin search can open the funding ledger or the history
-  // directly, and a pasted link keeps the tab it was copied from.
+  // In the URL so search and pasted links land on the right tab.
   const [tab, setTab] = useUrlTab<Tab>(TAB_VALUES, "wallets");
-  const [refillable, setRefillable] = useState<WalletAssetPlan[]>([]);
-  const [refilling, setRefilling] = useState(false);
-  const queryClient = useQueryClient();
+  // The manual queue as it stood when Refill was clicked: a balance poll
+  // while the dialog is open must not move the operator onto another token.
+  // The fallback flags are kept with it: its amounts were worked out under
+  // them, even if a later poll clears them.
+  const [refillQueue, setRefillQueue] = useState<{
+    items: RefillItem[];
+    overridesUnavailable: boolean;
+    settingsUnavailable: boolean;
+  } | null>(null);
+  const [autoRefilling, setAutoRefilling] = useState(false);
 
-  // Stable so the board's effect does not re-fire on every render of this page.
-  const handleRefillable = useCallback(
-    (items: WalletAssetPlan[]) => setRefillable(items),
-    []
-  );
-
-  const { data: settings } = useQuery<WalletTreasurySettings>({
-    queryKey: ["treasury-settings"],
-    queryFn: getTreasurySettings,
+  const { data, isLoading, error } = useQuery<WalletStatusResponse>({
+    queryKey: ["wallets"],
+    queryFn: async () =>
+      (await api.get<WalletStatusResponse>("/admin/v1/wallets/status")).data,
+    refetchInterval: 60_000,
   });
 
-  const saveSettings = useMutation({
-    mutationFn: updateTreasurySettings,
-    onSuccess: (next, sent) => {
-      queryClient.setQueryData(["treasury-settings"], next);
-      // Both reads are judged against these numbers, so both are stale now.
-      void queryClient.invalidateQueries({ queryKey: ["wallet-plans"] });
-      void queryClient.invalidateQueries({ queryKey: ["wallet-audit"] });
-      toast.success(describeSettingChange(next, sent));
-    },
-    onError: (error: Error) =>
-      toast.error(error.message || "Could not save that setting"),
-  });
-
-  const active = TABS.find((option) => option.value === tab) ?? TABS[0];
-  const nothingToFund = refillable.length === 0;
+  // The manual queue is every red token, emptiest first: the same tokens the
+  // board colours red and Slack alerts on.
+  const red = useMemo(() => redTokens(data?.wallets ?? []), [data]);
 
   return (
     <div className="mx-auto max-w-7xl">
-      <div className="mb-4 flex items-start justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-semibold text-gray-900">Treasury</h1>
-            {tab === "wallets" && (
-              <span
-                // The tooltip is the whole point of leaving the button in place
-                // when disabled: "nothing to do" is information, and a button
-                // that disappears when the work is done leaves the reader
-                // wondering whether it failed to load.
-                title={
-                  nothingToFund
-                    ? "All wallets are refilled"
-                    : `${refillable.length} token${
-                        refillable.length === 1 ? "" : "s"
-                      } need funding`
-                }
-              >
-                <Button
-                  id="refill-wallets"
-                  data-search-open
-                  variant="destructive"
-                  size="sm"
-                  disabled={nothingToFund}
-                  onClick={() => setRefilling(true)}
-                >
-                  Refill
-                  {!nothingToFund && ` (${refillable.length})`}
-                </Button>
-              </span>
-            )}
-          </div>
-          <p className="mt-1 max-w-3xl text-sm text-gray-600">{active.blurb}</p>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="mr-1 text-2xl font-semibold text-gray-900">
+            Treasury
+          </h1>
+          <span
+            title={
+              red.length === 0
+                ? "No token is red"
+                : `${red.length} red token${red.length === 1 ? "" : "s"} to refill by hand`
+            }
+          >
+            <Button
+              id="refill-wallets"
+              data-search-open
+              variant="destructive"
+              size="sm"
+              disabled={red.length === 0}
+              onClick={() =>
+                setRefillQueue({
+                  items: red,
+                  overridesUnavailable: Boolean(data?.overridesUnavailable),
+                  settingsUnavailable: Boolean(data?.settingsUnavailable),
+                })
+              }
+            >
+              Refill{red.length > 0 && ` (${red.length})`}
+            </Button>
+          </span>
+          <Button
+            id="auto-refill"
+            data-search-open
+            size="sm"
+            onClick={() => setAutoRefilling(true)}
+          >
+            <Zap />
+            Auto-refill
+          </Button>
         </div>
 
-        {tab === "wallets" && (
-          <div className="flex shrink-0 flex-col items-end gap-2">
-            <select
+        <div className="flex items-center gap-2">
+          {tab === "wallets" && (
+            <Select
               value={filter}
-              onChange={(event) =>
-                setFilter(event.target.value as WalletFilter)
-              }
-              className="mt-1 block w-40 rounded-md border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
+              onValueChange={(value) => setFilter(value as WalletFilter)}
             >
-              {WALLET_FILTERS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger size="sm" className="w-32" aria-label="Show">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {WALLET_FILTERS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <TreasurySettings />
+        </div>
+      </div>
 
-            {/* Whoever gets woken up should be able to stop it themselves. A
-                mention nobody can switch off is one people learn to mute, and
-                a muted channel costs more than a quiet one. */}
-            <label className="flex items-center gap-2 text-xs text-gray-600">
-              {saveSettings.isPending ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : (
-                <input
-                  type="checkbox"
-                  className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
-                  checked={settings?.pingOnUrgent ?? true}
-                  onChange={(event) =>
-                    saveSettings.mutate({ pingOnUrgent: event.target.checked })
-                  }
-                />
-              )}
-              Ping Mark Smargon for urgent balance alerts
-            </label>
-
-            <AlertSettings settings={settings} save={saveSettings} />
-          </div>
+      {/* Above the tabs: what they say holds for every tab, and for Refill.
+          One polite live region that is always there, so a warning a status
+          poll brings in is announced (one that appears with its region
+          often is not). */}
+      <div role="status" aria-live="polite">
+        {data?.overridesUnavailable && (
+          // Otherwise indistinguishable from defaults nobody changed.
+          <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            The saved full amounts couldn&apos;t be read, so every full amount,
+            colour and Refill amount on this page is from the configured
+            defaults. Auto-refill is paused until they can be read. Refresh in a
+            minute.
+          </p>
+        )}
+        {data?.settingsUnavailable && (
+          <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            The Treasury settings couldn&apos;t be read, so the red and yellow
+            lines below are the defaults
+            {data.bands
+              ? ` (${data.bands.redPercent}% and ${data.bands.yellowPercent}%)`
+              : ""}
+            , not the saved ones.
+          </p>
         )}
       </div>
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList className="mb-4">
+          <TabsTrigger value="wallets">Wallets</TabsTrigger>
+          <TabsTrigger value="auto-refill">Auto-refill runs</TabsTrigger>
+          <TabsTrigger value="history">History</TabsTrigger>
+        </TabsList>
 
-      <div className="mb-5 border-b border-gray-200">
-        <nav className="-mb-px flex gap-4">
-          {TABS.map((option) => (
-            <button
-              key={option.value}
-              onClick={() => setTab(option.value)}
-              className={`border-b-2 px-1 pb-2 text-sm ${
-                tab === option.value
-                  ? "border-indigo-600 font-medium text-indigo-700"
-                  : "border-transparent text-gray-500 hover:text-gray-700"
-              }`}
-            >
-              {option.label}
-            </button>
-          ))}
-        </nav>
-      </div>
-
-      {/* Kept mounted across tabs: it owns the refill queue the button above
-          opens, and unmounting it would empty that the moment somebody looked
-          at the funding ledger. */}
-      <div className={tab === "wallets" ? undefined : "hidden"}>
-        <WalletsBoard filter={filter} onRefillableChange={handleRefillable} />
-      </div>
-
-      {tab === "funding" && <FundingLedger />}
-      {tab === "history" && <TreasuryAudit />}
+        <TabsContent value="wallets">
+          {isLoading ? (
+            <div className="flex h-64 items-center justify-center">
+              <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
+            </div>
+          ) : !data ? (
+            <p className="rounded-md border border-red-200 bg-red-50 p-4 text-red-800">
+              Failed to load wallet balances. Try again.
+            </p>
+          ) : (
+            <>
+              {error && (
+                // A failed refresh keeps the last read on screen, and says so.
+                <p className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  Couldn&apos;t refresh balances. These are from{" "}
+                  {formatDateTime(data.lastUpdated)} and may be out of date.
+                </p>
+              )}
+              <WalletsBoard data={data} filter={filter} />
+            </>
+          )}
+        </TabsContent>
+        <TabsContent value="auto-refill">
+          <AutoRefillHistory />
+        </TabsContent>
+        <TabsContent value="history">
+          <TreasuryAudit />
+        </TabsContent>
+      </Tabs>
 
       <RefillModal
-        items={refillable}
-        open={refilling}
-        onClose={() => setRefilling(false)}
+        items={refillQueue?.items ?? []}
+        open={refillQueue !== null}
+        onClose={() => setRefillQueue(null)}
+        overridesUnavailable={refillQueue?.overridesUnavailable ?? false}
+        settingsUnavailable={refillQueue?.settingsUnavailable ?? false}
+      />
+      <AutoRefillDialog
+        open={autoRefilling}
+        onClose={() => setAutoRefilling(false)}
       />
     </div>
   );

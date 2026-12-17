@@ -116,11 +116,15 @@ function rangeHint(field: TierBalanceNumberField, maxOverride?: number): string 
   return `(${count(min)}–${count(maxOverride ?? max)})`;
 }
 
-/** The shadcn Input's look, for the one native select (no Select in components/ui). */
-const SELECT_CLASS =
+/**
+ * The shadcn Input's look, for the one native select (no Select in
+ * components/ui). Shared with the cashback bands section.
+ */
+export const SELECT_CLASS =
   "border-input flex h-9 w-full min-w-0 rounded-md border bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]";
 
-function Group({
+/** A titled box of related settings. Shared with the cashback bands section. */
+export function Group({
   title,
   description,
   children,
@@ -229,7 +233,8 @@ function SwitchField({
   );
 }
 
-function Stat({ label, value }: { label: string; value: React.ReactNode }) {
+/** One labelled figure. Shared with the cashback bands section. */
+export function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div>
       <dt className="text-xs font-medium text-gray-500 uppercase">{label}</dt>

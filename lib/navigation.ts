@@ -1,5 +1,6 @@
 import {
   Activity,
+  ArrowDownToLine,
   BadgePercent,
   AlertTriangle,
   BarChart2,
@@ -22,10 +23,13 @@ import {
   Image,
   Layers,
   LayoutTemplate,
+  LifeBuoy,
   ListTodo,
   Megaphone,
   Percent,
+  Presentation,
   Receipt,
+  Repeat,
   Share2,
   ShieldAlert,
   ShieldCheck,
@@ -38,6 +42,8 @@ import {
   UserCog,
   Users,
   UsersRound,
+  Undo2,
+  Vault,
   Wallet,
   Workflow,
   Zap,
@@ -112,6 +118,13 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: CircleAlert,
       },
       {
+        href: "/support/card-spend-blocks",
+        label: "Card Blocks",
+        description:
+          "Cards declined on every payment by a backend block — preview, then lift",
+        icon: CreditCard,
+      },
+      {
         href: "/security/revoke-sessions",
         label: "Session Revoke",
         description:
@@ -147,6 +160,13 @@ export const NAV_GROUPS: NavGroup[] = [
         label: "Activity Feed",
         description: "Every deposit, withdrawal and transfer across all users",
         icon: Activity,
+      },
+      {
+        href: "/swaps",
+        label: "Swaps",
+        description:
+          "Successful, failed and stuck swaps over time, and why they failed",
+        icon: Repeat,
       },
       {
         href: "/card-transactions",
@@ -226,8 +246,36 @@ export const NAV_GROUPS: NavGroup[] = [
         href: "/wallets",
         label: "Wallets",
         description:
-          "Every production wallet: what it funds, what it burns, and who it has blocked",
+          "Every production wallet's balance, refills and auto-refill",
         icon: Wallet,
+      },
+      {
+        href: "/tier-refunds",
+        label: "Tier refunds",
+        description:
+          "Refund paid Prime/Ultra memberships, approve and follow refunds",
+        icon: Undo2,
+      },
+      {
+        href: "/withdrawals",
+        label: "Withdrawals",
+        description:
+          "Earn withdrawal queues: free funds in protocols or by bridge, then propose the solve to the Safe",
+        icon: ArrowDownToLine,
+      },
+      {
+        href: "/vaults",
+        label: "Vaults",
+        description:
+          "Each vault's strategy: TVL and flows, allocation, depegged positions, share price, APY and fees",
+        icon: Vault,
+      },
+      {
+        href: "/stuck-transfers",
+        label: "Stuck transfers",
+        description:
+          "Pay out failed bank deposits and recover tokens stuck at deposit addresses — preview, then confirm",
+        icon: LifeBuoy,
       },
       {
         href: "/landing-apy",
@@ -378,6 +426,13 @@ export const NAV_GROUPS: NavGroup[] = [
         description:
           "Limited-time multipliers on referral v4 card credit bonuses",
         icon: Zap,
+      },
+      {
+        href: "/investor-room",
+        label: "Investor room",
+        description:
+          "The deck on investors.solid.xyz: a link per investor, who opened it and time per slide",
+        icon: Presentation,
       },
       {
         href: "/kols",

@@ -8,7 +8,10 @@ import {
   keepPreviousData,
 } from "@tanstack/react-query";
 import { toast } from "sonner";
-import api, { setTransactionCashbackPercentage } from "@/lib/api";
+import api, {
+  previewTransactionCashbackPercentage,
+  setTransactionCashbackPercentage,
+} from "@/lib/api";
 import {
   CardTransactionsResponse,
   CardTransactionFilters,
@@ -18,8 +21,9 @@ import {
   CASHBACK_PERCENTAGE_SOURCE_LABELS,
 } from "@/types";
 import {
+  cashbackRowTerms,
+  describePurchaseLimitPreview,
   formatCashbackRate,
-  formatMonthlyCap,
 } from "@/lib/cashback-percentage";
 import { formatCurrency, formatUsd } from "@/lib/utils";
 import CashbackRateDialog from "@/components/cashback/cashback-rate-dialog";
@@ -27,7 +31,6 @@ import { Button } from "@/components/ui/button";
 import {
   cardFeeStatusVariant,
   cardStatusVariant,
-  cashbackCurrencyOf,
   cashbackPayoutLink,
   cashbackStatusVariant,
   chargedFeeTotal,
@@ -105,6 +108,30 @@ export default function CardTransactionsTable({
     },
     placeholderData: keepPreviousData,
   });
+
+  // What the per-purchase limit would make of a rate on the purchase being
+  // priced, read while its dialog is open. Never cached across opens: the
+  // row and the settings can both have moved since.
+  const ratePreview = useQuery({
+    queryKey: ["card-transaction-rate-preview", editingRate?.transactionId],
+    queryFn: async () =>
+      (
+        await previewTransactionCashbackPercentage(
+          editingRate?.transactionId ?? ""
+        )
+      ).data,
+    enabled: !!editingRate,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+  });
+  const limitNote = editingRate
+    ? describePurchaseLimitPreview(ratePreview.data, {
+        hasOverride:
+          editingRate.cashbackPercentage !== null &&
+          editingRate.cashbackPercentage !== undefined,
+      })
+    : undefined;
 
   const rateMutation = useMutation({
     mutationFn: ({
@@ -286,12 +313,10 @@ export default function CardTransactionsTable({
     const pinned = tx.cashbackPercentage;
     const source = tx.cashback?.cashbackPercentageSource;
     // The cap frozen with the rate — what explains a trial member's purchase
-    // paying past their current tier's cap after the trial ended.
-    // A euro row is held to its euro cap, shown in euros.
-    const cap =
-      cashbackCurrencyOf(tx.cashback) === "EUR"
-        ? formatMonthlyCap(tx.cashback?.monthlyCapEur, "EUR")
-        : formatMonthlyCap(tx.cashback?.monthlyCapUsd);
+    // paying past their current tier's cap after the trial ended. A euro row
+    // is held to its euro cap, shown in euros. On the cashback bands there is
+    // no cap: the split of the band the rate was blended from instead.
+    const terms = cashbackRowTerms(tx.cashback);
 
     return (
       <div className="space-y-1">
@@ -305,7 +330,14 @@ export default function CardTransactionsTable({
                 {CASHBACK_PERCENTAGE_SOURCE_LABELS[source] ?? source}
               </div>
             )}
-            {cap && <div className="text-[10px] text-gray-500">{cap}</div>}
+            {terms && (
+              <div className="text-[10px] text-gray-500">{terms.label}</div>
+            )}
+            {terms?.detail && (
+              <div className="max-w-48 text-[10px] whitespace-normal text-gray-400">
+                {terms.detail}
+              </div>
+            )}
           </div>
         ) : (
           <span className="text-gray-400">—</span>
@@ -613,6 +645,24 @@ export default function CardTransactionsTable({
           current={editingRate.cashbackPercentage ?? null}
           fallback={editingRate.cashback?.cashbackPercentage}
           fallbackLabel="This purchase accrued at"
+          notice={
+            ratePreview.isLoading ? (
+              <p className="text-muted-foreground text-xs">
+                Checking the per-purchase cashback limit…
+              </p>
+            ) : ratePreview.isError ? (
+              <p className="text-muted-foreground text-xs">
+                Could not check whether the per-purchase cashback limit applies
+                to this purchase.
+              </p>
+            ) : limitNote ? (
+              <div className="space-y-1 rounded-md border border-amber-100 bg-amber-50 p-3 text-xs text-amber-800">
+                <p className="font-medium">{limitNote.summary}</p>
+                <p>{limitNote.setRate}</p>
+                {limitNote.clearRate && <p>{limitNote.clearRate}</p>}
+              </div>
+            ) : undefined
+          }
           isSaving={rateMutation.isPending}
           onSubmit={(percentage, reason) =>
             rateMutation.mutate({
