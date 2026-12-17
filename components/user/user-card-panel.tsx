@@ -321,6 +321,17 @@ function FreezeExplanation({ card }: { card: UserCardOverview }) {
 }
 
 /**
+ * What support should do about a recorded card error, where the generic
+ * "clear it once the cause is fixed" would send them the wrong way.
+ */
+const FAILURE_GUIDANCE: Record<string, string> = {
+  // Cleared by the backend on its own: the card status read drops it as soon
+  // as the other card stops standing in the way.
+  OTHER_PROVIDER_CARD:
+    "The account still holds a live card from another issuer, and an account can hold cards from one issuer at a time. This error clears itself the next time the customer opens the card screen after that card stops standing in the way (retired by the Rain sunset, or reset). Clearing it by hand only brings the same refusal back.",
+};
+
+/**
  * The card error the cardholder's app is showing instead of their card, and
  * the way to clear it once its cause is fixed.
  *
@@ -354,9 +365,10 @@ function ActivationFailureNotice({
             Last card attempt failed: {failure.reason}
           </p>
           <p>
-            {failure.terminal
-              ? "The app hides the Activate button for this error, so the customer cannot try again until it is cleared. Clear it once the cause is fixed."
-              : "The customer can still tap Activate and try again in the app."}
+            {FAILURE_GUIDANCE[failure.code] ??
+              (failure.terminal
+                ? "The app hides the Activate button for this error, so the customer cannot try again until it is cleared. Clear it once the cause is fixed."
+                : "The customer can still tap Activate and try again in the app.")}
           </p>
         </div>
         <ClearActivationFailureDialog
