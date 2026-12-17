@@ -1,6 +1,7 @@
 import {
   Activity,
   ArrowDownToLine,
+  Gavel,
   BadgePercent,
   AlertTriangle,
   BarChart2,
@@ -254,6 +255,13 @@ export const NAV_GROUPS: NavGroup[] = [
         description:
           "Earn withdrawal queues: free funds in protocols or by bridge, then propose the solve to the Safe",
         icon: ArrowDownToLine,
+      },
+      {
+        href: "/liquidations",
+        label: "Liquidations",
+        description:
+          "Card credit loans by health: grace clocks, loans that can be sold, and the plan for each",
+        icon: Gavel,
       },
       {
         href: "/vaults",
