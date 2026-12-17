@@ -793,6 +793,13 @@ export interface ChainBalance {
   soEurThreshold?: string;
   soEurStatus?: BalanceStatusValue;
   soEurAddress?: string;
+  // FUSE as an ERC-20 on Base (Fuse's bridged token): what the Cashback Asset
+  // Payout Wallet pays FUSE claims from. Sent from the treasury, never
+  // auto-refilled. Native FUSE on Fuse is the gas row above.
+  fuseBalance?: string;
+  fuseThreshold?: string;
+  fuseStatus?: BalanceStatusValue;
+  fuseAddress?: string;
   /** Each monitored asset's balance as a percent of its full amount. */
   percents?: Partial<Record<WalletAsset, number>>;
   /** Assets whose full amount an admin set, and who and when. */
@@ -839,7 +846,7 @@ export type WalletFailureSource =
   // waiting on the wallet, retrying, or handed to an operator.
   | "bank_deposit_payout";
 
-/** The seven assets the page tracks, as the backend names them. */
+/** The eight assets the page tracks, as the backend names them. */
 export type WalletAsset =
   | "gas"
   | "USDC"
@@ -847,7 +854,8 @@ export type WalletAsset =
   | "soUSD"
   | "soFUSE"
   | "EURC"
-  | "soEUR";
+  | "soEUR"
+  | "FUSE";
 
 export interface WalletInfo {
   name: string;
