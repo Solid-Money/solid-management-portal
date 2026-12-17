@@ -270,6 +270,7 @@ export const WALLET_ASSETS: WalletAsset[] = [
   "USDT",
   "EURC",
   "soEUR",
+  "FUSE",
 ];
 
 /** Read one asset off a chain row. */
@@ -339,6 +340,15 @@ export function readChainAsset(
         threshold: chain.soEurThreshold ?? "0",
         status: chain.soEurStatus ?? "N/A",
         tokenAddress: chain.soEurAddress,
+      };
+    case "FUSE":
+      return {
+        asset,
+        label: "FUSE",
+        balance: chain.fuseBalance ?? "0",
+        threshold: chain.fuseThreshold ?? "0",
+        status: chain.fuseStatus ?? "N/A",
+        tokenAddress: chain.fuseAddress,
       };
   }
 }
