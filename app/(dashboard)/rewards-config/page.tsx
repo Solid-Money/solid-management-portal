@@ -35,6 +35,7 @@ import CashbackBandsConfigSection, {
   CASHBACK_BANDS_OVERVIEW_KEY,
   CashbackBandsCapsNote,
 } from "@/components/config/cashback-bands-config";
+import PointsProgramConfigSection from "@/components/config/points-program-config";
 import ReferralV4ConfigSection from "@/components/config/referral-v4-config";
 import TierBalanceConfigSection from "@/components/config/tier-balance-config";
 import TierEmailModal from "@/components/tier-email-modal";
@@ -47,7 +48,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { useConfigEditor } from "@/hooks/use-config-editor";
 import api from "@/lib/api";
-import { isoToUtcInput, utcInputToIso } from "@/lib/referral-v4";
+import { formatUtc, isoToUtcInput, utcInputToIso } from "@/lib/referral-v4";
 import {
   type TierPricing,
   type TierSaleStatus,
@@ -870,11 +871,18 @@ export default function RewardsConfigPage() {
           </button>
         </ConfigSection>
 
-        {/* Points Earning */}
+        {/* Points Earning — Season 1 rules, in force until Season 2 starts */}
         <ConfigSection
           id="points-earning"
-          title="Points Earning"
-          description="Configure how users earn loyalty points through various activities"
+          title="Points Earning — Season 1"
+          description={
+            savedConfig?.pointsProgram?.enabled &&
+            savedConfig.pointsProgram.startAt
+              ? `Season 1 rules: they apply to everything before the Points Season 2 start (${formatUtc(
+                  savedConfig.pointsProgram.startAt,
+                )}). The hourly holding and card-balance points stop there, and card spend and swaps earn at the Season 2 rates from then.`
+              : "Season 1 rules: how users earn points today, and until a Points Season 2 start is set and switched on below."
+          }
           icon={<Coins className="h-5 w-5 text-yellow-600" />}
         >
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -992,6 +1000,17 @@ export default function RewardsConfigPage() {
             Save Points Config
           </button>
         </ConfigSection>
+
+        {/* Points Season 2 — scheduled from its cut-off, with its admin jobs */}
+        <PointsProgramConfigSection
+          config={config}
+          savedConfig={savedConfig}
+          saving={saving}
+          hasChanges={hasChanges}
+          updateConfig={updateConfig}
+          handleNumericUpdate={handleNumericUpdate}
+          saveSection={saveSection}
+        />
 
         {/* Referral System */}
         <ConfigSection
