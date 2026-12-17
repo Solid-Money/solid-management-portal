@@ -64,9 +64,21 @@ export interface VaultFundsChain {
   chainId: number;
   vaultAddress: string;
   tokenAddress: string | null;
+  /** Idle balance of the vault's underlying token on this chain. */
   idle: string | null;
-  inboundInTransit: string | null;
+  /**
+   * On its way to this chain from another of the vault's chains. Older
+   * backends read it only on the queue's own chain and send null (or leave
+   * it out) for the others: unknown, not zero.
+   */
+  inboundInTransit?: string | null;
   bridgeSupported: boolean;
+  /**
+   * The token's symbol on this chain when it differs from `VaultFundsView.symbol`
+   * (soFUSE holds WFUSE on Fuse, FUSE on Base). Not sent yet: absent means
+   * the view's symbol.
+   */
+  symbol?: string | null;
 }
 
 export type VaultFundsRunStatus = "running" | "success" | "partial" | "failed";
