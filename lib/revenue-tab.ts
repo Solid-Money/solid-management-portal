@@ -60,7 +60,17 @@ export function isRevenueTabResponse(value: unknown): value is RevenueTabRespons
     isNumber(notCounted.treasuryInterestUsd) &&
     typeof notCounted.creditInterestRecorded === "boolean" &&
     hasNumbers(notCounted.waived, ["cardFxBaseUsd", "bankDepositBaseUsd", "otherBaseUsd"]) &&
-    (payout === null || (hasStrings(payout, ["date"]) && hasNumbers(payout, ["usd"]))) &&
+    (payout === null || (hasStrings(payout, ["date", "provider"]) && hasNumbers(payout, ["usd"]))) &&
+    hasNumbers(notCounted.wirexFx, [
+      "feesUsd",
+      "wirexChargedUsd",
+      "netUsd",
+      "markupEstimateUsd",
+      "markupBaseUsd",
+      "markupRate",
+    ]) &&
+    isObject(notCounted.wirexFx) &&
+    typeof notCounted.wirexFx.payoutRecorded === "boolean" &&
     isObject(checks) &&
     hasNumbers(checks.feeRecords, ["revenueUsd", "recordsUsd", "rows"]) &&
     hasNumbers(checks.memberships, ["withTransaction", "payments"]) &&
@@ -93,6 +103,12 @@ function listWords(items: string[]): string {
 }
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** A card partner's name as written: `rain` → `Rain`. An unnamed one is "a partner". */
+const partnerName = (provider: string) => (provider && provider !== "unknown" ? capital(provider) : "a partner");
+
+/** `0.005` → `0.5%` */
+const ratePercent = (rate: number) => `${Number((rate * 100).toFixed(2))}%`;
 
 /** The range as `Dec 9 – 15`, carrying the year when it is not this one. */
 export function rangeSpan(data: RevenueTabResponse): string {
@@ -278,7 +294,7 @@ export function sourcesNote(data: RevenueTabResponse): string {
   return (
     "Payers are different customers who paid. The savings fee is 10% of the yield customers earn, so it has no payments." +
     (payout
-      ? ` Partners last paid a card FX payout on ${keepTogether(dayLabel(payout.date, year))}: ${exactUsd(payout.usd)}.`
+      ? ` The last card FX payout was from ${partnerName(payout.provider)} on ${keepTogether(dayLabel(payout.date, year))}: ${exactUsd(payout.usd)}.`
       : "")
   );
 }
@@ -297,7 +313,7 @@ export interface NotCountedRow {
 }
 
 export function notCountedRows(data: RevenueTabResponse): NotCountedRow[] {
-  const { treasuryInterestUsd, lastPartnerPayout, waived, creditInterestRecorded } = data.notCounted;
+  const { treasuryInterestUsd, lastPartnerPayout, wirexFx, waived, creditInterestRecorded } = data.notCounted;
   const year = data.range.today.slice(0, 4);
   const rows: NotCountedRow[] = [
     {
@@ -307,18 +323,46 @@ export function notCountedRows(data: RevenueTabResponse): NotCountedRow[] {
       size: exactUsd(treasuryInterestUsd),
       strong: true,
     },
-    {
-      key: "partner_markup",
-      label: "Card FX markup kept by Wirex and Rain",
-      why:
-        "Counted on the day a partner pays it to us. " +
-        (lastPartnerPayout
-          ? `The last payout was on ${keepTogether(dayLabel(lastPartnerPayout.date, year))}.`
-          : "No payout has been recorded yet."),
-      size: "Not known yet",
-      strong: false,
-    },
   ];
+
+  // Measured on every Wirex purchase charged at the tier FX price: the fee the
+  // customer paid Solid against what Wirex charged Solid over Visa's price.
+  if (wirexFx.feesUsd !== 0 || wirexFx.wirexChargedUsd !== 0) {
+    rows.push({
+      key: "wirex_fx",
+      label: "Card FX on Wirex cards",
+      why: `Customers paid ${exactUsd(wirexFx.feesUsd)} in card FX fees and Wirex charged us ${exactUsd(wirexFx.wirexChargedUsd)} for the same purchases. Neither is in the totals.`,
+      size: exactUsd(wirexFx.netUsd),
+      strong: true,
+    });
+  }
+
+  // Wirex takes this inside its charge and has to pay it back, so it is an
+  // estimate until a payout arrives.
+  if (wirexFx.markupEstimateUsd > 0) {
+    rows.push({
+      key: "wirex_markup",
+      label: `Wirex's ${ratePercent(wirexFx.markupRate)} markup for Solid (estimate)`,
+      why: (
+        `${ratePercent(wirexFx.markupRate)} of ${compactUsd(wirexFx.markupBaseUsd)} of Wirex purchases with a foreign-currency fee. Wirex collects it inside its charge, and it counts on the day Wirex pays it to us. ` +
+        (wirexFx.payoutRecorded ? "" : "No payout from Wirex has been recorded yet.")
+      ).trim(),
+      size: `About ${wholeUsd(wirexFx.markupEstimateUsd)}`,
+      strong: false,
+    });
+  }
+
+  rows.push({
+    key: "partner_payouts",
+    label: "Card FX payouts still to come",
+    why:
+      "Counted on the day a card partner pays. " +
+      (lastPartnerPayout
+        ? `The last payout was from ${partnerName(lastPartnerPayout.provider)} on ${keepTogether(dayLabel(lastPartnerPayout.date, year))}.`
+        : "No payout has been recorded yet."),
+    size: "Not known yet",
+    strong: false,
+  });
 
   const parts = [
     waived.cardFxBaseUsd > 0 ? `card FX on ${compactUsd(waived.cardFxBaseUsd)} of spend (switched off)` : null,

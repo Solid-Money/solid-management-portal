@@ -176,7 +176,17 @@
     "treasuryInterestUsd": 122.41,
     "lastPartnerPayout": {
       "date": "2026-11-30",
-      "usd": 70.54
+      "usd": 70.54,
+      "provider": "rain"
+    },
+    "wirexFx": {
+      "feesUsd": 629.95,
+      "wirexChargedUsd": 1051.76,
+      "netUsd": -421.81,
+      "markupEstimateUsd": 309.98,
+      "markupBaseUsd": 61995.92,
+      "markupRate": 0.005,
+      "payoutRecorded": false
     },
     "waived": {
       "cardFxBaseUsd": 69574,

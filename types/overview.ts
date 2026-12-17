@@ -625,7 +625,22 @@ export interface RevenueTabResponse {
   periods: RevenueTabPeriod[];
   notCounted: {
     treasuryInterestUsd: number;
-    lastPartnerPayout: { date: string; usd: number } | null;
+    /** `provider` is the card partner that paid, lower case. */
+    lastPartnerPayout: { date: string; usd: number; provider: string } | null;
+    /**
+     * Card FX on Wirex cards, measured per purchase but outside the totals:
+     * the FX fees customers paid, what Wirex charged for the same purchases,
+     * and an estimate of the markup Wirex collects for Solid.
+     */
+    wirexFx: {
+      feesUsd: number;
+      wirexChargedUsd: number;
+      netUsd: number;
+      markupEstimateUsd: number;
+      markupBaseUsd: number;
+      markupRate: number;
+      payoutRecorded: boolean;
+    };
     waived: { cardFxBaseUsd: number; bankDepositBaseUsd: number; otherBaseUsd: number };
     creditInterestRecorded: boolean;
   };

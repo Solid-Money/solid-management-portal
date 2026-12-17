@@ -44,6 +44,9 @@ describe("isRevenueTabResponse", () => {
       isRevenueTabResponse({ ...fixture, checks: { ...fixture.checks, leftOut: { status: "fine", rows: 0, usd: 0 } } }),
     ).toBe(false);
     expect(isRevenueTabResponse({ ...fixture, sources: [{ key: "x", label: "X", usd: "1" }] })).toBe(false);
+    expect(
+      isRevenueTabResponse({ ...fixture, notCounted: { ...fixture.notCounted, wirexFx: undefined } }),
+    ).toBe(false);
   });
 
   it("accepts a response with no partner payout yet", () => {
@@ -195,27 +198,46 @@ describe("small amounts on the chart", () => {
 describe("where it came from", () => {
   it("explains payers and names the last partner payout", () => {
     expect(plain(sourcesNote(fixture))).toBe(
-      "Payers are different customers who paid. The savings fee is 10% of the yield customers earn, so it has no payments. Partners last paid a card FX payout on Nov 30: $70.54.",
+      "Payers are different customers who paid. The savings fee is 10% of the yield customers earn, so it has no payments. The last card FX payout was from Rain on Nov 30: $70.54.",
     );
-    expect(sourcesNote(withData((d) => { d.notCounted.lastPartnerPayout = null; }))).not.toContain("Partners");
+    expect(sourcesNote(withData((d) => { d.notCounted.lastPartnerPayout = null; }))).not.toContain("payout");
   });
 });
 
 describe("not counted here", () => {
-  it("lists treasury interest, the partner markup, waived fees and credit interest", () => {
+  it("lists treasury interest, card FX on Wirex cards, the payouts to come, waived fees and credit interest", () => {
     const rows = notCountedRows(fixture);
     expect(rows.map((r) => [r.label, r.size])).toEqual([
       ["Treasury interest", "$122.41"],
-      ["Card FX markup kept by Wirex and Rain", "Not known yet"],
+      ["Card FX on Wirex cards", "−$421.81"],
+      ["Wirex's 0.5% markup for Solid (estimate)", "About $310"],
+      ["Card FX payouts still to come", "Not known yet"],
       ["Fees we waived", "$0 collected"],
       ["Credit interest", "Not recorded"],
     ]);
-    expect(plain(rows[1].why)).toBe(
-      "Counted on the day a partner pays it to us. The last payout was on Nov 30.",
+    expect(rows[1].why).toBe(
+      "Customers paid $629.95 in card FX fees and Wirex charged us $1,051.76 for the same purchases. Neither is in the totals.",
     );
     expect(rows[2].why).toBe(
+      "0.5% of $62.0K of Wirex purchases with a foreign-currency fee. Wirex collects it inside its charge, and it counts on the day Wirex pays it to us. No payout from Wirex has been recorded yet.",
+    );
+    expect(plain(rows[3].why)).toBe(
+      "Counted on the day a card partner pays. The last payout was from Rain on Nov 30.",
+    );
+    expect(rows[4].why).toBe(
       "Card FX on $69.6K of spend (switched off), bank deposit fees on $52.9K of deposits (promotions and free tiers) and other fees on $52.",
     );
+  });
+
+  it("stops saying Wirex has not paid once a Wirex payout is recorded", () => {
+    const rows = notCountedRows(
+      withData((d) => {
+        d.notCounted.wirexFx.payoutRecorded = true;
+        d.notCounted.lastPartnerPayout = { date: "2026-12-10", usd: 300, provider: "wirex" };
+      }),
+    );
+    expect(rows[2].why).not.toContain("No payout from Wirex");
+    expect(plain(rows[3].why)).toContain("The last payout was from Wirex on Dec 10.");
   });
 
   it("drops the rows that do not apply", () => {
@@ -224,10 +246,30 @@ describe("not counted here", () => {
         d.notCounted.waived = { cardFxBaseUsd: 0, bankDepositBaseUsd: 0, otherBaseUsd: 0 };
         d.notCounted.creditInterestRecorded = true;
         d.notCounted.lastPartnerPayout = null;
+        d.notCounted.wirexFx = {
+          feesUsd: 0,
+          wirexChargedUsd: 0,
+          netUsd: 0,
+          markupEstimateUsd: 0,
+          markupBaseUsd: 0,
+          markupRate: 0.005,
+          payoutRecorded: false,
+        };
       }),
     );
-    expect(rows.map((r) => r.key)).toEqual(["treasury_interest", "partner_markup"]);
+    expect(rows.map((r) => r.key)).toEqual(["treasury_interest", "partner_payouts"]);
     expect(rows[1].why).toContain("No payout has been recorded yet.");
+  });
+
+  it("shows a positive card FX result without a minus sign", () => {
+    const rows = notCountedRows(
+      withData((d) => {
+        d.notCounted.wirexFx.feesUsd = 500;
+        d.notCounted.wirexFx.wirexChargedUsd = 200;
+        d.notCounted.wirexFx.netUsd = 300;
+      }),
+    );
+    expect(rows[1].size).toBe("$300.00");
   });
 });
 
