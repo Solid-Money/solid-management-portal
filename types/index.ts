@@ -3290,6 +3290,20 @@ export interface CardActivationFailure {
   provider?: string;
 }
 
+export interface CardCountryExceptionState {
+  canGrant: boolean;
+  exception: {
+    grantId: string;
+    countryCode: string;
+    expiresAt: string;
+    status: "active" | "expired" | "revoked";
+  } | null;
+}
+
+export type CardCountryExceptionChange =
+  | { action: "grant"; countryCode: string; durationDays: number; reason: string }
+  | { action: "revoke"; grantId: string; reason: string };
+
 /** What clearing a card error answers with. */
 export interface ClearActivationFailureResult {
   userId: string;
@@ -3406,6 +3420,8 @@ export type CardAuditAction =
   | "card_canceled"
   | "card_relinked"
   | "card_activation_failure_cleared"
+  | "card_country_exception_granted"
+  | "card_country_exception_revoked"
   | "card_spend_closure_block_lifted";
 
 /** One entry in the admin audit trail for a card action. */

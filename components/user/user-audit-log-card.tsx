@@ -38,6 +38,8 @@ const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
     card_issued: { label: "Card issued", variant: "info" },
     card_canceled: { label: "Card canceled", variant: "danger" },
     card_relinked: { label: "Card re-linked", variant: "info" },
+    card_country_exception_granted: { label: "Country exception granted", variant: "success" },
+    card_country_exception_revoked: { label: "Country exception revoked", variant: "warning" },
     card_activation_failure_cleared: {
       label: "Card error cleared",
       variant: "info",
