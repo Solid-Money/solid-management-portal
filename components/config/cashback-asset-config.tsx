@@ -78,6 +78,7 @@ import {
   describeCashbackAssetField,
   formatCashbackAssetPrice,
   formatCashbackAssetTokenAmount,
+  formatCashbackAssetTokenAmounts,
   formatCashbackAssetUsd,
   formatCashbackAssetValue,
   fromCashbackAssetDraft,
@@ -1326,21 +1327,24 @@ function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
       )}
       {needs.balances
         .filter((need) => need.short)
-        .map((need) => (
-          <p
-            key={need.asset}
-            className="mt-2 flex gap-2 text-xs text-amber-800"
-          >
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            The wallet holds {formatCashbackAssetTokenAmount(
-              need.holds ?? "0",
-            )}{" "}
-            {need.payoutToken} and {formatCashbackAssetTokenAmount(need.owed)}{" "}
-            {need.payoutToken} is owed. {need.label} claims beyond it are not
-            sent, and stay ready to claim, until it is topped up with{" "}
-            {need.payoutToken} on Base.
-          </p>
-        ))}
+        .map((need) => {
+          const [holds, owes] = formatCashbackAssetTokenAmounts(
+            need.holds ?? "0",
+            need.owed,
+          );
+          return (
+            <p
+              key={need.asset}
+              className="mt-2 flex gap-2 text-xs text-amber-800"
+            >
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              The wallet holds {holds} {need.payoutToken} and {owes}{" "}
+              {need.payoutToken} is owed. {need.label} claims beyond it are not
+              sent, and stay ready to claim, until it is topped up with{" "}
+              {need.payoutToken} on Base.
+            </p>
+          );
+        })}
       {owed.assets.length > 0 && (
         <div className="mt-3 overflow-x-auto rounded-md border bg-white">
           <Table>
@@ -1711,8 +1715,11 @@ function PoolBuyDialog({
   const plan = preview.data;
   // A confirm whose result is unknown needs a fresh quote before another.
   const uncertain = mutation.isError && !poolBuyRefused(mutation.error);
+  // Also while a quote is being read, or its read waits to go online: the
+  // plan on screen is the one being replaced.
   const blocked =
     !plan ||
+    preview.fetchStatus !== "idle" ||
     preview.isError ||
     uncertain ||
     plan.blockers.length > 0 ||

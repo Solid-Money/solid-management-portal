@@ -4872,6 +4872,12 @@ export interface StuckSendResolveResult {
   status: string;
   txHash: string | null;
   chainId: number | null;
+  /**
+   * Done, but its audit entry could not be settled and is left pending (it
+   * still records the resolve). Not a reason to resolve it again. Absent
+   * from a backend that predates it.
+   */
+  auditPending?: boolean;
 }
 
 /** One activated tier trial and the cashback terms its tier grants today. */

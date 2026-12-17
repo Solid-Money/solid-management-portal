@@ -345,6 +345,12 @@ function CheckDialog({
           row.username ?? row.userId
         }'s ${row.merchantName ?? "cashback"}`,
       );
+      if (data.auditPending) {
+        // Done: only its audit entry's outcome is missing. Nothing to redo.
+        toast.warning(
+          "Its audit entry could not be completed and shows as pending. The change itself is saved: do not resolve it again.",
+        );
+      }
       void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
       onClose();
     },

@@ -13,6 +13,7 @@ import {
   fitCashbackAssetSample,
   formatCashbackAssetPrice,
   formatCashbackAssetTokenAmount,
+  formatCashbackAssetTokenAmounts,
   formatCashbackAssetValue,
   formatResetDate,
   fromCashbackAssetDraft,
@@ -832,6 +833,18 @@ describe("cashback asset payouts and routes", () => {
     expect(formatCashbackAssetTokenAmount("12.5", 0)).toBe("12");
     expect(formatCashbackAssetTokenAmount(null)).toBe("—");
     expect(formatCashbackAssetTokenAmount("-1")).toBe("-1");
+    expect(formatCashbackAssetTokenAmounts("1.5", "2.0000001")).toEqual([
+      "1.5",
+      "2",
+    ]);
+    // Dust beyond six decimals shows in full, so a shortfall never reads as
+    // holding what is owed.
+    expect(formatCashbackAssetTokenAmounts("0.00000001", "0.00000002")).toEqual(
+      ["0.00000001", "0.00000002"],
+    );
+    expect(
+      formatCashbackAssetTokenAmounts("0", "0.000000000000000001"),
+    ).toEqual(["0", "0.000000000000000001"]);
     expect(formatCashbackAssetPrice(104000)).toBe("$104,000.00");
     expect(formatCashbackAssetPrice(0.0123)).toBe("$0.0123");
     expect(formatCashbackAssetPrice(0.5)).toBe("$0.500");

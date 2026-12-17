@@ -2131,6 +2131,25 @@ export function formatCashbackAssetTokenAmount(
   return fraction ? `${whole}.${fraction}` : whole;
 }
 
+/**
+ * Two token amounts to compare, held against owed: as
+ * {@link formatCashbackAssetTokenAmount} shows them, unless that shows
+ * different amounts the same (dust beyond its decimals), then in full.
+ */
+export function formatCashbackAssetTokenAmounts(
+  held: string,
+  owed: string,
+): [string, string] {
+  const short: [string, string] = [
+    formatCashbackAssetTokenAmount(held),
+    formatCashbackAssetTokenAmount(owed),
+  ];
+  if (short[0] !== short[1]) return short;
+  const full = (amount: string) =>
+    formatCashbackAssetTokenAmount(amount, Number.POSITIVE_INFINITY);
+  return [full(held), full(owed)];
+}
+
 /** A new swap for a route's editor: its token defaults to the route's. */
 export function newCashbackAssetHop(
   route: CashbackAssetRouteDraft,
