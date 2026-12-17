@@ -34,7 +34,11 @@ export const REFERRAL_CASHBACK_DEFAULTS: ReferralCashbackConfig = {
  * backend that does not send them yet: every vault counts, a measurement is
  * good for 6 hours, a correction treats a balance 10% or more under its
  * expected value as a failed read, a preview can be confirmed for 24 hours,
- * and corrected points count toward referral rewards.
+ * and corrected points count toward referral rewards. New savers are found
+ * from measured savings (opted-in users only) and from vault deposits, and a
+ * first award pays back up to 24 hours; the backfill samples share history
+ * every 3 hours, its preview can be confirmed for 24 hours, and its points
+ * count toward referral rewards.
  */
 export const HOLDING_POINTS_DEFAULTS: Pick<
   PointsEarningConfig,
@@ -43,12 +47,26 @@ export const HOLDING_POINTS_DEFAULTS: Pick<
   | "holdingCorrectionFailedReadTolerancePercent"
   | "holdingCorrectionPreviewTtlHours"
   | "holdingCorrectionEarnsReferralRewards"
+  | "holdingFundsDiscoveryAccountsEnabled"
+  | "holdingFundsDiscoveryOptedInOnly"
+  | "holdingFundsDiscoverySubgraphEnabled"
+  | "holdingFundsFirstAccrualLookbackHours"
+  | "holdingBackfillSampleIntervalHours"
+  | "holdingBackfillPreviewTtlHours"
+  | "holdingBackfillEarnsReferralRewards"
 > = {
   holdingFundsCountedVaults: ALL_HOLDING_POINTS_VAULTS,
   holdingFundsMaxBalanceAgeHours: 6,
   holdingCorrectionFailedReadTolerancePercent: 10,
   holdingCorrectionPreviewTtlHours: 24,
   holdingCorrectionEarnsReferralRewards: true,
+  holdingFundsDiscoveryAccountsEnabled: true,
+  holdingFundsDiscoveryOptedInOnly: true,
+  holdingFundsDiscoverySubgraphEnabled: true,
+  holdingFundsFirstAccrualLookbackHours: 24,
+  holdingBackfillSampleIntervalHours: 3,
+  holdingBackfillPreviewTtlHours: 24,
+  holdingBackfillEarnsReferralRewards: true,
 };
 
 /** `values` without its undefined and null entries, to spread over defaults. */
@@ -298,6 +316,20 @@ export function withConfigDefaults(
           config.points.holdingCorrectionPreviewTtlHours,
         holdingCorrectionEarnsReferralRewards:
           config.points.holdingCorrectionEarnsReferralRewards,
+        holdingFundsDiscoveryAccountsEnabled:
+          config.points.holdingFundsDiscoveryAccountsEnabled,
+        holdingFundsDiscoveryOptedInOnly:
+          config.points.holdingFundsDiscoveryOptedInOnly,
+        holdingFundsDiscoverySubgraphEnabled:
+          config.points.holdingFundsDiscoverySubgraphEnabled,
+        holdingFundsFirstAccrualLookbackHours:
+          config.points.holdingFundsFirstAccrualLookbackHours,
+        holdingBackfillSampleIntervalHours:
+          config.points.holdingBackfillSampleIntervalHours,
+        holdingBackfillPreviewTtlHours:
+          config.points.holdingBackfillPreviewTtlHours,
+        holdingBackfillEarnsReferralRewards:
+          config.points.holdingBackfillEarnsReferralRewards,
       }),
     },
     referralCashback: {
