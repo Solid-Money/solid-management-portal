@@ -1,4 +1,4 @@
-import { compactUsd, formatCount } from "@/lib/overview-format";
+import { change, compactUsd, formatCount, type Change } from "@/lib/overview-format";
 import { dayLabel } from "@/lib/overview-range";
 import { changeVsText, keepTogether, previousRangeLabel, shortSpan, wholeUsd } from "@/lib/incentives";
 import type { RevenueTabCheckStatus, RevenueTabResponse, RevenueTabSource } from "@/types/overview";
@@ -261,6 +261,25 @@ export function seriesNote(data: RevenueTabResponse, series: RevenueSeries): str
         ? dayLabel(top.from)
         : keepTogether(shortSpan(top.from, top.to));
   return `${base}, ${Math.round(share * 100)}% of it in ${where}`;
+}
+
+/**
+ * The Summary tile's change chip for a total that can be below zero. Two
+ * positive totals compare as a percent; otherwise a percent would point the
+ * wrong way, so the chip gives the dollar move: `▲ $100`.
+ */
+export function signedTotalChange(current: number, previous: number): Change {
+  if (current > 0 && previous > 0) return change(current, previous);
+  if (!Number.isFinite(current) || !Number.isFinite(previous) || (current === 0 && previous === 0)) {
+    return { ratio: null, text: null, tone: "flat" };
+  }
+  const delta = current - previous;
+  if (Math.round(Math.abs(delta)) === 0) return { ratio: null, text: "0%", tone: "flat" };
+  return {
+    ratio: null,
+    text: `${delta > 0 ? "▲" : "▼"} ${compactUsd(Math.abs(delta))}`,
+    tone: delta > 0 ? "up" : "down",
+  };
 }
 
 /** `compactUsd` with a real minus sign: `−$1.1K`. */

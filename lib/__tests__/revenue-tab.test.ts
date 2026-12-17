@@ -21,6 +21,7 @@ import {
   signedCompactUsd,
   sourcesNote,
   tickUsd,
+  signedTotalChange,
 } from "@/lib/revenue-tab";
 import type { RevenueTabResponse } from "@/types/overview";
 
@@ -357,5 +358,23 @@ describe("checks", () => {
     expect(rows.slice(0, 3).map((r) => r.value)).toEqual(["—", "—", "—"]);
     const none = checkRows(withData((d) => { d.checks.cardFx = { status: "ok", priced: 0, payments: 0 }; }))[4];
     expect(none.value).toBe("—");
+  });
+});
+
+describe("signedTotalChange", () => {
+  it("compares two positive totals as a percent", () => {
+    expect(signedTotalChange(1531, 4791)).toMatchObject({ text: "▼ 68%", tone: "down" });
+  });
+  it("shows a smaller loss as up, in dollars", () => {
+    expect(signedTotalChange(-100, -200)).toMatchObject({ text: "▲ $100", tone: "up" });
+  });
+  it("shows a fall below zero as down, in dollars", () => {
+    expect(signedTotalChange(-100, 200)).toMatchObject({ text: "▼ $300", tone: "down" });
+  });
+  it("shows a rise from a loss as up", () => {
+    expect(signedTotalChange(300, -200)).toMatchObject({ text: "▲ $500", tone: "up" });
+  });
+  it("has no chip when both are zero", () => {
+    expect(signedTotalChange(0, 0).text).toBeNull();
   });
 });

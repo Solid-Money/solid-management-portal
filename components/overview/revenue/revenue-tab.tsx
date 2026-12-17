@@ -170,8 +170,9 @@ function Footer({ data }: { data: RevenueTabResponse }) {
     <p className="text-[11px] leading-[15px] text-gray-400">
       Definition v2, data as of {asOf}. Revenue = membership payments that succeeded + fees, the savings fee
       and partner card FX payouts in the revenue records + the margin on Wirex card payments (what customers
-      were charged less what Wirex took), by the day collected (UTC). Left out: treasury interest and any
-      single row of $1,000 or more. It is the same total as the Revenue tile on the Summary tab.
+      were charged less what Wirex took), by the day collected (UTC). Left out: treasury interest, cashback
+      kept back to buy FUSE, AI API charges and any single row of $1,000 or more; the amounts are under
+      &ldquo;Not counted here&rdquo;. It is the same total as the Revenue tile on the Summary tab.
     </p>
   );
 }

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { change, compactUsd, formatCount, formatRatio } from "@/lib/overview-format";
-import { signedCompactUsd } from "@/lib/revenue-tab";
+import { signedCompactUsd, signedTotalChange } from "@/lib/revenue-tab";
 import type { OverviewKpis, OverviewResponse } from "@/types/overview";
 import {
   ChangeChip,
@@ -90,7 +90,7 @@ export function KpiTiles({
         value={compactUsd(kpis.revenue.usd.current)}
         chip={
           compare ? (
-            <ChangeChip change={change(kpis.revenue.usd.current, kpis.revenue.usd.previous)} />
+            <ChangeChip change={signedTotalChange(kpis.revenue.usd.current, kpis.revenue.usd.previous)} />
           ) : null
         }
         context={
