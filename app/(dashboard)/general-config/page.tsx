@@ -1,11 +1,20 @@
 "use client";
 
-import { ClipboardList, CloudRain, CreditCard, Loader2 } from "lucide-react";
+import {
+  ClipboardList,
+  CloudRain,
+  CreditCard,
+  Hourglass,
+  Link2,
+  Loader2,
+} from "lucide-react";
 
 import { ConfigSection } from "@/components/config/config-fields";
 import { RainRtfConfigSection } from "@/components/config/rain-rtf-config";
 import { RainSunsetConfigSection } from "@/components/config/rain-sunset-config";
+import { SumsubLinkSection } from "@/components/config/sumsub-link-config";
 import { WirexQuestionnaireConfigSection } from "@/components/config/wirex-questionnaire-config";
+import { WirexRecheckSection } from "@/components/config/wirex-recheck-config";
 import { useGeneralConfig } from "@/hooks/use-general-config";
 import { useWirexQuestionnaire } from "@/hooks/use-wirex-questionnaire";
 
@@ -61,6 +70,29 @@ export default function GeneralConfigPage() {
           <RainSunsetConfigSection config={data.rainSunset} />
         </ConfigSection>
       ) : null}
+
+      {/* Its own read: shown even when the general settings above fail. */}
+      <ConfigSection
+        id="sumsub-link"
+        title="Existing Sumsub checks"
+        description="Rain users whose move to Wirex waits on a Sumsub check they already had"
+        icon={<Link2 className="h-5 w-5 text-indigo-600" />}
+        defaultOpen
+      >
+        <SumsubLinkSection />
+      </ConfigSection>
+
+      {/* Its own read, like the Sumsub block: a failure here leaves the rest
+          of the page working. */}
+      <ConfigSection
+        id="wirex-recheck"
+        title="Waiting on Wirex"
+        description="Users registered with Wirex after Sumsub passed them, still without Wirex's decision"
+        icon={<Hourglass className="h-5 w-5 text-indigo-600" />}
+        defaultOpen
+      >
+        <WirexRecheckSection />
+      </ConfigSection>
 
       {data ? (
         <ConfigSection
