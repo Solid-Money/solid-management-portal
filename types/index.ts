@@ -248,7 +248,10 @@ export interface Balance {
   available: number;
   pending: number;
   total: number;
-  /** "card" | "savings" | "fuse-savings" | "eth-savings" | "wallet" */
+  /**
+   * "card" | "savings" | "fuse-savings" | "eth-savings" | "eur-savings" |
+   * "btc-savings" | "wallet"
+   */
   accountType?: string;
   /** Human label for the row, e.g. "soUSD Savings". */
   label?: string;
@@ -256,6 +259,11 @@ export interface Balance {
   usdValue?: number;
   /** Card issuer, on the card row only. */
   provider?: string;
+  /**
+   * A savings row whose vault read failed on some chain: the amount may be
+   * short, and is not a real zero.
+   */
+  incomplete?: boolean;
 }
 
 export interface Activity {
@@ -1621,6 +1629,112 @@ export interface PointsEarningConfig {
   holdingFundsMultiplier: number;
   /** Points per $1 of card balance held, per HOUR. */
   cardBalancePointsPerDollarPerHour: number;
+  /** The vaults whose balance earns holding points. */
+  holdingFundsCountedVaults: HoldingPointsVaultKey[];
+  /**
+   * Hours a savings measurement stays good for holding points; an older one
+   * defers the award to the next run instead of paying on a stale balance.
+   */
+  holdingFundsMaxBalanceAgeHours: number;
+  /**
+   * How far under its expected value a past award's balance can be before a
+   * correction treats it as a failed read (percent).
+   */
+  holdingCorrectionFailedReadTolerancePercent: number;
+  /** Hours a correction preview can be confirmed for. */
+  holdingCorrectionPreviewTtlHours: number;
+  /** Whether points a correction credits count toward referral rewards. */
+  holdingCorrectionEarnsReferralRewards: boolean;
+}
+
+/** The savings vaults, as the rewards config names them. */
+export type HoldingPointsVaultKey =
+  | "soUsd"
+  | "soEth"
+  | "soFuse"
+  | "soEur"
+  | "soBtc";
+
+// --- Holding points correction ----------------------------------------------
+
+export type HoldingCorrectionRunStatus =
+  | "running"
+  | "ready"
+  | "failed"
+  | "confirming"
+  | "confirmed";
+
+export interface HoldingCorrectionRun {
+  id: string;
+  status: HoldingCorrectionRunStatus;
+  startedBy: string;
+  reason: string;
+  startedAt: string;
+  finishedAt: string | null;
+  /** Holding awards created in [from, to] are looked at. */
+  from: string;
+  to: string;
+  userIds: string[] | null;
+  settings: {
+    failedReadTolerancePercent: number;
+    previewTtlHours: number;
+    configMultiplier: number;
+    pointsPerDollarPerHour: number;
+  };
+  usersTotal: number;
+  usersProcessed: number;
+  rowsScanned: number;
+  /** Awards left alone, by why. */
+  skips: Record<string, number>;
+  unreadable: Array<{ userId: string; username: string; error: string }>;
+  itemsOwed: number;
+  usersOwed: number;
+  pointsOwed: number;
+  expiresAt: string | null;
+  /** Whether a confirm would be accepted now. */
+  confirmable: boolean;
+  confirmedBy: string | null;
+  confirmStartedAt: string | null;
+  confirmedAt: string | null;
+  itemsCredited: number;
+  pointsCredited: number;
+  itemsAlreadyCorrected: number;
+  error: string | null;
+}
+
+export type HoldingCorrectionReason = "vault_rate" | "failed_read";
+
+export interface HoldingCorrectionItem {
+  id: string;
+  userId: string;
+  username: string;
+  rewardId: string;
+  periodStart: string;
+  periodEnd: string;
+  hours: number;
+  recordedUsd: number;
+  legacyUsd: number;
+  correctUsd: number;
+  missingUsd: number;
+  reasons: HoldingCorrectionReason[];
+  multiplier: number;
+  points: number;
+  status: "pending" | "credited" | "already_corrected";
+  creditedRewardId: string | null;
+}
+
+export interface HoldingCorrectionItemPage {
+  items: HoldingCorrectionItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface StartHoldingCorrection {
+  reason: string;
+  from: string;
+  to: string;
+  userIds?: string[];
 }
 
 /** One product's per-tier rates, as fractions (0.005 = 0.5%). */
