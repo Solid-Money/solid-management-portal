@@ -191,6 +191,8 @@ export default function TreasurySettings() {
       void queryClient.invalidateQueries({ queryKey: ["wallets"] });
       void queryClient.invalidateQueries({ queryKey: ["auto-refill"] });
       void queryClient.invalidateQueries({ queryKey: ["wallet-audit"] });
+      // Each preview's "now" was worked out at the hours saved before.
+      queryClient.removeQueries({ queryKey: ["forecast-preview"] });
       toast.success("Settings saved");
       setOpen(false);
     },
@@ -315,7 +317,15 @@ export default function TreasurySettings() {
                     previews={preview.data}
                     loading={preview.isFetching}
                     failed={preview.isError}
-                    onPreview={() => setPreviewHours(proposedHours)}
+                    onPreview={() => {
+                      // The same hours again (a retry after a failure)
+                      // would not change the query key.
+                      if (previewHours === proposedHours) {
+                        void preview.refetch();
+                      } else {
+                        setPreviewHours(proposedHours);
+                      }
+                    }}
                   />
                 )}
               </section>
@@ -377,7 +387,7 @@ function ForecastPreview({
           variant="outline"
           size="xs"
           onClick={onPreview}
-          disabled={loading || current}
+          disabled={loading || (current && !failed)}
         >
           {loading && <Loader2 className="animate-spin" />}
           Preview
