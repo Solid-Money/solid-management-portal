@@ -21,27 +21,52 @@ import { Switch } from "@/components/ui/switch";
 import {
   ALERT_SETTING_FIELDS,
   AUTO_REFILL_SETTING_FIELDS,
+  FORECAST_SETTING_FIELDS,
+  formatAmount,
   formatDateTime,
+  getForecastPreview,
   getTreasurySettings,
+  hoursText,
   NumericSettingField,
   NumericSettingKey,
   TreasurySettingsUpdate,
   updateTreasurySettings,
 } from "@/lib/wallets";
-import { WalletTreasurySettings } from "@/types";
+import {
+  WalletForecastPreview,
+  WalletForecastReading,
+  WalletTreasurySettings,
+} from "@/types";
 
 type Draft = Record<NumericSettingKey, string> & {
   pingOnUrgent: boolean;
   autoRefillEnabled: boolean;
+  forecastEnabled: boolean;
 };
 
-const NUMERIC_FIELDS = [...ALERT_SETTING_FIELDS, ...AUTO_REFILL_SETTING_FIELDS];
+/**
+ * Whether these settings carry the payout estimate fields. A backend that
+ * predates them leaves them out, and the sheet then leaves them be rather
+ * than send values it would reject.
+ */
+const hasForecast = (settings: WalletTreasurySettings): boolean =>
+  typeof settings.forecastHours === "number";
+
+const numericFields = (settings: WalletTreasurySettings) => [
+  ...ALERT_SETTING_FIELDS,
+  ...AUTO_REFILL_SETTING_FIELDS,
+  ...(hasForecast(settings) ? FORECAST_SETTING_FIELDS : []),
+];
 
 const toDraft = (settings: WalletTreasurySettings): Draft => ({
   pingOnUrgent: settings.pingOnUrgent,
   autoRefillEnabled: settings.autoRefillEnabled,
+  forecastEnabled: settings.forecastEnabled ?? true,
   ...(Object.fromEntries(
-    NUMERIC_FIELDS.map((field) => [field.key, String(settings[field.key])])
+    numericFields(settings).map((field) => [
+      field.key,
+      String(settings[field.key]),
+    ])
   ) as Record<NumericSettingKey, string>),
 });
 
@@ -57,7 +82,10 @@ function changesOf(
   if (draft.autoRefillEnabled !== saved.autoRefillEnabled) {
     changes.autoRefillEnabled = draft.autoRefillEnabled;
   }
-  for (const field of NUMERIC_FIELDS) {
+  if (hasForecast(saved) && draft.forecastEnabled !== saved.forecastEnabled) {
+    changes.forecastEnabled = draft.forecastEnabled;
+  }
+  for (const field of numericFields(saved)) {
     const text = draft[field.key].trim();
     const value = Number(text);
     if (text === "" || !Number.isFinite(value)) {
@@ -68,6 +96,9 @@ function changesOf(
         changes,
         error: `${field.label} must be between ${field.min} and ${field.max}`,
       };
+    }
+    if (field.integer && !Number.isInteger(value)) {
+      return { changes, error: `${field.label} must be a whole number` };
     }
     if (value !== saved[field.key]) changes[field.key] = value;
   }
@@ -105,6 +136,8 @@ export default function TreasurySettings() {
     queryFn: getTreasurySettings,
   });
   const [draft, setDraft] = useState<Draft | null>(null);
+  /** The hours the admin asked to preview, if any since the sheet opened. */
+  const [previewHours, setPreviewHours] = useState<number | null>(null);
   /**
    * The settings as they were when the sheet opened. Edits are measured
    * against these, not the live copy: if another admin switches auto-refill
@@ -122,6 +155,7 @@ export default function TreasurySettings() {
     if (next && settings) {
       setDraft(toDraft(settings));
       setBaseline(settings);
+      setPreviewHours(null);
     }
     setOpen(next);
   };
@@ -135,6 +169,20 @@ export default function TreasurySettings() {
   );
   const changed = Object.keys(changes).length > 0;
 
+  // A change of hours changes what the payout wallets are told to hold, so
+  // the admin sees what it would say before saving it.
+  const proposedHours = changes.forecastHours;
+  const preview = useQuery<WalletForecastPreview[]>({
+    queryKey: ["forecast-preview", previewHours],
+    queryFn: () => getForecastPreview(previewHours as number),
+    enabled: open && previewHours !== null,
+    staleTime: 30 * 1000,
+    retry: false,
+  });
+  const previewed =
+    proposedHours === undefined ||
+    (previewHours === proposedHours && !preview.isFetching && !preview.isPending);
+
   const save = useMutation({
     mutationFn: () => updateTreasurySettings(changes),
     onSuccess: (next) => {
@@ -143,6 +191,8 @@ export default function TreasurySettings() {
       void queryClient.invalidateQueries({ queryKey: ["wallets"] });
       void queryClient.invalidateQueries({ queryKey: ["auto-refill"] });
       void queryClient.invalidateQueries({ queryKey: ["wallet-audit"] });
+      // Each preview's "now" was worked out at the hours saved before.
+      queryClient.removeQueries({ queryKey: ["forecast-preview"] });
       toast.success("Settings saved");
       setOpen(false);
     },
@@ -238,14 +288,63 @@ export default function TreasurySettings() {
                 />
               ))}
             </section>
+
+            {baseline && hasForecast(baseline) && (
+              <section className="space-y-4">
+                <h3 className="text-sm font-semibold text-gray-900">
+                  Payout estimates
+                </h3>
+                <SwitchField
+                  id="forecast-enabled"
+                  label="Estimate what payout wallets need"
+                  help="On, the Cashback Asset Payout Wallet's USDC is judged by what users will claim, and its Refill and auto-refill amounts follow. Off, it is judged by its full amount alone."
+                  checked={draft.forecastEnabled}
+                  onChange={(value) => set("forecastEnabled", value)}
+                />
+                {FORECAST_SETTING_FIELDS.map((field) => (
+                  <NumberField
+                    key={field.key}
+                    field={field}
+                    value={draft[field.key]}
+                    onChange={(value) => set(field.key, value)}
+                  />
+                ))}
+                {proposedHours !== undefined && !error && (
+                  <ForecastPreview
+                    savedHours={baseline.forecastHours}
+                    proposedHours={proposedHours}
+                    previewHours={previewHours}
+                    previews={preview.data}
+                    loading={preview.isFetching}
+                    failed={preview.isError}
+                    onPreview={() => {
+                      // The same hours again (a retry after a failure)
+                      // would not change the query key.
+                      if (previewHours === proposedHours) {
+                        void preview.refetch();
+                      } else {
+                        setPreviewHours(proposedHours);
+                      }
+                    }}
+                  />
+                )}
+              </section>
+            )}
           </div>
         )}
 
         <SheetFooter>
           {error && <p className="text-sm text-red-700">{error}</p>}
+          {!error && !previewed && (
+            <p className="text-sm text-gray-600">
+              Preview the new hours before saving.
+            </p>
+          )}
           <Button
             onClick={() => save.mutate()}
-            disabled={!changed || Boolean(error) || save.isPending}
+            disabled={
+              !changed || Boolean(error) || !previewed || save.isPending
+            }
           >
             {save.isPending && <Loader2 className="animate-spin" />}
             Save
@@ -254,6 +353,90 @@ export default function TreasurySettings() {
       </SheetContent>
     </Sheet>
   );
+}
+
+/**
+ * What each payout estimate says now, and what it would say at the new
+ * hours. Fetched on request, and required before a change of hours is saved.
+ */
+function ForecastPreview({
+  savedHours,
+  proposedHours,
+  previewHours,
+  previews,
+  loading,
+  failed,
+  onPreview,
+}: {
+  savedHours: number;
+  proposedHours: number;
+  previewHours: number | null;
+  previews?: WalletForecastPreview[];
+  loading: boolean;
+  failed: boolean;
+  onPreview: () => void;
+}) {
+  const current = previewHours === proposedHours;
+  return (
+    <div className="space-y-2 rounded-md border bg-gray-50 p-3 text-sm">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-gray-700">
+          {hoursText(savedHours)} → {hoursText(proposedHours)}
+        </span>
+        <Button
+          variant="outline"
+          size="xs"
+          onClick={onPreview}
+          disabled={loading || (current && !failed)}
+        >
+          {loading && <Loader2 className="animate-spin" />}
+          Preview
+        </Button>
+      </div>
+      {current && failed && (
+        <p className="text-xs text-red-700">
+          The preview couldn&apos;t be worked out just now. You can still save;
+          the page falls back to full amounts until estimates work again.
+        </p>
+      )}
+      {current && previews && previews.length === 0 && (
+        <p className="text-xs text-gray-600">
+          No token is judged by a payout estimate.
+        </p>
+      )}
+      {current &&
+        previews?.map((item) => (
+          <div
+            key={`${item.walletName}:${item.chainId}:${item.asset}`}
+            className="space-y-1 border-t pt-2 text-xs"
+          >
+            <div className="font-medium text-gray-900">
+              {item.walletName} · {item.symbol} on {item.chainName}
+            </div>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+              <dt className="text-gray-500">Now</dt>
+              <dd>{forecastSummary(item.current, item.symbol)}</dd>
+              <dt className="text-gray-500">After saving</dt>
+              <dd className="font-medium">
+                {forecastSummary(item.proposed, item.symbol)}
+              </dd>
+            </dl>
+          </div>
+        ))}
+    </div>
+  );
+}
+
+/** One estimate as the page's own line says it. */
+function forecastSummary(
+  forecast: WalletForecastReading,
+  symbol: string
+): string {
+  if (!forecast.available) return "Estimate unavailable";
+  const hours = hoursText(forecast.hours);
+  return Number(forecast.send) > 0
+    ? `Send ${formatAmount(forecast.send)} ${symbol} to cover the next ${hours}`
+    : `Enough for the next ${hours}`;
 }
 
 function NumberField({

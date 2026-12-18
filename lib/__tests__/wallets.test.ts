@@ -5,13 +5,19 @@ import {
   exactAmount,
   monitoredAssets,
   percentOf,
+  plainDecimal,
   readChainAsset,
   redTokens,
+  refillAmount,
   subtractDecimal,
   topUpAmount,
   topUpExact,
 } from "@/lib/wallets";
-import type { ChainBalance, WalletInfo } from "@/types";
+import type {
+  ChainBalance,
+  WalletForecastEstimate,
+  WalletInfo,
+} from "@/types";
 
 // `@/lib/wallets` imports the API client, which starts Firebase on load; the
 // helpers under test never call it. (Hoisted above the imports by vitest.)
@@ -243,5 +249,72 @@ describe("an amount in the History trail", () => {
   it("leaves anything that is not a plain decimal as it is", () => {
     expect(exactAmount(undefined)).toBe("—");
     expect(exactAmount("n/a")).toBe("n/a");
+  });
+});
+
+describe("a token judged by a payout estimate", () => {
+  const estimate: WalletForecastEstimate = {
+    available: true,
+    kind: "cashback_asset_claims",
+    hours: 24,
+    readyNow: "4625.0",
+    expected: "1700.5",
+    expectedParts: {
+      cardCashback: "90.0",
+      otherRewards: "47.5",
+      heldReleased: "1563.0",
+      awaitingPrice: "0.0",
+    },
+    need: "6325.5",
+    balance: "4000.0",
+    send: "2326.0",
+    savedFull: "1000.0",
+  };
+  const usdcRow: ChainBalance = {
+    ...baseRow,
+    usdcBalance: "4000.0",
+    usdcThreshold: "6325.5",
+    usdcStatus: "CRITICAL",
+    usdcAddress: "0xusdc",
+    soEurBalance: undefined,
+    soEurThreshold: undefined,
+    soEurStatus: undefined,
+    percents: { USDC: 63.2 },
+    forecasts: { USDC: estimate },
+  };
+
+  it("is sent the estimate's figure, the one Slack and auto-refill use", () => {
+    expect(refillAmount(usdcRow, readChainAsset(usdcRow, "USDC"))).toBe("2326");
+  });
+
+  it("is sent back to full when its estimate is unavailable", () => {
+    const row: ChainBalance = {
+      ...usdcRow,
+      usdcThreshold: "1000",
+      usdcBalance: "100",
+      forecasts: {
+        USDC: {
+          available: false,
+          kind: "cashback_asset_claims",
+          hours: 24,
+          reason: "The estimate could not be worked out just now.",
+        },
+      },
+    };
+    expect(refillAmount(row, readChainAsset(row, "USDC"))).toBe("900");
+  });
+
+  it("is queued for Refill with that figure", () => {
+    const [item] = redTokens([
+      { name: "Cashback Asset Payout Wallet", description: "", address: "0x1", chains: [usdcRow] },
+    ]);
+    expect(item.amount).toBe("2326");
+  });
+
+  it("reads amounts without a trailing .0", () => {
+    expect(plainDecimal("9687.0")).toBe("9687");
+    expect(plainDecimal("12.50")).toBe("12.5");
+    expect(plainDecimal("0.000100")).toBe("0.0001");
+    expect(plainDecimal("42")).toBe("42");
   });
 });
