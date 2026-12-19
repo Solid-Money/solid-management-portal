@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { returnFocusAfterPreview } from "@/lib/preview-focus";
+import { previewSection, returnFocusAfterPreview } from "@/lib/preview-focus";
 
 /** Just enough of the DOM: an element that knows its ancestors. */
 class Node {
@@ -55,7 +55,7 @@ function sectionCard() {
   const heading = card.add(new Node("h2"));
   const editor = card.add(new Node("div"));
   const button = editor.add(new Node("button"));
-  return { heading, button };
+  return { card, heading, editor, button };
 }
 
 /** A collapsible card: its h2 is inside the header button. */
@@ -100,6 +100,37 @@ describe("returnFocusAfterPreview", () => {
     expect(header.focus).toHaveBeenCalled();
     expect(heading.focus).not.toHaveBeenCalled();
     expect(heading.hasAttribute("tabindex")).toBe(false);
+  });
+
+  it("goes to the section heading when a reload remounted the editor before focus returned", () => {
+    const { card, heading, editor, button } = sectionCard();
+    // Taken while the dialog was open.
+    const section = previewSection(button as unknown as HTMLElement);
+    expect(section).toBe(card);
+    // The editor is replaced on the reloaded values; React has nulled the ref.
+    card.children.splice(card.children.indexOf(editor), 1);
+    editor.isConnected = false;
+    button.isConnected = false;
+    card.add(new Node("div")).add(new Node("button"));
+
+    returnFocusAfterPreview(null, true, section);
+
+    expect(heading.focus).toHaveBeenCalled();
+    expect(button.focus).not.toHaveBeenCalled();
+  });
+
+  it("goes to the section heading, not a gone button, even when nothing was saved", () => {
+    const { card, heading, button } = sectionCard();
+    button.isConnected = false;
+
+    returnFocusAfterPreview(
+      button as unknown as HTMLButtonElement,
+      false,
+      card as unknown as HTMLElement,
+    );
+
+    expect(heading.focus).toHaveBeenCalled();
+    expect(button.focus).not.toHaveBeenCalled();
   });
 
   it("does nothing for a button no longer on the page", () => {

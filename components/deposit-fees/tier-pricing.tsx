@@ -2,7 +2,7 @@
 
 import { isAxiosError } from "axios";
 import { AlertTriangle, Loader2 } from "lucide-react";
-import { RefObject, useMemo, useRef, useState } from "react";
+import { RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -23,7 +23,7 @@ import {
   describeTierPricingValue,
 } from "@/lib/deposit-fee-tier-pricing";
 import { formatRate, percentToPpm, ppmToPercent } from "@/lib/fee-rate";
-import { returnFocusAfterPreview } from "@/lib/preview-focus";
+import { previewSection, returnFocusAfterPreview } from "@/lib/preview-focus";
 import {
   DEPOSIT_FEE_TIER_KEYS,
   DepositFeeMatrix,
@@ -320,6 +320,13 @@ function TierPricingPreviewDialog({
   const confirm = useConfirmDepositFeeTierPricing();
   // Saved, or refused as stale: either way the editor reloads and remounts.
   const reloading = useRef(false);
+  // The section card around the editor, taken while the Preview button is on
+  // the page: a reload can remount the editor, and null that ref, before
+  // Radix returns focus.
+  const section = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    section.current = previewSection(returnFocusTo.current);
+  }, [returnFocusTo]);
   const delta = preview.impact.totalProposedFeeUsd - preview.impact.totalCurrentFeeUsd;
   const depositSizes = [...new Set(preview.examples.map((e) => e.depositUsd))];
 
@@ -361,7 +368,11 @@ function TierPricingPreviewDialog({
         onCloseAutoFocus={(event) => {
           // Radix would focus a DialogTrigger, and Preview is not one.
           event.preventDefault();
-          returnFocusAfterPreview(returnFocusTo.current, reloading.current);
+          returnFocusAfterPreview(
+            returnFocusTo.current,
+            reloading.current,
+            section.current,
+          );
         }}
       >
         <DialogHeader className="border-b border-gray-100 px-6 py-4 pr-12">
