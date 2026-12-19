@@ -35,7 +35,8 @@ export function useSaveDepositFees() {
       version: number;
       changes: DepositFeeChange[];
       note?: string;
-    }) => (await api.put("/admin/v1/deposit-fees", input)).data,
+    }): Promise<DepositFeeMatrix> =>
+      (await api.put("/admin/v1/deposit-fees", input)).data,
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: ["deposit-fees"] }),
   });
@@ -62,7 +63,7 @@ export function useConfirmDepositFeeTierPricing() {
       tierPricing: DepositFeeTierPricingSettings;
       previewHash: string;
       note?: string;
-    }) =>
+    }): Promise<DepositFeeMatrix> =>
       (await api.post("/admin/v1/deposit-fees/tier-pricing/confirm", input))
         .data,
     onSettled: () =>

@@ -1,7 +1,7 @@
 "use client";
 
 import { isAxiosError } from "axios";
-import { AlertTriangle, Loader2, X } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -11,10 +11,21 @@ import {
   usePreviewCardFxPricing,
 } from "@/hooks/use-card-fx-pricing";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  describeFxFrom,
   describeFxValue,
   fractionToPercent,
+  isTrackFromDay,
   percentToFraction,
   todayUtc,
+  trackFromDay,
 } from "@/lib/card-fx-pricing";
 import { formatUsd } from "@/lib/deposit-fee-tier-pricing";
 import {
@@ -62,7 +73,8 @@ function draftFrom(settings: CardFxPricingSettings): Draft {
     },
     guard: fractionToPercent(settings.guardThreshold),
     chargeGuard: fractionToPercent(settings.chargeGuardThreshold),
-    trackFrom: settings.trackFrom,
+    // A cutoff stored at an exact instant is edited as its day.
+    trackFrom: trackFromDay(settings.trackFrom),
   };
 }
 
@@ -83,13 +95,24 @@ const sameSettings = (a: CardFxPricingSettings, b: CardFxPricingSettings) =>
  * that, and is refused if anything changed since.
  */
 export default function CardFxPricingSection() {
-  const { data: view, isLoading, refetch } = useCardFxPricing();
+  const { data: view, isPending, isFetching, refetch } = useCardFxPricing();
 
-  if (isLoading || !view) {
+  if (isPending) {
     return (
       <div className="flex justify-center py-8">
         <Loader2 className="h-6 w-6 animate-spin text-indigo-600" />
       </div>
+    );
+  }
+  // No data and not loading: the load failed. (A failed background refetch
+  // keeps the editor on the values it has.)
+  if (!view) {
+    return (
+      <LoadFailed
+        what="Card FX pricing could not be loaded, so it cannot be shown or changed."
+        retrying={isFetching}
+        onRetry={() => void refetch()}
+      />
     );
   }
   // A save (here or elsewhere) remounts the editor on the new values.
@@ -99,6 +122,34 @@ export default function CardFxPricingSection() {
       view={view}
       onConflict={() => void refetch()}
     />
+  );
+}
+
+function LoadFailed({
+  what,
+  retrying,
+  onRetry,
+}: {
+  what: string;
+  retrying: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+    >
+      <span>{what}</span>
+      <button
+        type="button"
+        onClick={onRetry}
+        disabled={retrying}
+        className="inline-flex items-center gap-2 rounded-md border border-red-300 bg-white px-3 py-1 text-sm font-medium text-red-800 hover:bg-red-100 disabled:opacity-50 cursor-pointer"
+      >
+        {retrying ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+        Retry
+      </button>
+    </div>
   );
 }
 
@@ -155,12 +206,22 @@ function CardFxPricingEditor({
     return {
       settings,
       errors,
-      dirty: !sameSettings(settings, view.settings),
+      // Against what the editor opened on, so a cutoff shown as its day is
+      // not an edit by itself.
+      dirty: !sameSettings(settings, {
+        ...view.settings,
+        trackFrom: trackFromDay(view.settings.trackFrom),
+      }),
     };
   }, [draft, bounds, view.settings, today]);
 
   const hasErrors = Object.keys(parsed.errors).length > 0;
   const fallbacks = view.fields.filter((f) => f.fallback);
+  const exactTrackFrom = !isTrackFromDay(view.settings.trackFrom);
+  // Saving also rewrites what the engine cannot read and a cutoff stored at an
+  // exact instant, so either is worth a save with nothing edited.
+  const canPreview =
+    (parsed.dirty || fallbacks.length > 0 || exactTrackFrom) && !hasErrors;
 
   const runPreview = async () => {
     try {
@@ -211,6 +272,14 @@ function CardFxPricingEditor({
               readable value.
             </p>
           ))}
+        </div>
+      ) : null}
+
+      {exactTrackFrom ? (
+        <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          Track from is stored as the exact time {view.settings.trackFrom},
+          which this editor shows as its day. Saving writes the start of that
+          day (UTC midnight), which moves the cutoff.
         </div>
       ) : null}
 
@@ -372,7 +441,7 @@ function CardFxPricingEditor({
           <button
             type="button"
             onClick={runPreview}
-            disabled={!parsed.dirty || hasErrors || previewMutation.isPending}
+            disabled={!canPreview || previewMutation.isPending}
             className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-md hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
           >
             {previewMutation.isPending ? (
@@ -436,30 +505,39 @@ function CardFxPricingPreviewDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-3xl overflow-hidden flex flex-col">
-        <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center">
-          <h2 className="text-lg font-bold text-gray-900">
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        // Escape, the overlay and the close button, but not mid-save.
+        if (!open && !confirm.isPending) onDone();
+      }}
+    >
+      <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden bg-white p-0 sm:max-w-3xl">
+        <DialogHeader className="border-b border-gray-100 px-6 py-4 pr-12">
+          <DialogTitle className="text-lg font-bold text-gray-900">
             Preview card FX pricing changes
-          </h2>
-          <button
-            onClick={onDone}
-            className="text-gray-400 hover:text-gray-600 cursor-pointer"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+          </DialogTitle>
+          <DialogDescription>
+            Nothing is saved until you confirm.
+          </DialogDescription>
+        </DialogHeader>
 
-        <div className="px-6 py-4 space-y-5 max-h-[70vh] overflow-y-auto">
+        <div className="px-6 py-4 space-y-5 overflow-y-auto">
           <div>
             <h3 className="text-sm font-semibold text-gray-900">Changes</h3>
             <ul className="mt-2 space-y-1 text-sm">
               {preview.changes.map((c) => (
                 <li key={c.field}>
-                  {c.label}: {describeFxValue(c.field, c.from)} →{" "}
+                  {c.label}: {describeFxFrom(c)} →{" "}
                   <span className="font-medium">
                     {describeFxValue(c.field, c.to)}
                   </span>
+                  {c.repair ? (
+                    <span className="text-gray-500">
+                      {" "}
+                      (rewrites the stored value; the engine already uses it)
+                    </span>
+                  ) : null}
                 </li>
               ))}
             </ul>
@@ -555,23 +633,26 @@ function CardFxPricingPreviewDialog({
           </p>
         </div>
 
-        <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
+        <DialogFooter className="border-t border-gray-100 px-6 py-4 sm:gap-3">
           <button
+            type="button"
             onClick={onDone}
-            className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 cursor-pointer"
+            disabled={confirm.isPending}
+            className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
           >
             Cancel
           </button>
           <button
+            type="button"
             onClick={handleConfirm}
             disabled={confirm.isPending}
             className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-md hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
           >
             {confirm.isPending ? "Saving…" : "Confirm and save"}
           </button>
-        </div>
-      </div>
-    </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -580,14 +661,23 @@ const HISTORY_MAX = 100;
 
 function CardFxPricingHistory() {
   const [limit, setLimit] = useState(HISTORY_PAGE);
-  const { data, isLoading } = useCardFxPricingHistory(limit);
+  const { data, isPending, isError, isFetching, refetch } =
+    useCardFxPricingHistory(limit);
 
   return (
     <div id="fee-fx-pricing-history" className="border-t border-gray-100 pt-4">
       <h3 className="text-sm font-semibold text-gray-900">History</h3>
-      {isLoading ? (
+      {isError ? (
+        // Rows already shown stay below; a failure is never "no saves yet".
+        <LoadFailed
+          what="The history could not be loaded."
+          retrying={isFetching}
+          onRetry={() => void refetch()}
+        />
+      ) : null}
+      {isPending ? (
         <p className="mt-2 text-sm text-gray-500">Loading…</p>
-      ) : !data || data.length === 0 ? (
+      ) : !data ? null : data.length === 0 ? (
         <p className="mt-2 text-sm text-gray-500">
           No saves from this editor yet. Earlier changes are in the app config
           change log.
@@ -607,13 +697,25 @@ function CardFxPricingHistory() {
               <tr key={row._id} className="border-b border-gray-100 align-top">
                 <td className="py-2 whitespace-nowrap">
                   {new Date(row.createdAt).toLocaleString()}
+                  {row.revision !== undefined ? (
+                    <span className="block text-xs text-gray-500">
+                      Save {row.revision}
+                    </span>
+                  ) : null}
                 </td>
                 <td className="py-2">{row.adminEmail}</td>
                 <td className="py-2">
                   {row.changes.map((c) => (
                     <div key={c.field}>
-                      {c.label}: {describeFxValue(c.field, c.from)} →{" "}
+                      {c.label}: {describeFxFrom(c)} →{" "}
                       {describeFxValue(c.field, c.to)}
+                      {c.unconfirmed ? (
+                        <span className="text-amber-700">
+                          {" "}
+                          (not confirmed: the write failed and may still have
+                          landed)
+                        </span>
+                      ) : null}
                     </div>
                   ))}
                   {row.incomplete ? (

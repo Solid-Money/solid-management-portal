@@ -34,6 +34,8 @@ export interface DepositFeeMatrix {
   tierPricing: DepositFeeTierPricingView;
   /** Whether the signed-in admin may save rates (DEPOSIT_FEE_ADMIN_EMAILS). */
   canEdit: boolean;
+  /** Only on a save's answer: it was saved, but its history entry was not. */
+  historyWarning?: string;
 }
 
 /** Mirrors DepositFeeTierKey in solid-backend: Core, Prime, Ultra. */
@@ -66,8 +68,8 @@ export interface DepositFeeTierPricingView
   updatedAt?: string;
   maxFlatFeeCents: number;
   warnFlatFeeCents: number;
-  minFlatSharePpm: number;
-  maxFlatSharePpm: number;
+  /** The range the cap (`maxFlatSharePpm`) may be saved in, in ppm. */
+  flatSharePpmBounds: { min: number; max: number };
   tierLabels: Record<DepositFeeTierKey, string>;
 }
 

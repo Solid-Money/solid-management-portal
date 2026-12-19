@@ -11,7 +11,10 @@ export interface CardFxPricingSettings {
   rates: Record<CardFxTierKey, number>;
   guardThreshold: number;
   chargeGuardThreshold: number;
-  /** YYYY-MM-DD */
+  /**
+   * YYYY-MM-DD. A cutoff stored at any instant other than a UTC midnight comes
+   * back as that full ISO instant; a proposal is always a day.
+   */
   trackFrom: string;
 }
 
@@ -52,8 +55,13 @@ export interface CardFxPricingDiff {
   field: CardFxPricingField;
   key: string;
   label: string;
+  /** For a repair, the unreadable stored string. */
   from: string | number;
   to: string | number;
+  /** The value does not change, but its unreadable stored string is rewritten. */
+  repair?: boolean;
+  /** History only: the write was sent, but whether it landed is not known. */
+  unconfirmed?: boolean;
 }
 
 export interface CardFxPricingPreview {
@@ -78,10 +86,15 @@ export interface CardFxPricingPreview {
 
 export interface CardFxPricingHistoryRow {
   _id: string;
+  /** The save's number, as the app config change log names it ("save N"). */
+  revision?: number;
   changes: CardFxPricingDiff[];
   adminEmail: string;
   note?: string;
-  /** The save stopped part-way: only these changes were written. */
+  /**
+   * The save stopped part-way: only these changes were written, plus any
+   * flagged `unconfirmed`, whose write failed and may still have landed.
+   */
   incomplete?: boolean;
   createdAt: string;
 }

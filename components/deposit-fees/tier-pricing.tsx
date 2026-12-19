@@ -1,9 +1,17 @@
 "use client";
 
 import { isAxiosError } from "axios";
-import { AlertTriangle, Loader2, X } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   useConfirmDepositFeeTierPricing,
   usePreviewDepositFeeTierPricing,
@@ -85,12 +93,9 @@ export default function TierPricingEditor({
       };
     }
     const cap = percentToPpm(draft.cap);
-    if (
-      cap === null ||
-      cap < pricing.minFlatSharePpm ||
-      cap > pricing.maxFlatSharePpm
-    ) {
-      errors.cap = `From ${ppmToPercent(pricing.minFlatSharePpm)}% to ${ppmToPercent(pricing.maxFlatSharePpm)}%`;
+    const bounds = pricing.flatSharePpmBounds;
+    if (cap === null || cap < bounds.min || cap > bounds.max) {
+      errors.cap = `From ${ppmToPercent(bounds.min)}% to ${ppmToPercent(bounds.max)}%`;
     }
     const settings: DepositFeeTierPricingSettings = {
       tiers,
@@ -311,7 +316,7 @@ function TierPricingPreviewDialog({
 
   const handleConfirm = async () => {
     try {
-      await confirm.mutateAsync({
+      const saved = await confirm.mutateAsync({
         version: preview.version,
         tierPricing: preview.proposed,
         previewHash: preview.previewHash,
@@ -320,6 +325,10 @@ function TierPricingPreviewDialog({
       toast.success("Deposit flat fees saved", {
         description: "New deposits pick them up within 30 seconds.",
       });
+      // Saved and live, but missing from the history below.
+      if (saved.historyWarning) {
+        toast.warning(saved.historyWarning, { duration: 15000 });
+      }
       onDone();
     } catch (error) {
       if (isAxiosError(error) && error.response?.status === 409) onConflict();
@@ -327,21 +336,24 @@ function TierPricingPreviewDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-3xl overflow-hidden flex flex-col">
-        <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center">
-          <h2 className="text-lg font-bold text-gray-900">
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        // Escape, the overlay and the close button, but not mid-save.
+        if (!open && !confirm.isPending) onDone();
+      }}
+    >
+      <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden bg-white p-0 sm:max-w-3xl">
+        <DialogHeader className="border-b border-gray-100 px-6 py-4 pr-12">
+          <DialogTitle className="text-lg font-bold text-gray-900">
             Preview flat fee changes
-          </h2>
-          <button
-            onClick={onDone}
-            className="text-gray-400 hover:text-gray-600 cursor-pointer"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+          </DialogTitle>
+          <DialogDescription>
+            Nothing is saved until you confirm.
+          </DialogDescription>
+        </DialogHeader>
 
-        <div className="px-6 py-4 space-y-5 max-h-[70vh] overflow-y-auto">
+        <div className="px-6 py-4 space-y-5 overflow-y-auto">
           <div>
             <h3 className="text-sm font-semibold text-gray-900">Changes</h3>
             <ul className="mt-2 space-y-1 text-sm">
@@ -496,22 +508,25 @@ function TierPricingPreviewDialog({
           </p>
         </div>
 
-        <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
+        <DialogFooter className="border-t border-gray-100 px-6 py-4 sm:gap-3">
           <button
+            type="button"
             onClick={onDone}
-            className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 cursor-pointer"
+            disabled={confirm.isPending}
+            className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
           >
             Cancel
           </button>
           <button
+            type="button"
             onClick={handleConfirm}
             disabled={confirm.isPending}
             className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-md hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
           >
             {confirm.isPending ? "Saving…" : "Confirm and save"}
           </button>
-        </div>
-      </div>
-    </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

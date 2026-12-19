@@ -134,7 +134,7 @@ export default function DepositFeesPage() {
 
   const handleSave = async (note: string) => {
     try {
-      await save.mutateAsync({
+      const saved = await save.mutateAsync({
         version: matrix.version,
         changes: changes.map((c) => ({
           route: c.route,
@@ -149,6 +149,10 @@ export default function DepositFeesPage() {
         `Saved ${changes.length} deposit fee change${changes.length === 1 ? "" : "s"}`,
         { description: "New deposits pick them up within 30 seconds." },
       );
+      // Saved and live, but missing from the history below.
+      if (saved.historyWarning) {
+        toast.warning(saved.historyWarning, { duration: 15000 });
+      }
     } catch (error) {
       setReviewing(false);
       if (isAxiosError(error) && error.response?.status === 409) {

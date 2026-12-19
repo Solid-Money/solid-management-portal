@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  describeFxFrom,
   describeFxValue,
   fractionToPercent,
+  isTrackFromDay,
   percentToFraction,
   todayUtc,
+  trackFromDay,
 } from "@/lib/card-fx-pricing";
 
 describe("percentToFraction", () => {
@@ -35,6 +38,40 @@ describe("describeFxValue", () => {
     expect(describeFxValue("tier1_rate", 0.02)).toBe("2%");
     expect(describeFxValue("mode", "on")).toBe("ON");
     expect(describeFxValue("track_from", "2026-10-09")).toBe("2026-10-09");
+  });
+});
+
+describe("describeFxFrom", () => {
+  it("shows a change's start as a value", () => {
+    expect(describeFxFrom({ field: "tier2_rate", from: 0.015 })).toBe("1.5%");
+    expect(describeFxFrom({ field: "mode", from: "shadow" })).toBe("SHADOW");
+  });
+
+  it("shows a repair's start as the unreadable string itself", () => {
+    expect(
+      describeFxFrom({ field: "tier1_rate", from: "1,5%", repair: true }),
+    ).toBe('"1,5%" (unreadable)');
+    // Not upper-cased as a mode would be: it is not a mode.
+    expect(describeFxFrom({ field: "mode", from: "onn", repair: true })).toBe(
+      '"onn" (unreadable)',
+    );
+  });
+});
+
+describe("trackFromDay", () => {
+  it("keeps a day", () => {
+    expect(trackFromDay("2026-10-09")).toBe("2026-10-09");
+    expect(isTrackFromDay("2026-10-09")).toBe(true);
+  });
+
+  it("cuts an exact instant to its UTC day", () => {
+    expect(trackFromDay("2026-10-09T12:00:00.000Z")).toBe("2026-10-09");
+    expect(trackFromDay("2026-10-09T23:30:00-05:00")).toBe("2026-10-10");
+    expect(isTrackFromDay("2026-10-09T12:00:00.000Z")).toBe(false);
+  });
+
+  it("leaves text it cannot read for the validation to flag", () => {
+    expect(trackFromDay("soon")).toBe("soon");
   });
 });
 
