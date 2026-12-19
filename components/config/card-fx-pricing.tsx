@@ -25,6 +25,7 @@ import {
   isTrackFromDay,
   percentToFraction,
   todayUtc,
+  proposedTrackFrom,
   trackFromDay,
 } from "@/lib/card-fx-pricing";
 import { formatUsd } from "@/lib/deposit-fee-tier-pricing";
@@ -191,10 +192,14 @@ function CardFxPricingEditor({
     ) {
       errors.chargeGuard = `Above 0% and at most ${fractionToPercent(bounds.maxChargeGuardThreshold)}%`;
     }
+    // Left on its day, the stored cutoff is sent as it is (an exact instant
+    // included), and the backend does not check it as a new one either.
+    const trackFrom = proposedTrackFrom(draft.trackFrom, view.settings.trackFrom);
     if (
-      !/^\d{4}-\d{2}-\d{2}$/.test(draft.trackFrom) ||
-      draft.trackFrom < bounds.minTrackFrom ||
-      draft.trackFrom > today
+      trackFrom !== view.settings.trackFrom &&
+      (!/^\d{4}-\d{2}-\d{2}$/.test(draft.trackFrom) ||
+        draft.trackFrom < bounds.minTrackFrom ||
+        draft.trackFrom > today)
     ) {
       errors.trackFrom = `A date from ${bounds.minTrackFrom} to today`;
     }
@@ -203,27 +208,21 @@ function CardFxPricingEditor({
       rates,
       guardThreshold: guard ?? view.settings.guardThreshold,
       chargeGuardThreshold: chargeGuard ?? view.settings.chargeGuardThreshold,
-      trackFrom: draft.trackFrom,
+      trackFrom,
     };
     return {
       settings,
       errors,
-      // Against what the editor opened on, so a cutoff shown as its day is
-      // not an edit by itself.
-      dirty: !sameSettings(settings, {
-        ...view.settings,
-        trackFrom: trackFromDay(view.settings.trackFrom),
-      }),
+      dirty: !sameSettings(settings, view.settings),
     };
   }, [draft, bounds, view.settings, today]);
 
   const hasErrors = Object.keys(parsed.errors).length > 0;
   const fallbacks = view.fields.filter((f) => f.fallback);
   const exactTrackFrom = !isTrackFromDay(view.settings.trackFrom);
-  // Saving also rewrites what the engine cannot read and a cutoff stored at an
-  // exact instant, so either is worth a save with nothing edited.
-  const canPreview =
-    (parsed.dirty || fallbacks.length > 0 || exactTrackFrom) && !hasErrors;
+  // Saving also rewrites what the engine cannot read, so that is worth a save
+  // with nothing edited.
+  const canPreview = (parsed.dirty || fallbacks.length > 0) && !hasErrors;
 
   const runPreview = async () => {
     try {
@@ -280,8 +279,8 @@ function CardFxPricingEditor({
       {exactTrackFrom ? (
         <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           Track from is stored as the exact time {view.settings.trackFrom},
-          which this editor shows as its day. Saving writes the start of that
-          day (UTC midnight), which moves the cutoff.
+          which this editor shows as its day. Saving keeps that time while the
+          day is left as it is; another day starts at its UTC midnight.
         </div>
       ) : null}
 

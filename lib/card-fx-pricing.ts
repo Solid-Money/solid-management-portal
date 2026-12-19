@@ -56,6 +56,16 @@ export function trackFromDay(trackFrom: string): string {
   return Number.isNaN(at.getTime()) ? trackFrom : at.toISOString().slice(0, 10);
 }
 
+/**
+ * The cutoff to send for the day in the date input: the stored one, exactly,
+ * while the input is still on its day (so a cutoff stored at an exact instant
+ * stays where it is when only a rate changes), else the day picked, which
+ * starts at its UTC midnight.
+ */
+export function proposedTrackFrom(day: string, stored: string): string {
+  return day === trackFromDay(stored) ? stored : day;
+}
+
 /** Today's date, UTC, as the backend compares `track_from`: YYYY-MM-DD. */
 export function todayUtc(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10);

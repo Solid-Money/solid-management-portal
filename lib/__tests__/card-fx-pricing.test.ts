@@ -6,6 +6,7 @@ import {
   isTrackFromDay,
   percentToFraction,
   todayUtc,
+  proposedTrackFrom,
   trackFromDay,
 } from "@/lib/card-fx-pricing";
 
@@ -78,5 +79,20 @@ describe("trackFromDay", () => {
 describe("todayUtc", () => {
   it("is the UTC day", () => {
     expect(todayUtc(new Date("2026-12-16T23:30:00-05:00"))).toBe("2026-12-17");
+  });
+});
+
+describe("proposedTrackFrom", () => {
+  it("keeps a cutoff stored at an exact instant while its day is left as it is", () => {
+    expect(proposedTrackFrom("2026-10-09", "2026-10-09T12:00:00.000Z")).toBe(
+      "2026-10-09T12:00:00.000Z",
+    );
+    expect(proposedTrackFrom("2026-10-09", "2026-10-09")).toBe("2026-10-09");
+  });
+
+  it("sends a different day as that day", () => {
+    expect(proposedTrackFrom("2026-10-10", "2026-10-09T12:00:00.000Z")).toBe(
+      "2026-10-10",
+    );
   });
 });
