@@ -11,6 +11,8 @@ import type {
   DepositFeeHistoryRow,
   DepositFeeMatrix,
   DepositFeeRoute,
+  DepositFeeTierPricingPreview,
+  DepositFeeTierPricingSettings,
 } from "@/types/deposit-fees";
 
 export const DEPOSIT_FEE_KEYS = {
@@ -33,7 +35,37 @@ export function useSaveDepositFees() {
       version: number;
       changes: DepositFeeChange[];
       note?: string;
-    }) => (await api.put("/admin/v1/deposit-fees", input)).data,
+    }): Promise<DepositFeeMatrix> =>
+      (await api.put("/admin/v1/deposit-fees", input)).data,
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: ["deposit-fees"] }),
+  });
+}
+
+/** What saving this tier pricing would change and charge. Saves nothing. */
+export function usePreviewDepositFeeTierPricing() {
+  return useMutation({
+    mutationFn: async (input: {
+      version: number;
+      tierPricing: DepositFeeTierPricingSettings;
+    }): Promise<DepositFeeTierPricingPreview> =>
+      (await api.post("/admin/v1/deposit-fees/tier-pricing/preview", input))
+        .data,
+  });
+}
+
+/** Save exactly the tier pricing previewed under `previewHash`. */
+export function useConfirmDepositFeeTierPricing() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      version: number;
+      tierPricing: DepositFeeTierPricingSettings;
+      previewHash: string;
+      note?: string;
+    }): Promise<DepositFeeMatrix> =>
+      (await api.post("/admin/v1/deposit-fees/tier-pricing/confirm", input))
+        .data,
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: ["deposit-fees"] }),
   });

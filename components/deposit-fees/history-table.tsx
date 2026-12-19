@@ -3,11 +3,19 @@
 import { useState } from "react";
 import { formatRate } from "@/lib/fee-rate";
 import { useDepositFeeHistory } from "@/hooks/use-deposit-fees";
+import { describeTierPricingValue } from "@/lib/deposit-fee-tier-pricing";
 import {
   CHAIN_NAMES,
+  DepositFeeHistoryRow,
   DepositFeeMatrix,
   DepositFeeRoute,
 } from "@/types/deposit-fees";
+
+const TIER_FIELD_LABELS = {
+  flat_fee: "Flat fee",
+  charges_route_rate: "Route rate",
+  max_flat_share: "Flat fee cap",
+} as const;
 
 const PAGE = 50;
 const MAX = 200;
@@ -24,6 +32,24 @@ export default function HistoryTable({ matrix }: { matrix: DepositFeeMatrix }) {
 
   const labelFor = (r: DepositFeeRoute) =>
     matrix.routes.find((row) => row.route === r)?.label ?? r;
+
+  // Rows saved before tier pricing existed carry no field: they are rates.
+  const whatFor = (row: DepositFeeHistoryRow) => {
+    if (!row.field || row.field === "rate") {
+      return row.route ? labelFor(row.route) : "";
+    }
+    const label = TIER_FIELD_LABELS[row.field];
+    return row.tier
+      ? `${matrix.tierPricing.tierLabels[row.tier]} ${label.toLowerCase()}`
+      : label;
+  };
+
+  const changeFor = (row: DepositFeeHistoryRow) => {
+    if (!row.field || row.field === "rate") {
+      return `${formatRate(row.previousRatePpm ?? null, matrix.defaultRatePpm)} → ${formatRate(row.newRatePpm ?? null, matrix.defaultRatePpm)}`;
+    }
+    return `${describeTierPricingValue(row.field, row.previousValue)} → ${describeTierPricingValue(row.field, row.newValue)}`;
+  };
 
   return (
     <div>
@@ -73,7 +99,7 @@ export default function HistoryTable({ matrix }: { matrix: DepositFeeMatrix }) {
             <tr className="text-left text-gray-500 border-b border-gray-200">
               <th className="py-2 font-medium">When</th>
               <th className="py-2 font-medium">Admin</th>
-              <th className="py-2 font-medium">Route</th>
+              <th className="py-2 font-medium">What</th>
               <th className="py-2 font-medium">Chain</th>
               <th className="py-2 font-medium">Change</th>
               <th className="py-2 font-medium">Note</th>
@@ -86,14 +112,13 @@ export default function HistoryTable({ matrix }: { matrix: DepositFeeMatrix }) {
                   {new Date(row.createdAt).toLocaleString()}
                 </td>
                 <td className="py-2">{row.adminEmail}</td>
-                <td className="py-2">{labelFor(row.route)}</td>
+                <td className="py-2">{whatFor(row)}</td>
                 <td className="py-2">
-                  {CHAIN_NAMES[row.chainId] ?? row.chainId}
+                  {row.chainId !== undefined
+                    ? (CHAIN_NAMES[row.chainId] ?? row.chainId)
+                    : "All chains"}
                 </td>
-                <td className="py-2 whitespace-nowrap">
-                  {formatRate(row.previousRatePpm, matrix.defaultRatePpm)} →{" "}
-                  {formatRate(row.newRatePpm, matrix.defaultRatePpm)}
-                </td>
+                <td className="py-2 whitespace-nowrap">{changeFor(row)}</td>
                 <td className="py-2 text-gray-600">{row.note ?? ""}</td>
               </tr>
             ))}
