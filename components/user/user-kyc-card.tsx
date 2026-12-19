@@ -8,6 +8,7 @@ import { formatDateTime } from "@/lib/utils";
 import { KycResetEligibility } from "@/types";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import RecheckWirexDialog from "@/components/user/recheck-wirex-dialog";
 import ResetKycDialog from "@/components/user/reset-kyc-dialog";
 
 interface UserKycCardProps {
@@ -92,7 +93,16 @@ export default function UserKycCard({ userId, username }: UserKycCardProps) {
           <StatusIcon className="h-4 w-4 text-gray-500" />
           Identity verification
         </CardTitle>
-        {data && <ResetKycDialog userId={userId} username={username} eligibility={data} />}
+        {data && (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {/* Wirex can decide without our record hearing of it; this reads
+                Wirex live and brings the record up to date, after a preview. */}
+            {data.cardProvider === "wirex" && (
+              <RecheckWirexDialog userId={userId} username={username} />
+            )}
+            <ResetKycDialog userId={userId} username={username} eligibility={data} />
+          </div>
+        )}
       </CardHeader>
 
       <CardContent>

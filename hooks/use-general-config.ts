@@ -1,13 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 
 import api from "@/lib/api";
+import { settingsSaveWarning } from "@/lib/wirex-recheck";
 import type {
   GeneralConfig,
+  SumsubLinkConfig,
   UpdateRainRtfConfig,
   UpdateRainSunsetConfig,
+  UpdateSumsubLinkConfig,
+  UpdateWirexRecheckConfig,
+  WirexRecheckConfig,
 } from "@/types";
 
 export const GENERAL_CONFIG_QUERY_KEY = ["general-config"] as const;
+export const SUMSUB_LINK_QUERY_KEY = ["general-config", "sumsub-link"] as const;
+export const WIREX_RECHECK_QUERY_KEY = [
+  "general-config",
+  "wirex-recheck",
+] as const;
 
 /**
  * The one-off operational settings on Config → General.
@@ -20,9 +31,7 @@ export function useGeneralConfig() {
   return useQuery<GeneralConfig>({
     queryKey: GENERAL_CONFIG_QUERY_KEY,
     queryFn: async () => {
-      const response = await api.get<GeneralConfig>(
-        "/admin/v1/general-config",
-      );
+      const response = await api.get<GeneralConfig>("/admin/v1/general-config");
       return response.data;
     },
   });
@@ -71,6 +80,88 @@ export function useUpdateRainSunsetConfig() {
     },
     onSuccess: (data) => {
       queryClient.setQueryData(GENERAL_CONFIG_QUERY_KEY, data);
+    },
+  });
+}
+
+/**
+ * Existing Sumsub checks: the linking settings and the Rain users whose move
+ * to Wirex waits on a check they already had. Its own request, so a Sumsub
+ * outage or a refused token never blanks the rest of the page.
+ */
+export function useSumsubLinkConfig() {
+  return useQuery<SumsubLinkConfig>({
+    queryKey: SUMSUB_LINK_QUERY_KEY,
+    queryFn: async () => {
+      const response = await api.get<SumsubLinkConfig>(
+        "/admin/v1/general-config/sumsub-link",
+      );
+      return response.data;
+    },
+  });
+}
+
+/** Save the linking settings; the response is the block as it now resolves. */
+export function useUpdateSumsubLinkConfig() {
+  const queryClient = useQueryClient();
+
+  return useMutation<SumsubLinkConfig, Error, UpdateSumsubLinkConfig>({
+    mutationFn: async (changes) => {
+      const response = await api.patch<SumsubLinkConfig>(
+        "/admin/v1/general-config/sumsub-link",
+        changes,
+      );
+      return response.data;
+    },
+    onSuccess: (data) => {
+      queryClient.setQueryData(SUMSUB_LINK_QUERY_KEY, data);
+    },
+  });
+}
+
+/**
+ * Waiting on Wirex: its settings and the users registered with Wirex who are
+ * still undecided. Its own request, like the Sumsub block, so a failure here
+ * leaves the rest of the page working.
+ */
+export function useWirexRecheckConfig() {
+  return useQuery<WirexRecheckConfig>({
+    queryKey: WIREX_RECHECK_QUERY_KEY,
+    queryFn: async () => {
+      const response = await api.get<WirexRecheckConfig>(
+        "/admin/v1/general-config/wirex-recheck",
+      );
+      return response.data;
+    },
+  });
+}
+
+/** Save the re-check settings; the response is the block as it now resolves. */
+export function useUpdateWirexRecheckConfig() {
+  const queryClient = useQueryClient();
+
+  return useMutation<WirexRecheckConfig, Error, UpdateWirexRecheckConfig>({
+    mutationFn: async (changes) => {
+      const response = await api.patch<WirexRecheckConfig>(
+        "/admin/v1/general-config/wirex-recheck",
+        changes,
+      );
+      return response.data;
+    },
+    // Said here, not in the editor: the editor can unmount (its section
+    // collapsed) before the save answers, and a per-call callback then never
+    // runs. An unaudited save is said only here, so it stays until closed.
+    onSuccess: (data) => {
+      queryClient.setQueryData(WIREX_RECHECK_QUERY_KEY, data);
+      const warning = settingsSaveWarning(data);
+      if (warning) {
+        toast.warning(warning, {
+          duration: Number.POSITIVE_INFINITY,
+          closeButton: true,
+        });
+      } else {
+        toast.success("Wirex re-check settings saved.");
+      }
     },
   });
 }
