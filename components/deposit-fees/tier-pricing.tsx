@@ -22,6 +22,7 @@ import {
   formatUsd,
   describeTierPricingValue,
 } from "@/lib/deposit-fee-tier-pricing";
+import { sameDraft } from "@/lib/editor-draft";
 import { formatRate, percentToPpm, ppmToPercent } from "@/lib/fee-rate";
 import { previewSection, returnFocusAfterPreview } from "@/lib/preview-focus";
 import {
@@ -111,6 +112,12 @@ export default function TierPricingEditor({
       ) || settings.maxFlatSharePpm !== pricing.maxFlatSharePpm;
     return { settings, errors, dirty };
   }, [draft, pricing]);
+  // Discard compares the inputs as typed: an emptied cap falls back to the
+  // saved cap in `parsed`, yet its input still needs clearing.
+  const edited = useMemo(
+    () => !sameDraft(draft, draftFrom(pricing)),
+    [draft, pricing],
+  );
 
   const hasErrors = Object.keys(parsed.errors).length > 0;
   // The hint under the cap uses the largest flat fee, or $1 while none is set.
@@ -209,6 +216,7 @@ export default function TierPricingEditor({
                   <label className="inline-flex items-center gap-2">
                     <input
                       type="checkbox"
+                      aria-label={`${pricing.tierLabels[tier]} pays the route rate`}
                       checked={draft.pays[tier]}
                       disabled={disabled}
                       onChange={(e) =>
@@ -266,7 +274,7 @@ export default function TierPricingEditor({
           <button
             type="button"
             onClick={() => setDraft(draftFrom(pricing))}
-            disabled={!parsed.dirty}
+            disabled={!edited}
             className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
           >
             Discard
