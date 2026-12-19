@@ -2,7 +2,7 @@
 
 import { isAxiosError } from "axios";
 import { AlertTriangle, Loader2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { RefObject, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   useCardFxPricing,
@@ -28,6 +28,7 @@ import {
   trackFromDay,
 } from "@/lib/card-fx-pricing";
 import { formatUsd } from "@/lib/deposit-fee-tier-pricing";
+import { returnFocusAfterPreview } from "@/lib/preview-focus";
 import {
   CARD_FX_TIER_KEYS,
   CardFxPricingMode,
@@ -165,6 +166,7 @@ function CardFxPricingEditor({
   const [draft, setDraft] = useState<Draft>(() => draftFrom(view.settings));
   const [preview, setPreview] = useState<CardFxPricingPreview | null>(null);
   const previewMutation = usePreviewCardFxPricing();
+  const previewButton = useRef<HTMLButtonElement>(null);
   const today = todayUtc();
 
   const parsed = useMemo(() => {
@@ -439,6 +441,7 @@ function CardFxPricingEditor({
             Discard
           </button>
           <button
+            ref={previewButton}
             type="button"
             onClick={runPreview}
             disabled={!canPreview || previewMutation.isPending}
@@ -459,6 +462,7 @@ function CardFxPricingEditor({
           preview={preview}
           labels={view.tierLabels}
           propagationMinutes={view.propagationMinutes}
+          returnFocusTo={previewButton}
           onDone={() => setPreview(null)}
           onConflict={() => {
             setPreview(null);
@@ -474,17 +478,22 @@ function CardFxPricingPreviewDialog({
   preview,
   labels,
   propagationMinutes,
+  returnFocusTo,
   onDone,
   onConflict,
 }: {
   preview: CardFxPricingPreview;
   labels: Record<CardFxTierKey, string>;
   propagationMinutes: number;
+  /** The Preview button that opened this dialog. */
+  returnFocusTo: RefObject<HTMLButtonElement | null>;
   onDone: () => void;
   onConflict: () => void;
 }) {
   const [note, setNote] = useState("");
   const confirm = useConfirmCardFxPricing();
+  // Saved, or refused as stale: either way the editor reloads and remounts.
+  const reloading = useRef(false);
   const delta =
     preview.impact.totalProposedFeeUsd - preview.impact.totalCurrentFeeUsd;
 
@@ -498,9 +507,13 @@ function CardFxPricingPreviewDialog({
       toast.success("Card FX pricing saved", {
         description: `Every server picks it up within ${propagationMinutes} minutes.`,
       });
+      reloading.current = true;
       onDone();
     } catch (error) {
-      if (isAxiosError(error) && error.response?.status === 409) onConflict();
+      if (isAxiosError(error) && error.response?.status === 409) {
+        reloading.current = true;
+        onConflict();
+      }
     }
   };
 
@@ -512,7 +525,14 @@ function CardFxPricingPreviewDialog({
         if (!open && !confirm.isPending) onDone();
       }}
     >
-      <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden bg-white p-0 sm:max-w-3xl">
+      <DialogContent
+        className="flex max-h-[90vh] flex-col gap-0 overflow-hidden bg-white p-0 sm:max-w-3xl"
+        onCloseAutoFocus={(event) => {
+          // Radix would focus a DialogTrigger, and Preview is not one.
+          event.preventDefault();
+          returnFocusAfterPreview(returnFocusTo.current, reloading.current);
+        }}
+      >
         <DialogHeader className="border-b border-gray-100 px-6 py-4 pr-12">
           <DialogTitle className="text-lg font-bold text-gray-900">
             Preview card FX pricing changes
@@ -626,8 +646,9 @@ function CardFxPricingPreviewDialog({
           </label>
 
           <p className="text-xs text-gray-500">
-            Saves exactly what is shown here, and is refused if anyone changed
-            FX pricing since this preview. Every server picks it up within{" "}
+            Saves exactly what is shown here, all of it or none of it, and is
+            refused if anyone changed FX pricing since this preview. Every
+            server picks it up within{" "}
             {propagationMinutes} minutes. Purchases already settled keep the
             price they were charged.
           </p>
@@ -709,20 +730,8 @@ function CardFxPricingHistory() {
                     <div key={c.field}>
                       {c.label}: {describeFxFrom(c)} →{" "}
                       {describeFxValue(c.field, c.to)}
-                      {c.unconfirmed ? (
-                        <span className="text-amber-700">
-                          {" "}
-                          (not confirmed: the write failed and may still have
-                          landed)
-                        </span>
-                      ) : null}
                     </div>
                   ))}
-                  {row.incomplete ? (
-                    <div className="text-amber-700">
-                      Stopped part-way: only these were saved
-                    </div>
-                  ) : null}
                 </td>
                 <td className="py-2 text-gray-600">{row.note ?? ""}</td>
               </tr>

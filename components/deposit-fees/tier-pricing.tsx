@@ -2,7 +2,7 @@
 
 import { isAxiosError } from "axios";
 import { AlertTriangle, Loader2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { RefObject, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -23,6 +23,7 @@ import {
   describeTierPricingValue,
 } from "@/lib/deposit-fee-tier-pricing";
 import { formatRate, percentToPpm, ppmToPercent } from "@/lib/fee-rate";
+import { returnFocusAfterPreview } from "@/lib/preview-focus";
 import {
   DEPOSIT_FEE_TIER_KEYS,
   DepositFeeMatrix,
@@ -78,6 +79,7 @@ export default function TierPricingEditor({
     null,
   );
   const previewMutation = usePreviewDepositFeeTierPricing();
+  const previewButton = useRef<HTMLButtonElement>(null);
 
   const parsed = useMemo(() => {
     const errors: Partial<Record<DepositFeeTierKey | "cap", string>> = {};
@@ -270,6 +272,7 @@ export default function TierPricingEditor({
             Discard
           </button>
           <button
+            ref={previewButton}
             type="button"
             onClick={runPreview}
             disabled={!parsed.dirty || hasErrors || previewMutation.isPending}
@@ -287,6 +290,7 @@ export default function TierPricingEditor({
         <TierPricingPreviewDialog
           preview={preview}
           labels={pricing.tierLabels}
+          returnFocusTo={previewButton}
           onDone={() => setPreview(null)}
           onConflict={() => {
             setPreview(null);
@@ -301,16 +305,21 @@ export default function TierPricingEditor({
 function TierPricingPreviewDialog({
   preview,
   labels,
+  returnFocusTo,
   onDone,
   onConflict,
 }: {
   preview: DepositFeeTierPricingPreview;
   labels: Record<DepositFeeTierKey, string>;
+  /** The Preview button that opened this dialog. */
+  returnFocusTo: RefObject<HTMLButtonElement | null>;
   onDone: () => void;
   onConflict: () => void;
 }) {
   const [note, setNote] = useState("");
   const confirm = useConfirmDepositFeeTierPricing();
+  // Saved, or refused as stale: either way the editor reloads and remounts.
+  const reloading = useRef(false);
   const delta = preview.impact.totalProposedFeeUsd - preview.impact.totalCurrentFeeUsd;
   const depositSizes = [...new Set(preview.examples.map((e) => e.depositUsd))];
 
@@ -329,9 +338,13 @@ function TierPricingPreviewDialog({
       if (saved.historyWarning) {
         toast.warning(saved.historyWarning, { duration: 15000 });
       }
+      reloading.current = true;
       onDone();
     } catch (error) {
-      if (isAxiosError(error) && error.response?.status === 409) onConflict();
+      if (isAxiosError(error) && error.response?.status === 409) {
+        reloading.current = true;
+        onConflict();
+      }
     }
   };
 
@@ -343,7 +356,14 @@ function TierPricingPreviewDialog({
         if (!open && !confirm.isPending) onDone();
       }}
     >
-      <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden bg-white p-0 sm:max-w-3xl">
+      <DialogContent
+        className="flex max-h-[90vh] flex-col gap-0 overflow-hidden bg-white p-0 sm:max-w-3xl"
+        onCloseAutoFocus={(event) => {
+          // Radix would focus a DialogTrigger, and Preview is not one.
+          event.preventDefault();
+          returnFocusAfterPreview(returnFocusTo.current, reloading.current);
+        }}
+      >
         <DialogHeader className="border-b border-gray-100 px-6 py-4 pr-12">
           <DialogTitle className="text-lg font-bold text-gray-900">
             Preview flat fee changes

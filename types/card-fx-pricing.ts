@@ -60,8 +60,6 @@ export interface CardFxPricingDiff {
   to: string | number;
   /** The value does not change, but its unreadable stored string is rewritten. */
   repair?: boolean;
-  /** History only: the write was sent, but whether it landed is not known. */
-  unconfirmed?: boolean;
 }
 
 export interface CardFxPricingPreview {
@@ -91,10 +89,5 @@ export interface CardFxPricingHistoryRow {
   changes: CardFxPricingDiff[];
   adminEmail: string;
   note?: string;
-  /**
-   * The save stopped part-way: only these changes were written, plus any
-   * flagged `unconfirmed`, whose write failed and may still have landed.
-   */
-  incomplete?: boolean;
   createdAt: string;
 }
