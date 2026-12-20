@@ -7,6 +7,7 @@ import {
   Calendar,
   Coins,
   CreditCard,
+  History,
   Eye,
   Gift,
   KeyRound,
@@ -38,6 +39,7 @@ import CashbackBandsConfigSection, {
 import PointsProgramConfigSection from "@/components/config/points-program-config";
 import ReferralV4ConfigSection from "@/components/config/referral-v4-config";
 import TierBalanceConfigSection from "@/components/config/tier-balance-config";
+import { HoldingPointsCorrectionSection } from "@/components/config/holding-points-correction";
 import TierEmailModal from "@/components/tier-email-modal";
 import TierUsersModal from "@/components/tier-users-modal";
 import {
@@ -46,9 +48,18 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import ConfirmationModal from "@/components/ui/confirmation-modal";
 import { useConfigEditor } from "@/hooks/use-config-editor";
 import api from "@/lib/api";
 import { formatUtc, isoToUtcInput, utcInputToIso } from "@/lib/referral-v4";
+import {
+  HOLDING_POINTS_VAULTS,
+  pointsConfigChanges,
+  pointsConfigError,
+  toggleVault,
+} from "@/lib/holding-points";
 import {
   type TierPricing,
   type TierSaleStatus,
@@ -200,6 +211,7 @@ export default function RewardsConfigPage() {
     "yesterday",
   );
   const [runningAccrual, setRunningAccrual] = useState(false);
+  const [reviewingPoints, setReviewingPoints] = useState(false);
   const [migratingRates, setMigratingRates] = useState(false);
   // From the Apply click until the refresh that follows it has landed: the
   // page takes no input for the whole span, not only while the refetch runs.
@@ -564,10 +576,27 @@ export default function RewardsConfigPage() {
         cardBalancePointsPerDollarPerHour: Number(
           config.points.cardBalancePointsPerDollarPerHour,
         ),
+        holdingFundsCountedVaults: config.points.holdingFundsCountedVaults,
+        holdingFundsMaxBalanceAgeHours: Number(
+          config.points.holdingFundsMaxBalanceAgeHours,
+        ),
+        holdingCorrectionFailedReadTolerancePercent: Number(
+          config.points.holdingCorrectionFailedReadTolerancePercent,
+        ),
+        holdingCorrectionPreviewTtlHours: Number(
+          config.points.holdingCorrectionPreviewTtlHours,
+        ),
+        holdingCorrectionEarnsReferralRewards:
+          config.points.holdingCorrectionEarnsReferralRewards,
       },
       "points",
     );
   };
+
+  const pointsChanges = config
+    ? pointsConfigChanges(savedConfig?.points, config.points)
+    : [];
+  const pointsProblem = config ? pointsConfigError(config.points) : null;
 
   const saveYieldBoostConfig = async () => {
     if (!config) return;
@@ -991,14 +1020,174 @@ export default function RewardsConfigPage() {
               </div>
             </div>
           </div>
+
+          <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
+            <div
+              className={`p-4 rounded-lg border-2 transition-all ${config.points.holdingFundsEnabled ? "border-indigo-100 bg-white shadow-sm" : "border-gray-200 bg-gray-50 opacity-75"}`}
+            >
+              <div className="text-sm font-medium text-gray-700">
+                Vaults that earn holding points
+                <InfoTooltip text="Savings in these vaults earn holding points, each valued at its vault rate on Ethereum, Fuse and Base." />
+              </div>
+              <div className="mt-3 flex flex-wrap gap-4">
+                {HOLDING_POINTS_VAULTS.map((vault) => (
+                  <div key={vault.key} className="flex items-center gap-2">
+                    <Checkbox
+                      id={`holding-vault-${vault.key}`}
+                      checked={config.points.holdingFundsCountedVaults.includes(
+                        vault.key,
+                      )}
+                      disabled={!config.points.holdingFundsEnabled}
+                      onCheckedChange={(checked) =>
+                        updateConfig(
+                          "points",
+                          "holdingFundsCountedVaults",
+                          toggleVault(
+                            config.points.holdingFundsCountedVaults,
+                            vault.key,
+                            checked === true,
+                          ),
+                        )
+                      }
+                    />
+                    <Label
+                      htmlFor={`holding-vault-${vault.key}`}
+                      className="text-sm"
+                    >
+                      {vault.label}
+                    </Label>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-4">
+                <InputField
+                  label="Balance measurement good for"
+                  value={config.points.holdingFundsMaxBalanceAgeHours}
+                  onChange={(v) =>
+                    handleNumericUpdate(
+                      "points",
+                      "holdingFundsMaxBalanceAgeHours",
+                      v,
+                    )
+                  }
+                  type="number"
+                  suffix="hours"
+                  step="1"
+                  min={1}
+                  max={168}
+                  disabled={!config.points.holdingFundsEnabled}
+                  tooltip="Holding points are paid on the last complete savings measurement. One older than this, or one with a vault read that failed, defers the award to the next run instead of paying on a wrong balance; the deferred hours are paid then."
+                />
+              </div>
+            </div>
+
+            <div className="p-4 rounded-lg border-2 border-indigo-100 bg-white shadow-sm">
+              <div className="text-sm font-medium text-gray-700">
+                Holding points corrections
+                <InfoTooltip text="Settings for the correction below, which makes up past holding awards that paid short." />
+              </div>
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <InputField
+                  label="Failed-read tolerance"
+                  value={
+                    config.points.holdingCorrectionFailedReadTolerancePercent
+                  }
+                  onChange={(v) =>
+                    handleNumericUpdate(
+                      "points",
+                      "holdingCorrectionFailedReadTolerancePercent",
+                      v,
+                    )
+                  }
+                  type="number"
+                  suffix="%"
+                  step="1"
+                  min={0}
+                  max={100}
+                  tooltip="A past award paid on a balance this far or more under what the old snapshot should have read is treated as a failed read, and corrected up to the full balance. Smaller gaps get only the vault-rate difference."
+                />
+                <InputField
+                  label="Preview can be confirmed for"
+                  value={config.points.holdingCorrectionPreviewTtlHours}
+                  onChange={(v) =>
+                    handleNumericUpdate(
+                      "points",
+                      "holdingCorrectionPreviewTtlHours",
+                      v,
+                    )
+                  }
+                  type="number"
+                  suffix="hours"
+                  step="1"
+                  min={1}
+                  max={168}
+                  tooltip="After this a preview expires and must be run again before anything is credited."
+                />
+              </div>
+              <div className="mt-4">
+                <ToggleField
+                  label="Corrections count toward referral rewards"
+                  value={config.points.holdingCorrectionEarnsReferralRewards}
+                  onChange={(v) =>
+                    updateConfig(
+                      "points",
+                      "holdingCorrectionEarnsReferralRewards",
+                      v,
+                    )
+                  }
+                  tooltip="When on, a referrer earns their share and boosts on the points a correction credits, as on any other points the friend earns."
+                />
+              </div>
+            </div>
+          </div>
+
+          {pointsProblem && hasChanges("points") ? (
+            <p className="mt-3 text-sm text-red-700">{pointsProblem}</p>
+          ) : null}
           <button
-            onClick={savePointsConfig}
-            disabled={saving || !hasChanges("points")}
+            onClick={() => setReviewingPoints(true)}
+            disabled={saving || !hasChanges("points") || !!pointsProblem}
             className="mt-4 inline-flex items-center px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <Save className="h-4 w-4 mr-2" />
-            Save Points Config
+            <Eye className="h-4 w-4 mr-2" />
+            Review Points Changes
           </button>
+          <ConfirmationModal
+            isOpen={reviewingPoints}
+            title="Save points changes?"
+            confirmText="Save"
+            confirmDisabled={saving || pointsChanges.length === 0}
+            onCancel={() => setReviewingPoints(false)}
+            onConfirm={() => {
+              setReviewingPoints(false);
+              void savePointsConfig();
+            }}
+            message={
+              <div className="space-y-3 text-sm">
+                <p>These take effect at the next points run.</p>
+                <ul className="space-y-1">
+                  {pointsChanges.map((change) => (
+                    <li key={change.label}>
+                      <span className="font-medium text-gray-900">
+                        {change.label}
+                      </span>
+                      : {change.from} → {change.to}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            }
+          />
+        </ConfigSection>
+
+        {/* Holding points correction */}
+        <ConfigSection
+          id="holding-points-correction"
+          title="Holding points correction"
+          description="Preview and credit holding points that past awards paid short"
+          icon={<History className="h-5 w-5 text-indigo-600" />}
+        >
+          <HoldingPointsCorrectionSection />
         </ConfigSection>
 
         {/* Points Season 2 — scheduled from its cut-off, with its admin jobs */}

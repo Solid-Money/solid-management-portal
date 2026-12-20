@@ -18,8 +18,9 @@ import {
 
 /**
  * The Overview's Revenue tab: what Solid earned from customers in the range
- * (memberships, fees and the savings fee), where it came from, what is left
- * out, and the checks that say the number can be trusted.
+ * (memberships, fees, the savings fee and the margin on Wirex card payments),
+ * where it came from, what is left out, and the checks that say the number
+ * can be trusted.
  */
 export function RevenueTab({ from, to, compare }: { from: string; to: string; compare: boolean }) {
   const { data, error, isLoading, isPlaceholderData, isRefetchError, refetch } = useRevenueTab(from, to, true);
@@ -91,8 +92,9 @@ export function RevenueView({ data, compare }: { data: RevenueTabResponse; compa
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <p className="min-w-0 flex-1 text-[12.5px] text-gray-500">
-          Money Solid earns from customers: memberships, fees and the savings fee. Counted on the day it is
-          collected. Our own treasury interest is not included.
+          Money Solid earns from customers: memberships, fees, the savings fee and the margin on Wirex card
+          payments, which can be a loss. Counted on the day it is collected. Our own treasury interest is not
+          included.
         </p>
         <Definitions />
       </div>
@@ -115,7 +117,10 @@ export function RevenueView({ data, compare }: { data: RevenueTabResponse; compa
 }
 
 const DEFINITIONS: Array<[string, string]> = [
-  ["Revenue", "Memberships plus everyday fees. The same total as the Revenue tile on the Summary tab."],
+  [
+    "Revenue",
+    "Memberships plus everyday fees plus the card FX margin. The same total as the Revenue tile on the Summary tab.",
+  ],
   [
     "Memberships",
     "Prime and Ultra payments that succeeded, on the day they were charged. A refunded payment is counted net of its refund.",
@@ -124,10 +129,14 @@ const DEFINITIONS: Array<[string, string]> = [
     "Everyday fees",
     "Fees customers pay as they use the app (bank deposits, swaps, bridges and the rest), the savings fee (10% of the yield customers earn) and card FX payouts from card partners, on the day each is collected.",
   ],
+  [
+    "Card FX margin",
+    "On every Wirex card payment: what the customer was charged, less what Wirex took from Solid. Positive where our FX fee is more than Wirex's charge, negative where Solid pays the difference. Refunds net out. Card credit that paid part of a payment counts as paid, because it is a reward and is counted with rewards. Counted from Oct 9, 2026.",
+  ],
   ["Payers", "Different customers who paid in the range."],
   [
     "Left out",
-    "Treasury interest, voided fees, a swap or stock fee larger than the amount it was taken from, and any single row of $1,000 or more.",
+    "Treasury interest, cashback kept back to buy FUSE, AI API charges (their cost is not on record), voided fees, a swap or stock fee larger than the amount it was taken from, and any single row of $1,000 or more.",
   ],
 ];
 
@@ -148,7 +157,7 @@ function Definitions() {
             </div>
           ))}
         </dl>
-        <p className="mt-3 text-[11px] text-gray-400">Definition v1. Days are UTC.</p>
+        <p className="mt-3 text-[11px] text-gray-400">Definition v2. Days are UTC.</p>
       </PopoverContent>
     </Popover>
   );
@@ -159,10 +168,11 @@ function Footer({ data }: { data: RevenueTabResponse }) {
   const asOf = keepTogether(`${dayLabel(at.slice(0, 10))} ${at.slice(0, 4)}, ${at.slice(11, 16)} UTC`);
   return (
     <p className="text-[11px] leading-[15px] text-gray-400">
-      Definition v1, data as of {asOf}. Revenue = membership payments that succeeded + fees, the savings fee
-      and partner card FX payouts in the revenue records, by the day collected (UTC). Left out: treasury
-      interest and any single row of $1,000 or more. It is the same total as the Revenue tile on the Summary
-      tab.
+      Definition v2, data as of {asOf}. Revenue = membership payments that succeeded + fees, the savings fee
+      and partner card FX payouts in the revenue records + the margin on Wirex card payments (what customers
+      were charged less what Wirex took), by the day collected (UTC). Left out: treasury interest, cashback
+      kept back to buy FUSE, AI API charges and any single row of $1,000 or more; the amounts are under
+      &ldquo;Not counted here&rdquo;. It is the same total as the Revenue tile on the Summary tab.
     </p>
   );
 }
