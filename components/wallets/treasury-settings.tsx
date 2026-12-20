@@ -173,7 +173,10 @@ export default function TreasurySettings() {
   // the admin sees what it would say before saving it.
   const proposedHours = changes.forecastHours;
   const preview = useQuery<WalletForecastPreview[]>({
-    queryKey: ["forecast-preview", previewHours],
+    // Keyed by the saved hours too: a preview's "now" is worked out at the
+    // hours saved when it was read, so once another admin saves different
+    // hours, the same proposed hours are previewed afresh.
+    queryKey: ["forecast-preview", previewHours, baseline?.forecastHours],
     queryFn: () => getForecastPreview(previewHours as number),
     enabled: open && previewHours !== null,
     staleTime: 30 * 1000,
