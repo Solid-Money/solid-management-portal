@@ -808,8 +808,9 @@ export interface ChainBalance {
   >;
   /**
    * Tokens judged by a payout estimate rather than by their full amount
-   * alone (the Cashback Asset Payout Wallet's USDC). Their `*Threshold` is
-   * then the larger of the estimate and the saved full amount.
+   * alone (the Cashback Asset Payout Wallet's USDC and FUSE). Their
+   * `*Threshold` is then the larger of the estimate and the saved full
+   * amount.
    */
   forecasts?: Partial<Record<WalletAsset, WalletForecastReading>>;
   needsTopUp: boolean;

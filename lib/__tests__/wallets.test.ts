@@ -311,6 +311,31 @@ describe("a token judged by a payout estimate", () => {
     expect(item.amount).toBe("2326");
   });
 
+  it("is sent its own estimate's figure for FUSE, in FUSE, beside the USDC", () => {
+    const row: ChainBalance = {
+      ...usdcRow,
+      fuseBalance: "140000.0",
+      fuseThreshold: "210000.0",
+      fuseStatus: "CRITICAL",
+      fuseAddress: "0xfuse",
+      percents: { USDC: 63.2, FUSE: 66.6 },
+      forecasts: {
+        USDC: estimate,
+        FUSE: {
+          ...estimate,
+          readyNow: "180000.0",
+          expected: "30000.0",
+          need: "210000.0",
+          balance: "140000.0",
+          send: "70000.0",
+          savedFull: "150000.0",
+        },
+      },
+    };
+    expect(refillAmount(row, readChainAsset(row, "FUSE"))).toBe("70000");
+    expect(refillAmount(row, readChainAsset(row, "USDC"))).toBe("2326");
+  });
+
   it("reads amounts without a trailing .0", () => {
     expect(plainDecimal("9687.0")).toBe("9687");
     expect(plainDecimal("12.50")).toBe("12.5");

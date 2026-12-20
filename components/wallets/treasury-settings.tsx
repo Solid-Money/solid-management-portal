@@ -297,7 +297,7 @@ export default function TreasurySettings() {
                 <SwitchField
                   id="forecast-enabled"
                   label="Estimate what payout wallets need"
-                  help="On, the Cashback Asset Payout Wallet's USDC is judged by what users will claim, and its Refill and auto-refill amounts follow. Off, it is judged by its full amount alone."
+                  help="On, the Cashback Asset Payout Wallet's USDC and FUSE are judged by what users will claim, and their Refill amounts follow (auto-refill too, for USDC; FUSE is sent by hand). Off, they are judged by their full amounts alone."
                   checked={draft.forecastEnabled}
                   onChange={(value) => set("forecastEnabled", value)}
                 />
