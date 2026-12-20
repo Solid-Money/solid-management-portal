@@ -138,6 +138,21 @@ describe("pointsProgramRefusal", () => {
     ).toBeNull();
   });
 
+  it("compares a started season's id as published, without stray spaces", () => {
+    const saved = program({
+      enabled: true,
+      startAt: "2026-12-01T00:00:00.000Z",
+      seasonId: "season-2 ",
+    });
+    expect(
+      pointsProgramRefusal(
+        { ...saved, seasonId: " season-2", swapPerUsd: 5 },
+        saved,
+        NOW,
+      ),
+    ).toBeNull();
+  });
+
   it("lets a scheduled season's start move", () => {
     const saved = program({
       enabled: true,
@@ -351,6 +366,34 @@ describe("run requests", () => {
       to: "2026-12-16",
       dryRun: false,
     });
+  });
+
+  it("binds a confirm to the settings its preview priced with", () => {
+    expect(
+      seasonRunRequest(
+        "activity",
+        { from: "2026-12-15", to: "2026-12-16" },
+        false,
+        undefined,
+        "abc123",
+      ),
+    ).toEqual({
+      job: "activity",
+      from: "2026-12-15",
+      to: "2026-12-16",
+      dryRun: false,
+      previewedSettingsVersion: "abc123",
+    });
+    // A preview never carries one.
+    expect(
+      seasonRunRequest(
+        "balances",
+        { day: "2026-12-16" },
+        true,
+        undefined,
+        "abc123",
+      ),
+    ).toEqual({ job: "balances", day: "2026-12-16", dryRun: true });
   });
 
   it("asks for a new preview when the day or the saved program changes", () => {

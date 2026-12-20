@@ -303,7 +303,7 @@ export function pointsProgramRefusal(
     if (timeOf(draft.startAt) !== timeOf(saved.startAt)) {
       return "The season has started: its start (cut-off) can no longer move";
     }
-    if (seasonId !== saved.seasonId) {
+    if (seasonId !== (saved.seasonId ?? "").trim()) {
       return "The season has started: its id can no longer change";
     }
   }
@@ -464,6 +464,8 @@ export function seasonRunRequest(
   params: SeasonRunParams,
   dryRun: boolean,
   draftConfig?: Partial<PointsProgramConfig>,
+  /** A confirm's preview `settingsVersion`: the write is bound to it. */
+  previewedSettingsVersion?: string,
 ): PointsSeasonRunRequest {
   return {
     job,
@@ -473,6 +475,9 @@ export function seasonRunRequest(
     dryRun,
     // Unsaved rates are for previews only: a confirm runs on what is saved.
     ...(dryRun && draftConfig ? { draftConfig } : {}),
+    ...(!dryRun && previewedSettingsVersion
+      ? { previewedSettingsVersion }
+      : {}),
   };
 }
 

@@ -246,18 +246,15 @@ export function withConfigDefaults(
       ...cashback,
       tier1: {
         ...cashback.tier1,
-        monthlyCapEur:
-          cashback.tier1.monthlyCapEur ?? euroCaps.cashback.tier1,
+        monthlyCapEur: cashback.tier1.monthlyCapEur ?? euroCaps.cashback.tier1,
       },
       tier2: {
         ...cashback.tier2,
-        monthlyCapEur:
-          cashback.tier2.monthlyCapEur ?? euroCaps.cashback.tier2,
+        monthlyCapEur: cashback.tier2.monthlyCapEur ?? euroCaps.cashback.tier2,
       },
       tier3: {
         ...cashback.tier3,
-        monthlyCapEur:
-          cashback.tier3.monthlyCapEur ?? euroCaps.cashback.tier3,
+        monthlyCapEur: cashback.tier3.monthlyCapEur ?? euroCaps.cashback.tier3,
       },
     },
     subscriptionDiscount: {
@@ -426,6 +423,13 @@ export interface ConfigEditor {
      * others' Save buttons keep reflecting their own unsaved edits.
      */
     field?: string,
+    /**
+     * The section as the save published it, when that differs from the draft
+     * (trimmed text, numbers parsed): both the draft and the pristine copy take
+     * it, so later checks compare against what is actually stored. Whole
+     * sections only; ignored with `field`.
+     */
+    published?: unknown,
   ) => Promise<void>;
   clearCache: () => Promise<void>;
   refetch: () => Promise<void>;
@@ -494,7 +498,13 @@ export function useConfigEditor(): ConfigEditor {
     (
       section: keyof FullRewardsConfig,
       field: string,
-      value: string | number | boolean | string[] | Record<string, number> | null,
+      value:
+        | string
+        | number
+        | boolean
+        | string[]
+        | Record<string, number>
+        | null,
     ) => {
       setConfig((prev) => {
         if (!prev) return prev;
@@ -567,6 +577,7 @@ export function useConfigEditor(): ConfigEditor {
       data: Record<string, unknown>,
       configKey: keyof FullRewardsConfig,
       field?: string,
+      published?: unknown,
     ) => {
       try {
         setSaving(true);
@@ -588,7 +599,12 @@ export function useConfigEditor(): ConfigEditor {
             JSON.parse(JSON.stringify(value)) as unknown;
 
           if (!field) {
-            return { ...prev, [configKey]: clone(config[configKey]) };
+            return {
+              ...prev,
+              [configKey]: clone(
+                published !== undefined ? published : config[configKey],
+              ),
+            };
           }
 
           const current = config[configKey] as unknown as Record<
@@ -603,6 +619,16 @@ export function useConfigEditor(): ConfigEditor {
             },
           };
         });
+        if (published !== undefined && !field) {
+          setConfig((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  [configKey]: JSON.parse(JSON.stringify(published)) as unknown,
+                }
+              : prev,
+          );
+        }
       } catch (error) {
         console.error(`Failed to save ${section} config:`, error);
         toast.error(`Failed to save ${section} configuration`);

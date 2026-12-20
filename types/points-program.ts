@@ -128,6 +128,11 @@ export interface PointsSeasonRunRequest {
   dryRun: boolean;
   /** Only with `dryRun`: preview unsaved rates. */
   draftConfig?: Partial<PointsProgramConfig>;
+  /**
+   * Only on a confirm: the `settingsVersion` its preview returned. The backend
+   * refuses the write when the stored settings have changed since.
+   */
+  previewedSettingsVersion?: string;
 }
 
 export interface PointsSeasonRunResult {
@@ -149,4 +154,9 @@ export interface PointsSeasonRunResult {
   /** Top 10. */
   top: Array<{ userId: string; walletAddress?: string; points: number }>;
   warnings: string[];
+  /**
+   * The stored settings the run priced with (absent for a draft preview): a
+   * confirm sends it back, so it writes only what the preview showed.
+   */
+  settingsVersion?: string;
 }

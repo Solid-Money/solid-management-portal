@@ -212,12 +212,18 @@ export function ConfigGroup({
 export function FieldHelp({
   children,
   error = false,
+  id,
 }: {
   children: React.ReactNode;
   error?: boolean;
+  /** For a field's `aria-describedby`, so its help or error is read with it. */
+  id?: string;
 }) {
   return (
-    <p className={`mt-1 text-xs ${error ? "text-red-600" : "text-gray-500"}`}>
+    <p
+      id={id}
+      className={`mt-1 text-xs ${error ? "text-red-600" : "text-gray-500"}`}
+    >
       {children}
     </p>
   );

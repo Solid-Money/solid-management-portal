@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -330,11 +330,22 @@ function SeasonJobCard({
   });
   const [lastRun, setLastRun] = useState<LastRun | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // Per card: From and To appear in two cards at once.
+  const fieldId = useId();
+  const dayId = `${fieldId}-day`;
+  const fromId = `${fieldId}-from`;
+  const toId = `${fieldId}-to`;
 
   const today = now === null ? undefined : utcDayKey(now);
   const key = seasonRunKey(job, params, saved);
+  // A confirm is bound to the stored settings its preview priced with: the
+  // backend refuses it if another admin has changed them since.
   const confirmable =
-    !!lastRun && !lastRun.draft && lastRun.result.dryRun && lastRun.key === key;
+    !!lastRun &&
+    !lastRun.draft &&
+    lastRun.result.dryRun &&
+    !!lastRun.result.settingsVersion &&
+    lastRun.key === key;
   const busy = run.isPending;
 
   const refusal = (asDraft: boolean) =>
@@ -373,16 +384,30 @@ function SeasonJobCard({
   const confirm = () => {
     if (!confirmable) return;
     const runKey = key;
-    run.mutate(seasonRunRequest(job, params, false), {
-      onSuccess: (result) => {
-        setConfirmOpen(false);
-        setLastRun({ key: runKey, draft: false, result });
-        toast.success(`${SEASON_JOB_LABELS[job]}: done`, {
-          description: `${count(result.rows)} rows, ${points(result.points)} points for ${count(result.users)} users.`,
-        });
+    run.mutate(
+      seasonRunRequest(
+        job,
+        params,
+        false,
+        undefined,
+        lastRun?.result.settingsVersion,
+      ),
+      {
+        onSuccess: (result) => {
+          setConfirmOpen(false);
+          setLastRun({ key: runKey, draft: false, result });
+          toast.success(`${SEASON_JOB_LABELS[job]}: done`, {
+            description: `${count(result.rows)} rows, ${points(result.points)} points for ${count(result.users)} users.`,
+          });
+        },
+        // The API layer has shown the backend's reason (settings changed since
+        // the preview, among others): nothing was written, so preview again.
+        onError: () => {
+          setConfirmOpen(false);
+          setLastRun(null);
+        },
       },
-      onError: () => setConfirmOpen(false),
-    });
+    );
   };
 
   const setParam = (field: keyof SeasonRunParams, value: string) =>
@@ -407,6 +432,9 @@ function SeasonJobCard({
     } else if (lastRun && lastRun.key !== key) {
       confirmHint =
         "The day, window or saved settings changed since the preview. Preview again.";
+    } else if (lastRun?.result.dryRun && !lastRun.result.settingsVersion) {
+      confirmHint =
+        "The server did not say which settings that preview used, so it cannot be confirmed. Preview again once the backend is updated.";
     } else {
       confirmHint =
         "Preview first: Confirm runs exactly what the preview showed.";
@@ -425,10 +453,14 @@ function SeasonJobCard({
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         {job === "balances" ? (
           <div className="flex flex-col">
-            <label className="mb-1 text-sm font-medium text-gray-700">
+            <label
+              htmlFor={dayId}
+              className="mb-1 text-sm font-medium text-gray-700"
+            >
               Day (UTC)
             </label>
             <input
+              id={dayId}
               type="date"
               value={params.day ?? ""}
               max={today ? addUtcDays(today, -1) : undefined}
@@ -445,10 +477,14 @@ function SeasonJobCard({
         ) : (
           <>
             <div className="flex flex-col">
-              <label className="mb-1 text-sm font-medium text-gray-700">
+              <label
+                htmlFor={fromId}
+                className="mb-1 text-sm font-medium text-gray-700"
+              >
                 From (UTC day)
               </label>
               <input
+                id={fromId}
                 type="date"
                 value={params.from ?? ""}
                 max={params.to || windowMax || undefined}
@@ -459,10 +495,14 @@ function SeasonJobCard({
               <FieldHelp>First day, included.</FieldHelp>
             </div>
             <div className="flex flex-col">
-              <label className="mb-1 text-sm font-medium text-gray-700">
+              <label
+                htmlFor={toId}
+                className="mb-1 text-sm font-medium text-gray-700"
+              >
                 To (UTC day)
               </label>
               <input
+                id={toId}
                 type="date"
                 value={params.to ?? ""}
                 min={params.from || undefined}

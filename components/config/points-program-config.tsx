@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, Save, Trophy } from "lucide-react";
 import { toast } from "sonner";
@@ -86,6 +86,10 @@ export default function PointsProgramConfigSection({
   const queryClient = useQueryClient();
   const now = useMinuteClock();
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const startId = useId();
+  const startHelpId = useId();
+  const endId = useId();
+  const endHelpId = useId();
 
   if (!config) return null;
 
@@ -141,11 +145,16 @@ export default function PointsProgramConfigSection({
   const save = async () => {
     if (!program) return;
     setConfirmOpen(false);
+    // The baseline takes the program as published (trimmed id and name,
+    // numbers parsed), so a later save compares against what is stored.
+    const payload = pointsProgramPayload(program);
     await saveSection(
       "Points Season 2",
       "points-program",
-      pointsProgramPayload(program) as unknown as Record<string, unknown>,
+      payload as unknown as Record<string, unknown>,
       "pointsProgram",
+      undefined,
+      payload,
     );
     // Live / scheduled and the first balance day follow the saved program.
     void queryClient.invalidateQueries({ queryKey: POINTS_SEASON_KEYS.status });
@@ -242,11 +251,16 @@ export default function PointsProgramConfigSection({
                 <FieldHelp>Shown in the app.</FieldHelp>
               </div>
               <div className="flex flex-col">
-                <label className="mb-1 text-sm font-medium text-gray-700">
+                <label
+                  htmlFor={startId}
+                  className="mb-1 text-sm font-medium text-gray-700"
+                >
                   Start / cut-off (UTC)
                   <InfoTooltip text="Typed and shown in UTC, not your local time. Hourly holding and card-balance points stop here and daily balance points start from the first full UTC day after it." />
                 </label>
                 <input
+                  id={startId}
+                  aria-describedby={startHelpId}
                   type="datetime-local"
                   value={isoToUtcInput(program.startAt)}
                   onChange={(event) =>
@@ -259,7 +273,7 @@ export default function PointsProgramConfigSection({
                   disabled={saving || started}
                   className={INPUT_CLASS}
                 />
-                <FieldHelp>
+                <FieldHelp id={startHelpId}>
                   {started
                     ? "The season has started: the cut-off can no longer move."
                     : program.startAt
@@ -268,11 +282,17 @@ export default function PointsProgramConfigSection({
                 </FieldHelp>
               </div>
               <div className="flex flex-col">
-                <label className="mb-1 text-sm font-medium text-gray-700">
+                <label
+                  htmlFor={endId}
+                  className="mb-1 text-sm font-medium text-gray-700"
+                >
                   End (UTC)
                   <InfoTooltip text="Optional. Season 2 stops earning at this moment. Leave empty for no end." />
                 </label>
                 <input
+                  id={endId}
+                  aria-invalid={endBeforeStart || undefined}
+                  aria-describedby={endHelpId}
                   type="datetime-local"
                   value={isoToUtcInput(program.endAt)}
                   onChange={(event) =>
@@ -285,7 +305,7 @@ export default function PointsProgramConfigSection({
                   disabled={saving}
                   className={INPUT_CLASS}
                 />
-                <FieldHelp error={endBeforeStart}>
+                <FieldHelp id={endHelpId} error={endBeforeStart}>
                   {endBeforeStart
                     ? "Must be after the start."
                     : program.endAt
