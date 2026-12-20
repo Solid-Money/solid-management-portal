@@ -38,6 +38,8 @@ const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
     card_issued: { label: "Card issued", variant: "info" },
     card_canceled: { label: "Card canceled", variant: "danger" },
     card_relinked: { label: "Card re-linked", variant: "info" },
+    card_country_exception_granted: { label: "Country exception granted", variant: "success" },
+    card_country_exception_revoked: { label: "Country exception revoked", variant: "warning" },
     card_activation_failure_cleared: {
       label: "Card error cleared",
       variant: "info",
@@ -146,9 +148,25 @@ const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
       label: "Cashback restored after partial refund",
       variant: "info",
     },
+    cashback_stuck_send_closed: {
+      label: "Stuck cashback closed as paid",
+      variant: "success",
+    },
+    cashback_stuck_send_released: {
+      label: "Stuck cashback released to pay again",
+      variant: "info",
+    },
     kyc_verification_reset: {
       label: "KYC verification reset",
       variant: "warning",
+    },
+    sumsub_check_linked: {
+      label: "Existing Sumsub check linked",
+      variant: "info",
+    },
+    wirex_kyc_rechecked: {
+      label: "Wirex status re-checked",
+      variant: "info",
     },
     virtual_account_onboarding_retried: {
       label: "Virtual account resubmitted",
@@ -465,6 +483,32 @@ function detailFor(entry: AdminAuditEntry): string | null {
     return [
       `${count} row${count === 1 ? "" : "s"} back in the payout queue`,
       typeof usd === "number" && usd > 0 ? `about ${formatUsd(usd)}` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+
+  if (entry.action === "cashback_stuck_send_closed") {
+    const merchant = entry.metadata?.merchantName;
+    const sent = entry.metadata?.sentAmount;
+    const token = entry.metadata?.token;
+    const txHash = entry.metadata?.txHash;
+    return [
+      typeof merchant === "string" ? merchant : null,
+      typeof sent === "string"
+        ? `${sent}${typeof token === "string" ? ` ${token}` : ""} sent`
+        : null,
+      typeof txHash === "string" ? `tx ${txHash.slice(0, 10)}…` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+
+  if (entry.action === "cashback_stuck_send_released") {
+    const merchant = entry.metadata?.merchantName;
+    return [
+      typeof merchant === "string" ? merchant : null,
+      "no transfer went out; back in the payout queue",
     ]
       .filter(Boolean)
       .join(" · ");

@@ -35,6 +35,7 @@ import { CopyableValue } from "@/components/ui/copy-button";
 import FreezeCardDialog from "@/components/user/freeze-card-dialog";
 import IssueCardDialog from "@/components/user/issue-card-dialog";
 import RelinkCardDialog from "@/components/user/relink-card-dialog";
+import CardCountryException from "@/components/user/card-country-exception";
 import ClearActivationFailureDialog from "@/components/user/clear-activation-failure-dialog";
 import UnblockCardSpendDialog from "@/components/user/unblock-card-spend-dialog";
 import LiftClosureBlockDialog from "@/components/user/lift-closure-block-dialog";
@@ -387,6 +388,8 @@ const ACTION_LABELS: Record<
   card_issued: { label: "New card issued", variant: "info" },
   card_canceled: { label: "Card canceled", variant: "danger" },
   card_relinked: { label: "Card re-linked", variant: "info" },
+  card_country_exception_granted: { label: "Country exception granted", variant: "success" },
+  card_country_exception_revoked: { label: "Country exception revoked", variant: "warning" },
   card_activation_failure_cleared: { label: "Card error cleared", variant: "info" },
   card_spend_closure_block_lifted: {
     label: "Leftover closure block lifted",
@@ -474,6 +477,17 @@ function CardAuditHistory({ userId }: { userId: string }) {
                 {cardIds}
               </span>
             )}
+            {(entry.action === "card_country_exception_granted" ||
+              entry.action === "card_country_exception_revoked") &&
+              typeof entry.metadata?.countryCode === "string" && (
+                <span className="text-gray-600">
+                  Wirex · {entry.metadata.countryCode}
+                  {entry.action === "card_country_exception_granted" &&
+                    typeof entry.metadata.expiresAt === "string" &&
+                    ` · Valid until ${formatDateTime(entry.metadata.expiresAt)}`}
+                  {entry.metadata.clearCountryError === true && " · Country error cleared"}
+                </span>
+              )}
             {entry.reason && (
               <span className="text-gray-600">“{entry.reason}”</span>
             )}
@@ -660,6 +674,10 @@ export default function UserCardPanel({
 
             <FreezeExplanation card={card} />
           </>
+        )}
+
+        {!isLoading && (
+          <CardCountryException key={userId} userId={userId} username={username} />
         )}
 
         {/* Outside the has-card branch: a card that was canceled and never

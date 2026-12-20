@@ -8,6 +8,9 @@ export const REVENUE_COLORS = {
   memberships: OVERVIEW_ACCENT,
   membershipsLight: "#9a9aec",
   everyday: "#1f9aa8",
+  /** The card FX margin when it earns, and when Solid pays the difference. */
+  cardFx: "#6b7280",
+  loss: "#dc6b6b",
 } as const;
 
 /** Parts of a split bar, strongest first. */

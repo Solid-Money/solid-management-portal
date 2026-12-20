@@ -1,42 +1,9 @@
 /**
- * How the inbox gets an agent's attention when a case needs a human: a short
- * chime, and a browser notification while the tab is in the background.
- * Neither carries customer content — the socket event has none to give.
+ * How the inbox gets an agent's attention when a case needs a human: a
+ * browser notification while the tab is in the background, for agents who
+ * turned alerts on. It carries no customer content (the socket event has none
+ * to give) and the admin plays no sound of its own.
  */
-
-let audio: AudioContext | null = null;
-let lastChime = 0;
-
-/** Two soft notes; at most one chime every few seconds, however busy the queue. */
-export function playSupportChime(): void {
-  if (typeof window === "undefined") return;
-  const now = Date.now();
-  if (now - lastChime < 4_000) return;
-  lastChime = now;
-  try {
-    const Context =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Context) return;
-    audio ??= new Context();
-    const start = audio.currentTime;
-    [880, 1320].forEach((frequency, index) => {
-      const oscillator = audio!.createOscillator();
-      const gain = audio!.createGain();
-      oscillator.type = "sine";
-      oscillator.frequency.value = frequency;
-      const at = start + index * 0.14;
-      gain.gain.setValueAtTime(0.0001, at);
-      gain.gain.exponentialRampToValueAtTime(0.18, at + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.25);
-      oscillator.connect(gain).connect(audio!.destination);
-      oscillator.start(at);
-      oscillator.stop(at + 0.26);
-    });
-  } catch {
-    // Browsers block audio until the page has had a click; the badge still updates.
-  }
-}
 
 export type SupportNotificationPermission = NotificationPermission | "unsupported";
 

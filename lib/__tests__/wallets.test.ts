@@ -85,6 +85,60 @@ describe("soEUR on a chain row", () => {
   });
 });
 
+describe("FUSE on a chain row", () => {
+  /** The Cashback Asset Payout Wallet's Base row: ETH gas, USDC and FUSE. */
+  const claimsRow: ChainBalance = {
+    ...baseRow,
+    usdcBalance: "900",
+    usdcThreshold: "1000",
+    usdcStatus: "OK",
+    usdcAddress: "0xusdc",
+    soEurBalance: undefined,
+    soEurThreshold: undefined,
+    soEurStatus: undefined,
+    soEurAddress: undefined,
+    fuseBalance: "0.0",
+    fuseThreshold: "150000",
+    fuseStatus: "CRITICAL",
+    fuseAddress: "0xfuse",
+    percents: { FUSE: 0 },
+    needsTopUp: true,
+  };
+
+  it("is a tracked asset", () => {
+    expect(WALLET_ASSETS).toContain("FUSE");
+  });
+
+  it("reads balance, threshold, status and token from the FUSE fields", () => {
+    expect(readChainAsset(claimsRow, "FUSE")).toEqual({
+      asset: "FUSE",
+      label: "FUSE",
+      balance: "0.0",
+      threshold: "150000",
+      status: "CRITICAL",
+      tokenAddress: "0xfuse",
+    });
+  });
+
+  it("is listed after the wallet's gas and USDC, and is red when empty", () => {
+    expect(monitoredAssets(claimsRow).map((reading) => reading.asset)).toEqual([
+      "gas",
+      "USDC",
+      "FUSE",
+    ]);
+    expect(percentOf(claimsRow, readChainAsset(claimsRow, "FUSE"))).toBe(0);
+    expect(topUpAmount(readChainAsset(claimsRow, "FUSE"))).toBe(150000);
+  });
+
+  it("is not monitored on a row from a backend that does not send it", () => {
+    expect(readChainAsset(baseRow, "FUSE").status).toBe("N/A");
+    expect(monitoredAssets(baseRow).map((reading) => reading.asset)).toEqual([
+      "gas",
+      "soEUR",
+    ]);
+  });
+});
+
 describe("a token's level", () => {
   it("takes the backend's percent when it sends one", () => {
     const row = { ...baseRow, percents: { soEUR: 12.5 } };
