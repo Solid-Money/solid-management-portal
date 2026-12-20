@@ -1645,15 +1645,40 @@ export interface PointsEarningConfig {
   holdingCorrectionPreviewTtlHours: number;
   /** Whether points a correction credits count toward referral rewards. */
   holdingCorrectionEarnsReferralRewards: boolean;
+  /**
+   * Whether the daily run finds savers never paid holding points from
+   * accounts-service: every user the balance snapshot measured savings for,
+   * on any chain, however the savings got there (deposit, Base, cashback).
+   */
+  holdingFundsDiscoveryAccountsEnabled: boolean;
+  /** Whether that route lists only users who opted in to rewards. */
+  holdingFundsDiscoveryOptedInOnly: boolean;
+  /** Whether the daily run also finds savers from vault deposit subgraphs. */
+  holdingFundsDiscoverySubgraphEnabled: boolean;
+  /**
+   * Hours before now a newly found saver's first award may start; older
+   * unpaid hours are the backfill's to pay, from share history.
+   */
+  holdingFundsFirstAccrualLookbackHours: number;
+  /** Hours between the backfill's samples of each saver's share history. */
+  holdingBackfillSampleIntervalHours: number;
+  /** Hours a backfill preview can be confirmed for. */
+  holdingBackfillPreviewTtlHours: number;
+  /** Whether points a backfill credits count toward referral rewards. */
+  holdingBackfillEarnsReferralRewards: boolean;
 }
 
-/** The savings vaults, as the rewards config names them. */
+/**
+ * The savings vaults, as the rewards config names them. `soFuseLocked` is
+ * soFUSE locked in the tier lock: it has left the Safe, but is still saved.
+ */
 export type HoldingPointsVaultKey =
   | "soUsd"
   | "soEth"
   | "soFuse"
   | "soEur"
-  | "soBtc";
+  | "soBtc"
+  | "soFuseLocked";
 
 // --- Holding points correction ----------------------------------------------
 
@@ -1734,6 +1759,88 @@ export interface StartHoldingCorrection {
   reason: string;
   from: string;
   to: string;
+  userIds?: string[];
+}
+
+// --- Missed holding points backfill -----------------------------------------
+
+/** Who a backfill looks at. */
+export type HoldingBackfillAudience = "savers" | "all_opted_in" | "named";
+
+export type HoldingBackfillRunStatus = HoldingCorrectionRunStatus;
+
+export interface HoldingBackfillRun {
+  id: string;
+  status: HoldingBackfillRunStatus;
+  startedBy: string;
+  reason: string;
+  startedAt: string;
+  finishedAt: string | null;
+  /** Hours in [from, to] since each user's opt-in are looked at. */
+  from: string;
+  to: string;
+  audience: HoldingBackfillAudience;
+  userIds: string[] | null;
+  settings: {
+    sampleIntervalHours: number;
+    previewTtlHours: number;
+    multiplier: number;
+    pointsPerDollarPerHour: number;
+    countedVaults: HoldingPointsVaultKey[];
+  };
+  usersTotal: number;
+  usersProcessed: number;
+  /** Users left alone, by why. */
+  skips: Record<string, number>;
+  unreadable: Array<{ userId: string; username: string; error: string }>;
+  itemsOwed: number;
+  usersOwed: number;
+  pointsOwed: number;
+  hoursOwed: number;
+  expiresAt: string | null;
+  /** Whether a confirm would be accepted now. */
+  confirmable: boolean;
+  confirmedBy: string | null;
+  confirmStartedAt: string | null;
+  confirmedAt: string | null;
+  itemsCredited: number;
+  pointsCredited: number;
+  /** Gaps something else paid by the time they were confirmed. */
+  itemsAlreadyCovered: number;
+  /** Points previewed but not credited: hours paid since the preview. */
+  pointsTrimmed: number;
+  error: string | null;
+}
+
+/** One unpaid stretch of one user's hours. */
+export interface HoldingBackfillItem {
+  id: string;
+  userId: string;
+  username: string;
+  gapStart: string;
+  gapEnd: string;
+  /** Hours in the gap that held something counted. */
+  hours: number;
+  minUsd: number;
+  maxUsd: number;
+  points: number;
+  status: "pending" | "credited" | "already_covered";
+  creditedPoints: number | null;
+  creditedRewardId: string | null;
+}
+
+export interface HoldingBackfillItemPage {
+  items: HoldingBackfillItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface StartHoldingBackfill {
+  reason: string;
+  from: string;
+  to: string;
+  audience?: Exclude<HoldingBackfillAudience, "named">;
   userIds?: string[];
 }
 

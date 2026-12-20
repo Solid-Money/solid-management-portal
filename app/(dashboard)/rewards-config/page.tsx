@@ -9,6 +9,7 @@ import {
   CreditCard,
   History,
   Eye,
+  HandCoins,
   Gift,
   KeyRound,
   Mail,
@@ -39,6 +40,7 @@ import CashbackBandsConfigSection, {
 import ReferralV4ConfigSection from "@/components/config/referral-v4-config";
 import TierBalanceConfigSection from "@/components/config/tier-balance-config";
 import { HoldingPointsCorrectionSection } from "@/components/config/holding-points-correction";
+import { HoldingPointsBackfillSection } from "@/components/config/holding-points-backfill";
 import TierEmailModal from "@/components/tier-email-modal";
 import TierUsersModal from "@/components/tier-users-modal";
 import {
@@ -57,6 +59,7 @@ import {
   HOLDING_POINTS_VAULTS,
   pointsConfigChanges,
   pointsConfigError,
+  pointsConfigWarning,
   toggleVault,
 } from "@/lib/holding-points";
 import {
@@ -587,6 +590,23 @@ export default function RewardsConfigPage() {
         ),
         holdingCorrectionEarnsReferralRewards:
           config.points.holdingCorrectionEarnsReferralRewards,
+        holdingFundsDiscoveryAccountsEnabled:
+          config.points.holdingFundsDiscoveryAccountsEnabled,
+        holdingFundsDiscoveryOptedInOnly:
+          config.points.holdingFundsDiscoveryOptedInOnly,
+        holdingFundsDiscoverySubgraphEnabled:
+          config.points.holdingFundsDiscoverySubgraphEnabled,
+        holdingFundsFirstAccrualLookbackHours: Number(
+          config.points.holdingFundsFirstAccrualLookbackHours,
+        ),
+        holdingBackfillSampleIntervalHours: Number(
+          config.points.holdingBackfillSampleIntervalHours,
+        ),
+        holdingBackfillPreviewTtlHours: Number(
+          config.points.holdingBackfillPreviewTtlHours,
+        ),
+        holdingBackfillEarnsReferralRewards:
+          config.points.holdingBackfillEarnsReferralRewards,
       },
       "points",
     );
@@ -596,6 +616,7 @@ export default function RewardsConfigPage() {
     ? pointsConfigChanges(savedConfig?.points, config.points)
     : [];
   const pointsProblem = config ? pointsConfigError(config.points) : null;
+  const pointsWarning = config ? pointsConfigWarning(config.points) : null;
 
   const saveYieldBoostConfig = async () => {
     if (!config) return;
@@ -1019,7 +1040,7 @@ export default function RewardsConfigPage() {
             >
               <div className="text-sm font-medium text-gray-700">
                 Vaults that earn holding points
-                <InfoTooltip text="Savings in these vaults earn holding points, each valued at its vault rate on Ethereum, Fuse and Base." />
+                <InfoTooltip text="Savings in these vaults earn holding points, each valued at its vault rate on Ethereum, Fuse and Base. Locked soFUSE is soFUSE locked in the tier lock: it has left the Safe, but is still saved." />
               </div>
               <div className="mt-3 flex flex-wrap gap-4">
                 {HOLDING_POINTS_VAULTS.map((vault) => (
@@ -1133,8 +1154,141 @@ export default function RewardsConfigPage() {
             </div>
           </div>
 
+          <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
+            <div
+              className={`p-4 rounded-lg border-2 transition-all ${config.points.holdingFundsEnabled ? "border-indigo-100 bg-white shadow-sm" : "border-gray-200 bg-gray-50 opacity-75"}`}
+            >
+              <div className="text-sm font-medium text-gray-700">
+                Finding new savers
+                <InfoTooltip text="How the daily run finds savers who have never been paid holding points, and how far back their first award pays." />
+              </div>
+              <div className="mt-3 space-y-3">
+                <ToggleField
+                  label="From measured savings"
+                  value={config.points.holdingFundsDiscoveryAccountsEnabled}
+                  disabled={!config.points.holdingFundsEnabled}
+                  onChange={(v) =>
+                    updateConfig(
+                      "points",
+                      "holdingFundsDiscoveryAccountsEnabled",
+                      v,
+                    )
+                  }
+                  tooltip="Every user the balance snapshot measured savings for — in the Safe on any chain, or soFUSE locked for a tier — however the savings got there: a deposit, a bridge to Base, or cashback. Without this, savers who never made a vault deposit are never paid."
+                />
+                <ToggleField
+                  label="Opted-in users only"
+                  value={config.points.holdingFundsDiscoveryOptedInOnly}
+                  disabled={
+                    !config.points.holdingFundsEnabled ||
+                    !config.points.holdingFundsDiscoveryAccountsEnabled
+                  }
+                  onChange={(v) =>
+                    updateConfig(
+                      "points",
+                      "holdingFundsDiscoveryOptedInOnly",
+                      v,
+                    )
+                  }
+                  tooltip="When on, measured savings only start paying for users who opted in to rewards, and never before their opt-in."
+                />
+                <ToggleField
+                  label="From vault deposits"
+                  value={config.points.holdingFundsDiscoverySubgraphEnabled}
+                  disabled={!config.points.holdingFundsEnabled}
+                  onChange={(v) =>
+                    updateConfig(
+                      "points",
+                      "holdingFundsDiscoverySubgraphEnabled",
+                      v,
+                    )
+                  }
+                  tooltip="The old route: users with a vault deposit on an indexed subgraph. A user found both ways is paid once."
+                />
+                <InputField
+                  label="First award pays back up to"
+                  value={config.points.holdingFundsFirstAccrualLookbackHours}
+                  onChange={(v) =>
+                    handleNumericUpdate(
+                      "points",
+                      "holdingFundsFirstAccrualLookbackHours",
+                      v,
+                    )
+                  }
+                  type="number"
+                  suffix="hours"
+                  step="1"
+                  min={1}
+                  max={168}
+                  disabled={!config.points.holdingFundsEnabled}
+                  tooltip="A saver found from measured savings is first paid on today's balance for at most this many hours, and never before their opt-in. Older unpaid hours are paid exactly, from share history, by the backfill below."
+                />
+              </div>
+            </div>
+
+            <div className="p-4 rounded-lg border-2 border-indigo-100 bg-white shadow-sm">
+              <div className="text-sm font-medium text-gray-700">
+                Missed holding points backfill
+                <InfoTooltip text="Settings for the backfill below, which pays the hours since each saver opted in that no holding award paid." />
+              </div>
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <InputField
+                  label="Sample share history every"
+                  value={config.points.holdingBackfillSampleIntervalHours}
+                  onChange={(v) =>
+                    handleNumericUpdate(
+                      "points",
+                      "holdingBackfillSampleIntervalHours",
+                      v,
+                    )
+                  }
+                  type="number"
+                  suffix="hours"
+                  step="1"
+                  min={1}
+                  max={24}
+                  tooltip="The backfill values each saver's vaults at this interval through every unpaid stretch, and pays each interval on the lower of its two ends, so a deposit pays from the next sample and a withdrawal stops paying at the one before. Shorter is closer to what was held, and slower to preview."
+                />
+                <InputField
+                  label="Preview can be confirmed for"
+                  value={config.points.holdingBackfillPreviewTtlHours}
+                  onChange={(v) =>
+                    handleNumericUpdate(
+                      "points",
+                      "holdingBackfillPreviewTtlHours",
+                      v,
+                    )
+                  }
+                  type="number"
+                  suffix="hours"
+                  step="1"
+                  min={1}
+                  max={168}
+                  tooltip="After this a preview expires and must be run again before anything is credited."
+                />
+              </div>
+              <div className="mt-4">
+                <ToggleField
+                  label="Backfills count toward referral rewards"
+                  value={config.points.holdingBackfillEarnsReferralRewards}
+                  onChange={(v) =>
+                    updateConfig(
+                      "points",
+                      "holdingBackfillEarnsReferralRewards",
+                      v,
+                    )
+                  }
+                  tooltip="When on, a referrer earns their share and boosts on the points a backfill credits, as on any other points the friend earns."
+                />
+              </div>
+            </div>
+          </div>
+
           {pointsProblem && hasChanges("points") ? (
             <p className="mt-3 text-sm text-red-700">{pointsProblem}</p>
+          ) : null}
+          {pointsWarning ? (
+            <p className="mt-3 text-sm text-amber-700">{pointsWarning}</p>
           ) : null}
           <button
             onClick={() => setReviewingPoints(true)}
@@ -1157,6 +1311,9 @@ export default function RewardsConfigPage() {
             message={
               <div className="space-y-3 text-sm">
                 <p>These take effect at the next points run.</p>
+                {pointsWarning ? (
+                  <p className="text-amber-700">{pointsWarning}</p>
+                ) : null}
                 <ul className="space-y-1">
                   {pointsChanges.map((change) => (
                     <li key={change.label}>
@@ -1180,6 +1337,16 @@ export default function RewardsConfigPage() {
           icon={<History className="h-5 w-5 text-indigo-600" />}
         >
           <HoldingPointsCorrectionSection />
+        </ConfigSection>
+
+        {/* Missed holding points backfill */}
+        <ConfigSection
+          id="holding-points-backfill"
+          title="Missed holding points backfill"
+          description="Preview and credit the holding points savers were never paid"
+          icon={<HandCoins className="h-5 w-5 text-indigo-600" />}
+        >
+          <HoldingPointsBackfillSection />
         </ConfigSection>
 
         {/* Referral System */}

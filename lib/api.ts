@@ -113,6 +113,9 @@ import {
   HoldingCorrectionItemPage,
   HoldingCorrectionRun,
   StartHoldingCorrection,
+  HoldingBackfillItemPage,
+  HoldingBackfillRun,
+  StartHoldingBackfill,
 } from "@/types";
 
 declare module "axios" {
@@ -1862,4 +1865,42 @@ export const startHoldingCorrection = (body: StartHoldingCorrection) =>
 export const confirmHoldingCorrection = (runId: string) =>
   api.post<{ data: HoldingCorrectionRun }>(
     `${HOLDING_CORRECTIONS}/${runId}/confirm`,
+  );
+
+// --- Config → Rewards: Missed holding points backfill ----------------------
+
+const HOLDING_BACKFILLS = "/admin/v1/points/holding-backfills";
+
+/** Recent missed holding points backfills, newest first. */
+export const listHoldingBackfills = () =>
+  api.get<{ data: HoldingBackfillRun[] }>(HOLDING_BACKFILLS);
+
+export const getHoldingBackfill = (runId: string) =>
+  api.get<{ data: HoldingBackfillRun }>(`${HOLDING_BACKFILLS}/${runId}`);
+
+/** The unpaid gaps a backfill found, most points first. */
+export const getHoldingBackfillItems = (
+  runId: string,
+  params: { page: number; pageSize: number },
+) =>
+  api.get<{ data: HoldingBackfillItemPage }>(
+    `${HOLDING_BACKFILLS}/${runId}/items`,
+    { params },
+  );
+
+/**
+ * Start a preview: the hours since each saver opted in that no holding award
+ * paid, valued from share history. Runs in the background and credits
+ * nothing; poll the run.
+ */
+export const startHoldingBackfill = (body: StartHoldingBackfill) =>
+  api.post<{ data: HoldingBackfillRun }>(`${HOLDING_BACKFILLS}/preview`, body);
+
+/**
+ * Credit a ready preview, each gap at most once. The admin identity comes
+ * from the Firebase token server-side.
+ */
+export const confirmHoldingBackfill = (runId: string) =>
+  api.post<{ data: HoldingBackfillRun }>(
+    `${HOLDING_BACKFILLS}/${runId}/confirm`,
   );
