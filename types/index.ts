@@ -1,3 +1,4 @@
+import type { PointsProgramConfig } from "@/types/points-program";
 import type { ReferralV4Config } from "@/types/referral-v4";
 
 export interface User {
@@ -2026,6 +2027,11 @@ export interface FullRewardsConfig {
   productFees: ProductFeesConfig;
   tierMembership: TierMembershipConfig;
   yieldBoost: YieldBoostConfig;
+  /**
+   * Points Season 2. Absent from a backend that predates it, in which case its
+   * section shows as not available yet.
+   */
+  pointsProgram?: PointsProgramConfig;
 }
 
 /**
