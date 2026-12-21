@@ -47,7 +47,7 @@ export function CreditBookView() {
 
   return (
     <div className="space-y-6">
-      <SourcesNotice sources={overview.data?.sources} />
+      <SourcesNotice sources={[overview.data?.sources, series.data?.sources]} />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         <AnalyticsKpiCard

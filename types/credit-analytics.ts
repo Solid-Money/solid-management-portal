@@ -206,10 +206,20 @@ export interface CreditUsersResponse {
   cohorts: {
     /** Safes whose mode allows credit now, whether or not they used it. */
     credit: CreditCohortStats;
-    /** Safes in Debit mode that spent in the window. */
+    /**
+     * Safes in Debit mode that spent in the window. A spender on a chain whose
+     * snapshot failed is left out: its mode there is unknown.
+     */
     cash: CreditCohortStats;
   };
+  /** Per core: the snapshot's status and the window read's, the worse of the two. */
   sources: CreditSourceStatus[];
+  /**
+   * Whether Safes were matched to users. When false, `userId` and `username`
+   * are null on every row they could not be read for, not because the Safe has
+   * no user: `error` says which lookup failed.
+   */
+  identity: { ok: boolean; error: string | null };
 }
 
 // ---------------------------------------------------------------------------

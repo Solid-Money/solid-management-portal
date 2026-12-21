@@ -27,7 +27,7 @@ const AXIS_TICK = { fontSize: 11, fill: "#6b7280" };
 
 const PRICE_SOURCE_LABELS = {
   provider: "Price provider",
-  last_spend: "Last spend (provider read failed)",
+  last_spend: "Last spend (the provider gave no price)",
   none: "No price",
 } as const;
 
@@ -59,7 +59,7 @@ export function CreditTokensView() {
 
   return (
     <div className="space-y-6">
-      <SourcesNotice sources={overview.data?.sources ?? tokens.data?.sources} />
+      <SourcesNotice sources={[overview.data?.sources, tokens.data?.sources]} />
 
       <Panel
         title="Collateral in escrow"
@@ -81,7 +81,9 @@ export function CreditTokensView() {
                   <th className="pb-2 text-right font-medium">Amount</th>
                   <th className="pb-2 text-right font-medium">Price</th>
                   <th className="pb-2 text-right font-medium">Value</th>
-                  <th className="pb-2 text-right font-medium">Share</th>
+                  <th className="pb-2 text-right font-medium" title="Of the collateral that has a price; unpriced tokens are left out">
+                    Share of priced value
+                  </th>
                   <th className="pb-2 text-right font-medium">Holders</th>
                 </tr>
               </thead>
@@ -98,8 +100,10 @@ export function CreditTokensView() {
                       title={PRICE_SOURCE_LABELS[t.priceSource]}
                     >
                       {t.priceUsd != null ? formatUsd(t.priceUsd, t.priceUsd < 10 ? 4 : 2) : "—"}
-                      {t.priceSource !== "provider" ? (
+                      {t.priceSource === "last_spend" ? (
                         <span className="ml-1 text-amber-600">*</span>
+                      ) : t.priceSource === "none" ? (
+                        <span className="ml-1 text-amber-600">†</span>
                       ) : !t.priceUsable ? (
                         <span className="ml-1 text-red-600" title="The provider marks this price unusable">
                           !
@@ -120,7 +124,9 @@ export function CreditTokensView() {
               </tbody>
             </table>
             <p className="mt-3 text-xs text-gray-400">
-              * the provider read failed, so the price is the last one the core spent this token at.
+              * the provider gave no price, so this is the last price the core spent this token at.
+              † no price: the provider gave none and the core has never spent this token, so its value is
+              unknown and left out of the shares.
               ! the provider marks the price unusable, so it backs no new credit.
             </p>
           </div>

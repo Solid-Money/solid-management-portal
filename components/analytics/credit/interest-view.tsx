@@ -15,7 +15,11 @@ import {
 import { AnalyticsKpiCard } from "@/components/analytics/kpi-card";
 import { Panel } from "@/components/analytics/panel";
 import { EmptyPanel, formatDay, formatPercent } from "@/components/analytics/card/card-shared";
-import { SourcesNotice, useCreditRange } from "@/components/analytics/credit/credit-shared";
+import {
+  SourcesNotice,
+  loadFailure,
+  useCreditRange,
+} from "@/components/analytics/credit/credit-shared";
 import { useCreditOverview, useCreditSeries } from "@/hooks/use-credit-analytics";
 import { formatUsd } from "@/lib/utils";
 import { CREDIT_COLORS } from "@/types/credit-analytics";
@@ -34,6 +38,8 @@ export function CreditInterestView() {
   const { queryString, scope } = useCreditRange();
   const series = useCreditSeries(queryString());
   const totals = overview.data?.totals;
+  // The overview feeds only the KPI cards here, so its failure shows on them.
+  const overviewFailed = loadFailure(overview);
   const days = useMemo(() => series.data?.days ?? [], [series.data]);
 
   const windowInterest = days.reduce((acc, d) => acc + d.interestAccruedUsd, 0);
@@ -43,13 +49,17 @@ export function CreditInterestView() {
 
   return (
     <div className="space-y-6">
-      <SourcesNotice sources={overview.data?.sources ?? series.data?.sources} />
+      <SourcesNotice sources={[overview.data?.sources, series.data?.sources]} />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         <AnalyticsKpiCard
           title="Interest accrued, lifetime"
-          value={totals ? formatUsd(totals.interestAccruedUsd) : undefined}
-          scope="Every dollar of interest the book has accrued, to now"
+          value={totals ? formatUsd(totals.interestAccruedUsd) : overviewFailed ? "—" : undefined}
+          scope={
+            overviewFailed
+              ? `Could not load: ${overviewFailed}`
+              : "Every dollar of interest the book has accrued, to now"
+          }
           source="on-chain"
           updatedAt={overview.data?.asOf}
         />
@@ -61,8 +71,12 @@ export function CreditInterestView() {
         />
         <AnalyticsKpiCard
           title="Unpaid interest"
-          value={totals ? formatUsd(totals.unpaidInterestUsd) : undefined}
-          scope="Accrued and still owed, on top of principal"
+          value={totals ? formatUsd(totals.unpaidInterestUsd) : overviewFailed ? "—" : undefined}
+          scope={
+            overviewFailed
+              ? `Could not load: ${overviewFailed}`
+              : "Accrued and still owed, on top of principal"
+          }
           source="on-chain"
           updatedAt={overview.data?.asOf}
         />

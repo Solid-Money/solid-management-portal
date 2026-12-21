@@ -75,7 +75,7 @@ export function CreditSpendingView() {
 
   return (
     <div className="space-y-6">
-      <SourcesNotice sources={data?.sources} />
+      <SourcesNotice sources={[data?.sources]} />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         <AnalyticsKpiCard
@@ -215,7 +215,7 @@ export function CreditSpendingView() {
 
         <Panel
           title="Spenders per day"
-          question="How many Safes spend on each path each day?"
+          question="How many Safes spend on each path each day? Summed per core: a Safe that spends on two cores in a day counts twice."
           source="on-chain"
           isLoading={isLoading}
           error={error}

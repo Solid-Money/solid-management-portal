@@ -36,25 +36,56 @@ export function useCreditRange() {
   };
 }
 
+/** Higher is worse: a core left out beats one with errors beats one behind. */
+function severity(source: CreditSourceStatus): number {
+  if (!source.ok) return 3;
+  if (source.hasIndexingErrors) return 2;
+  return source.lagSeconds != null && source.lagSeconds > STALE_AFTER_SECONDS ? 1 : 0;
+}
+
+function problemLine(source: CreditSourceStatus): string | null {
+  const label = CREDIT_CORE_LABELS[source.core];
+  switch (severity(source)) {
+    case 3:
+      return `${label}: not included (${source.error ?? "unavailable"})`;
+    case 2:
+      return `${label}: the subgraph has indexing errors`;
+    case 1:
+      return `${label}: indexed up to ${Math.round((source.lagSeconds ?? 0) / 60)} min ago`;
+    default:
+      return null;
+  }
+}
+
 /**
  * Which cores' figures are missing or stale.
  *
  * Every figure on the tab is summed across cores, so a chain whose subgraph is
  * down would silently shrink the totals. This says which cores are left out,
  * and renders nothing when all are current.
+ *
+ * Takes the sources of every request the view renders: they refresh on their
+ * own schedules, so one can have reached a core the other could not. Each core
+ * is reported once, at its worst status across them.
  */
-export function SourcesNotice({ sources }: { sources?: CreditSourceStatus[] }) {
-  if (!sources) return null;
-  const problems = sources
-    .map((source) => {
-      const label = CREDIT_CORE_LABELS[source.core];
-      if (!source.ok) return `${label}: not included (${source.error ?? "unavailable"})`;
-      if (source.hasIndexingErrors) return `${label}: the subgraph has indexing errors`;
-      if (source.lagSeconds != null && source.lagSeconds > STALE_AFTER_SECONDS) {
-        return `${label}: indexed up to ${Math.round(source.lagSeconds / 60)} min ago`;
-      }
-      return null;
-    })
+export function SourcesNotice({
+  sources,
+}: {
+  sources: Array<CreditSourceStatus[] | undefined>;
+}) {
+  const worst = new Map<CreditCoreKey, CreditSourceStatus>();
+  for (const source of sources.flatMap((list) => list ?? [])) {
+    const seen = worst.get(source.core);
+    if (
+      !seen ||
+      severity(source) > severity(seen) ||
+      (severity(source) === severity(seen) && (source.lagSeconds ?? 0) > (seen.lagSeconds ?? 0))
+    ) {
+      worst.set(source.core, source);
+    }
+  }
+  const problems = [...worst.values()]
+    .map(problemLine)
     .filter((line): line is string => line !== null);
   if (problems.length === 0) return null;
 
@@ -71,6 +102,15 @@ export function SourcesNotice({ sources }: { sources?: CreditSourceStatus[] }) {
       </div>
     </div>
   );
+}
+
+/**
+ * Why a request has nothing to show, when it failed before any data arrived.
+ * Null while loading or once data is in (a failed refetch keeps the last data).
+ */
+export function loadFailure(query: { data?: unknown; error: unknown }): string | null {
+  if (query.data !== undefined || !query.error) return null;
+  return query.error instanceof Error ? query.error.message : "The analytics service may be unavailable.";
 }
 
 export function CoreLabel({ core }: { core: CreditCoreKey }) {

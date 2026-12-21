@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { AlertTriangle } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -74,29 +75,43 @@ export function CreditUsersView() {
 
   const visible = showAll ? rows : rows.slice(0, PAGE_ROWS);
   const cohorts = data?.cohorts;
+  // Null stays null: a cohort with no active Safe has no average, not a $0 one,
+  // and the chart then leaves its bar out, as the table shows a dash.
   const comparison = cohorts
     ? [
         {
           metric: "Avg per active Safe",
-          credit: cohorts.credit.avgSpendPerActiveSafeUsd ?? 0,
-          cash: cohorts.cash.avgSpendPerActiveSafeUsd ?? 0,
+          credit: cohorts.credit.avgSpendPerActiveSafeUsd,
+          cash: cohorts.cash.avgSpendPerActiveSafeUsd,
         },
         {
           metric: "Median per active Safe",
-          credit: cohorts.credit.medianSpendPerActiveSafeUsd ?? 0,
-          cash: cohorts.cash.medianSpendPerActiveSafeUsd ?? 0,
+          credit: cohorts.credit.medianSpendPerActiveSafeUsd,
+          cash: cohorts.cash.medianSpendPerActiveSafeUsd,
         },
         {
           metric: "Avg ticket",
-          credit: cohorts.credit.avgTicketUsd ?? 0,
-          cash: cohorts.cash.avgTicketUsd ?? 0,
+          credit: cohorts.credit.avgTicketUsd,
+          cash: cohorts.cash.avgTicketUsd,
         },
       ]
     : [];
+  const hasComparison = comparison.some((row) => row.credit != null || row.cash != null);
 
   return (
     <div className="space-y-6">
-      <SourcesNotice sources={data?.sources} />
+      <SourcesNotice sources={[data?.sources]} />
+
+      {data?.identity?.ok === false ? (
+        <div className="flex gap-3 rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <p>
+            Safes could not be matched to users ({data.identity.error ?? "lookup failed"}), so the
+            user and username columns are blank for now. A blank here does not mean the Safe has no
+            user.
+          </p>
+        </div>
+      ) : null}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <Panel
@@ -187,7 +202,7 @@ export function CreditUsersView() {
           isLoading={isLoading}
           error={error}
         >
-          {comparison.length === 0 ? (
+          {!hasComparison ? (
             <EmptyPanel>No spend in this window.</EmptyPanel>
           ) : (
             <ResponsiveContainer width="100%" height={300}>
@@ -203,7 +218,7 @@ export function CreditUsersView() {
                 />
                 <Tooltip
                   contentStyle={{ fontSize: 12, borderRadius: 6 }}
-                  formatter={(value: number, name) => [formatUsd(value), name]}
+                  formatter={(value, name) => [money(typeof value === "number" ? value : null), name]}
                 />
                 <Legend wrapperStyle={{ paddingTop: 8, fontSize: 12 }} />
                 <Bar dataKey="credit" name="Credit-enabled" fill={CREDIT_COLORS.credit} radius={[4, 4, 0, 0]} />

@@ -36,6 +36,14 @@ export interface AnalyticsTab {
   label: string;
   /** The question the whole tab answers, shown under its heading. */
   question: string;
+  /**
+   * Header filters the tab ignores. Unset means it honours all of them.
+   *
+   * The header disables what a tab ignores rather than leaving it live, so a
+   * "Wirex" selection never sits over figures that cover every rail. The values
+   * stay in the URL, so switching back to a tab that uses them keeps the slice.
+   */
+  ignoresFilters?: { compare?: true; segments?: true };
   subTabs: AnalyticsSubTab[];
 }
 
@@ -175,6 +183,9 @@ export const ANALYTICS_TABS: AnalyticsTab[] = [
     label: "Credit",
     question:
       "How much card credit is out, what backs it, what does it earn, and how do credit users spend next to cash users?",
+    // Read from the spend-module cores by date only: they record no rail,
+    // platform or tier, and there is no previous-period series yet.
+    ignoresFilters: { compare: true, segments: true },
     subTabs: [
       {
         id: "book",
