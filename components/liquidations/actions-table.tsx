@@ -16,6 +16,7 @@ import {
   ACTION_STATUS_VARIANT,
   OLD_PROPOSAL_MS,
   formatHealth,
+  tokenAmount,
   usd,
 } from "@/lib/liquidations";
 import { chainName } from "@/lib/withdraw-queues";
@@ -102,7 +103,7 @@ export default function ActionsTable({
                   ) : null}
                   {old ? (
                     <div className="text-xs text-amber-800">
-                      Waiting over an hour: sign or reject it
+                      Waiting over an hour: sign it, or replace it
                     </div>
                   ) : null}
                 </TableCell>
@@ -120,11 +121,22 @@ export default function ActionsTable({
                 <TableCell className="text-xs text-gray-700">
                   {action.status === "executed" ? (
                     <>
-                      <div>
-                        Repaid {formatUsd(repaid)}:{" "}
-                        {action.executed.map((e) => e.symbol).join(", ") ||
-                          "no core event read"}
-                      </div>
+                      {action.executed.length === 0 ? (
+                        <div>Repayment unavailable: no core event read</div>
+                      ) : (
+                        <>
+                          <div>Repaid {formatUsd(repaid)}</div>
+                          {action.executed.map((event, i) => (
+                            <div key={i} className="text-gray-500">
+                              Seized{" "}
+                              {event.decimals != null
+                                ? `${tokenAmount(event.seized, event.decimals)} ${event.symbol}`
+                                : `${event.seized} units of ${event.symbol}`}{" "}
+                              for {formatUsd(usd(event.repaidUsd))}
+                            </div>
+                          ))}
+                        </>
+                      )}
                       {action.executedTxHash ? (
                         <a
                           href={getExplorerTxUrl(
@@ -145,8 +157,9 @@ export default function ActionsTable({
                     <>
                       {action.stale ? (
                         <div className="text-red-700">
-                          Would now revert: {action.stale}. Reject it, or
-                          propose again to take its nonce.
+                          Would now revert: {action.stale}. Propose this loan
+                          again to replace it at its nonce, or reject it in the
+                          Safe if no new proposal is wanted.
                         </div>
                       ) : null}
                       {action.proposalUrl ? (

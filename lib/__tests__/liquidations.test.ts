@@ -1,14 +1,20 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  floatUnitsNeeded,
   formatCountdown,
   formatHealth,
+  proposalBlockers,
   tokenAmount,
   usd,
   waitingProposals,
   wad,
 } from "@/lib/liquidations";
-import type { LiquidationActionView } from "@/types/liquidations";
+import type {
+  LiquidationActionView,
+  LiquidationPositionView,
+  LiquidationSafeView,
+} from "@/types/liquidations";
 
 describe("liquidation formatting", () => {
   it("reads micro-dollar strings as dollars", () => {
@@ -35,6 +41,58 @@ describe("liquidation formatting", () => {
   it("scales token amounts by decimals", () => {
     expect(tokenAmount("3722943726", 9)).toBe("3.722944");
     expect(tokenAmount("500000000", 6)).toBe("500");
+    expect(tokenAmount("123456789", 6)).toBe("123.46");
+    expect(tokenAmount("0", 18)).toBe("0");
+  });
+
+  it("keeps every digit of large amounts", () => {
+    // 1,234,567.891234567891234567 tokens at 18 decimals: far past 2^53 units.
+    expect(tokenAmount("1234567891234567891234567", 18)).toBe("1,234,567.89");
+    expect(tokenAmount("9007199254740993", 18)).toBe("0.009007");
+    expect(usd("9007199254740993")).toBeCloseTo(9_007_199_254.740993, 5);
+  });
+
+  it("sizes the float in token units, rounded up", () => {
+    expect(floatUnitsNeeded("286000001", 6)).toBe(BigInt(286000001));
+    expect(floatUnitsNeeded("1", 18)).toBe(BigInt("1000000000000"));
+  });
+
+  it("blocks a proposal the backend would refuse", () => {
+    const position = {
+      state: "liquidatable",
+      plan: { floatUsd: "286000001" },
+    } as LiquidationPositionView;
+    const safe = {
+      floatBalance: "100000000",
+      repayTokenDecimals: 6,
+      repayTokenSymbol: "USDC",
+    } as LiquidationSafeView;
+    const base = {
+      position,
+      core: undefined,
+      safe,
+      waiting: [],
+      canAct: true,
+      proposalsEnabled: true,
+      proposalsDisabledReason: null,
+    };
+    expect(proposalBlockers(base)).toEqual([
+      "The Liquidation Safe holds 100 USDC; this plan needs about 286",
+    ]);
+    expect(
+      proposalBlockers({
+        ...base,
+        safe: { ...safe, floatBalance: "300000000" },
+        position: { ...position, state: "in-grace" },
+      }),
+    ).toEqual(["The loan is now in grace, not liquidatable"]);
+    expect(
+      proposalBlockers({
+        ...base,
+        safe: { ...safe, floatBalance: "300000000" },
+        position: undefined,
+      }),
+    ).toEqual(["The loan is no longer listed: it may have been repaid"]);
   });
 
   it("counts down grace in hours and minutes", () => {

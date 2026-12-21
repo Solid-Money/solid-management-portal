@@ -2,6 +2,9 @@ import api from "@/lib/api";
 import type {
   LiquidationActionStatus,
   LiquidationActionView,
+  LiquidationCoreView,
+  LiquidationPositionView,
+  LiquidationSafeView,
   LiquidationPositionDetail,
   LiquidationProposeResult,
   LiquidationState,
@@ -43,21 +46,53 @@ const WAD = BigInt("1000000000000000000");
 const TEN_THOUSAND = BigInt(10_000);
 const THOUSAND = BigInt(1_000);
 
-/** Micro-dollar integer string → dollars. */
-export const usd = (micro: string | null | undefined): number =>
-  micro ? Number(BigInt(micro)) / 1e6 : 0;
+const MICRO = BigInt(1_000_000);
+
+/**
+ * Micro-dollar integer string → dollars. Split into whole dollars and
+ * micro-dollars before leaving BigInt, so no amount a card loan can reach
+ * loses a digit.
+ */
+export const usd = (micro: string | null | undefined): number => {
+  if (!micro) return 0;
+  const value = BigInt(micro);
+  return Number(value / MICRO) + Number(value % MICRO) / 1e6;
+};
 
 /** WAD string → plain number (health, thresholds); null stays null. */
 export const wad = (value: string | null | undefined): number | null =>
   value == null ? null : Number((BigInt(value) * TEN_THOUSAND) / WAD) / 10_000;
 
-/** Token units → whole tokens, trimmed to a readable precision. */
+/**
+ * Token units → whole tokens, rounded half up to 2 places from 100 tokens and
+ * 6 below, with thousands separators. Done in BigInt: an 18-decimal amount
+ * passes 2^53 units at about 0.009 tokens.
+ */
 export const tokenAmount = (amount: string, decimals: number): string => {
-  const value = Number(BigInt(amount)) / 10 ** decimals;
-  return value.toLocaleString("en-US", {
-    maximumFractionDigits: value >= 100 ? 2 : 6,
-  });
+  const raw = BigInt(amount);
+  const negative = raw < BigInt(0);
+  const abs = negative ? -raw : raw;
+  const scale = BigInt(10) ** BigInt(decimals);
+  const places = Math.min(abs / scale >= BigInt(100) ? 2 : 6, decimals);
+  const step = BigInt(10) ** BigInt(decimals - places);
+  const rounded = (abs + step / BigInt(2)) / step;
+  const shownScale = BigInt(10) ** BigInt(places);
+  const whole = rounded / shownScale;
+  const fraction = places
+    ? (rounded % shownScale).toString().padStart(places, "0").replace(/0+$/, "")
+    : "";
+  return `${negative ? "-" : ""}${whole.toLocaleString("en-US")}${
+    fraction ? `.${fraction}` : ""
+  }`;
 };
+
+/**
+ * A plan's float in repay-token units, at $1 a token (USDC, USDC.e), rounded
+ * up. The backend sizes it at the core's own price; this is the preview.
+ */
+export const floatUnitsNeeded = (floatUsd: string, decimals: number): bigint =>
+  (BigInt(floatUsd) * BigInt(10) ** BigInt(decimals) + MICRO - BigInt(1)) /
+  MICRO;
 
 /**
  * Health to three places, truncated rather than rounded: 0.9999 reads 0.999,
@@ -161,6 +196,86 @@ export const waitingProposals = (
   actions
     .filter((action) => action.status === "proposed")
     .sort((a, b) => a.chainId - b.chainId || a.nonce - b.nonce);
+
+/**
+ * What would stop the backend from proposing this loan now, in words. Shown
+ * before the button and applied to a confirmation not sent yet; the backend
+ * re-checks all of it live. `position` is the latest read of the loan, or
+ * undefined once it has left the list.
+ */
+export function proposalBlockers({
+  position,
+  core,
+  safe,
+  waiting,
+  canAct,
+  proposalsEnabled,
+  proposalsDisabledReason,
+}: {
+  position: LiquidationPositionView | undefined;
+  core: LiquidationCoreView | undefined;
+  safe: LiquidationSafeView | undefined;
+  /** Proposals for this loan still waiting in the Safe. */
+  waiting: LiquidationActionView[];
+  canAct: boolean;
+  proposalsEnabled: boolean;
+  proposalsDisabledReason: string | null;
+}): string[] {
+  const blockers: string[] = [];
+  if (!canAct) {
+    blockers.push("View only: not in WITHDRAW_QUEUE_ADMIN_EMAILS");
+  }
+  if (!proposalsEnabled) {
+    blockers.push(proposalsDisabledReason ?? "Proposals are off");
+  }
+  if (!position) {
+    blockers.push("The loan is no longer listed: it may have been repaid");
+  } else if (position.state !== "liquidatable") {
+    blockers.push(
+      `The loan is now ${STATE_LABEL[position.state].toLowerCase()}, not liquidatable`,
+    );
+  }
+  if (core && !core.liquidator.ready) {
+    blockers.push(...core.liquidator.problems);
+  }
+  if (core?.liquidationsPaused) {
+    blockers.push("Liquidations are paused on this core");
+  }
+  const plan = position?.plan;
+  if (
+    plan &&
+    safe?.floatBalance != null &&
+    safe.repayTokenDecimals != null &&
+    BigInt(safe.floatBalance) <
+      floatUnitsNeeded(plan.floatUsd, safe.repayTokenDecimals)
+  ) {
+    const symbol = safe.repayTokenSymbol ?? "";
+    blockers.push(
+      `The Liquidation Safe holds ${tokenAmount(safe.floatBalance, safe.repayTokenDecimals)} ${symbol}; this plan needs about ${tokenAmount(
+        floatUnitsNeeded(plan.floatUsd, safe.repayTokenDecimals).toString(),
+        safe.repayTokenDecimals,
+      )}`,
+    );
+  }
+  const signed = signedProposals(waiting);
+  if (signed.length) {
+    blockers.push(
+      `A fully signed proposal waits at Safe nonce ${signed.map((a) => a.nonce).join(", ")}: execute it, or reject it in the Safe, first`,
+    );
+  }
+  return blockers;
+}
+
+/** Waiting proposals with every signature they need. */
+export const signedProposals = (
+  waiting: LiquidationActionView[],
+): LiquidationActionView[] =>
+  waiting.filter(
+    (action) =>
+      action.confirmations !== null &&
+      action.confirmationsRequired !== null &&
+      action.confirmations >= action.confirmationsRequired,
+  );
 
 /** Token units → a readable amount, for the float. */
 export const units = (amount: string | null, decimals: number | null) =>

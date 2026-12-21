@@ -129,7 +129,10 @@ export interface LiquidationActionView {
     collateralToken: string;
     symbol: string;
     repaidUsd: string;
+    /** Collateral token units. */
     seized: string;
+    /** The collateral token's decimals; null or missing when unread. */
+    decimals?: number | null;
   }>;
   /** Why it failed or was replaced. */
   note: string | null;
@@ -243,6 +246,8 @@ export interface LiquidationPositionDetail extends LiquidationPositionView {
 
 export interface LiquidationProposeResult {
   action: LiquidationActionView;
+  /** Set when the proposal stands but its row on the user's audit trail was not written. */
+  auditWarning?: string | null;
 }
 
 /** GET /admin/v1/liquidations */

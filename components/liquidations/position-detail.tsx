@@ -56,6 +56,8 @@ export default function PositionDetail({
   proposalsEnabled,
   proposalsDisabledReason,
   coreLabel,
+  proposalBusy,
+  onPropose,
 }: {
   position: LiquidationPositionView;
   now: number;
@@ -68,6 +70,10 @@ export default function PositionDetail({
   proposalsEnabled: boolean;
   proposalsDisabledReason: string | null;
   coreLabel: (key: string) => string;
+  /** A proposal is open or being sent on the page. */
+  proposalBusy: boolean;
+  /** Open the page's confirmation for this loan, as read here. */
+  onPropose: (position: LiquidationPositionView) => void;
 }) {
   const live = useMutation({
     mutationFn: () => getLiquidationPosition(stored.coreKey, stored.safe),
@@ -136,6 +142,8 @@ export default function PositionDetail({
         canAct={canAct}
         proposalsEnabled={proposalsEnabled}
         proposalsDisabledReason={proposalsDisabledReason}
+        busy={proposalBusy}
+        onPropose={onPropose}
       />
 
       <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm md:grid-cols-4">

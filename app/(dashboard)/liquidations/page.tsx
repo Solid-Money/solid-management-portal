@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ChevronDown,
@@ -12,6 +12,7 @@ import {
 
 import ActionsTable from "@/components/liquidations/actions-table";
 import PositionDetail from "@/components/liquidations/position-detail";
+import ProposeDialog from "@/components/liquidations/propose-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,6 +29,7 @@ import {
   STATE_TABS,
   STATE_VARIANT,
   formatCountdown,
+  floatUnitsNeeded,
   formatHealth,
   getLiquidations,
   units,
@@ -37,7 +39,10 @@ import {
 import { chainName } from "@/lib/withdraw-queues";
 import { CopyableValue } from "@/components/ui/copy-button";
 import { formatDateTime, formatUsd, getExplorerAddressUrl } from "@/lib/utils";
-import type { LiquidationState } from "@/types/liquidations";
+import type {
+  LiquidationPositionView,
+  LiquidationState,
+} from "@/types/liquidations";
 
 /** The solver reads every two minutes; refresh a little faster than that. */
 const REFRESH_MS = 60_000;
@@ -66,6 +71,13 @@ export default function LiquidationsPage() {
   });
   const [tab, setTab] = useState<Tab | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  // The loan whose proposal is being confirmed, held here rather than in its
+  // row: a refresh can move the loan to another tab mid-request.
+  const [proposing, setProposing] = useState<LiquidationPositionView | null>(
+    null,
+  );
+  const [proposalBusy, setProposalBusy] = useState(false);
+  const endProposal = useCallback(() => setProposing(null), []);
   const now = useNow();
 
   const counts = useMemo(() => {
@@ -92,14 +104,19 @@ export default function LiquidationsPage() {
   const settled = (data?.actions ?? []).filter(
     (action) => action.status !== "proposed",
   );
-  // The largest float a liquidatable loan on each chain would need.
-  const largestPlan = (chainId: number) =>
-    Math.max(
-      0,
-      ...(data?.positions ?? [])
-        .filter((p) => p.chainId === chainId && p.state === "liquidatable")
-        .map((p) => usd(p.plan?.floatUsd)),
-    );
+  // The largest float a liquidatable loan on each chain would need, in
+  // micro-dollars.
+  const largestPlan = (chainId: number): string | null =>
+    (data?.positions ?? [])
+      .filter((p) => p.chainId === chainId && p.state === "liquidatable")
+      .map((p) => p.plan?.floatUsd ?? null)
+      .reduce<string | null>(
+        (max, value) =>
+          value !== null && (max === null || BigInt(value) > BigInt(max))
+            ? value
+            : max,
+        null,
+      );
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 pb-16">
@@ -222,12 +239,13 @@ export default function LiquidationsPage() {
           {data.safes.length > 0 ? (
             <div className="grid gap-3 md:grid-cols-2">
               {data.safes.map((safe) => {
-                const held =
-                  safe.floatBalance !== null && safe.repayTokenDecimals !== null
-                    ? Number(BigInt(safe.floatBalance)) /
-                      10 ** safe.repayTokenDecimals
-                    : null;
                 const needed = largestPlan(safe.chainId);
+                const short =
+                  needed !== null &&
+                  safe.floatBalance !== null &&
+                  safe.repayTokenDecimals !== null &&
+                  BigInt(safe.floatBalance) <
+                    floatUnitsNeeded(needed, safe.repayTokenDecimals);
                 return (
                   <div
                     key={safe.chainId}
@@ -258,13 +276,13 @@ export default function LiquidationsPage() {
                         </dd>
                         <dt className="text-gray-500">Largest plan waiting</dt>
                         <dd className="text-right">
-                          {needed > 0 ? formatUsd(needed) : "—"}
+                          {needed !== null ? formatUsd(usd(needed)) : "—"}
                         </dd>
                         <dt className="text-gray-500">Safe nonce</dt>
                         <dd className="text-right">{safe.nonce ?? "—"}</dd>
                       </dl>
                     ) : null}
-                    {held !== null && needed > held ? (
+                    {short ? (
                       <p className="mt-2 text-xs text-red-700">
                         The float is smaller than the largest liquidatable plan:
                         top it up from the treasury before proposing.
@@ -286,8 +304,9 @@ export default function LiquidationsPage() {
               </h2>
               <p className="text-xs text-amber-900">
                 Signed and executed in the Safe app. A stale one would revert
-                now and holds its nonce: reject it there, or propose that loan
-                again to take its nonce.
+                now and holds its nonce: propose that loan again to replace it
+                at its nonce, or, if no new proposal is wanted, reject it in the
+                Safe (an on-chain rejection uses up the nonce).
               </p>
               <ActionsTable actions={waiting} coreLabel={coreLabel} now={now} />
             </div>
@@ -372,11 +391,24 @@ export default function LiquidationsPage() {
                           onClick={() => setOpen(expanded ? null : key)}
                         >
                           <TableCell>
-                            {expanded ? (
-                              <ChevronDown className="h-4 w-4" />
-                            ) : (
-                              <ChevronRight className="h-4 w-4" />
-                            )}
+                            <button
+                              type="button"
+                              aria-expanded={expanded}
+                              aria-controls={`loan-${key}`}
+                              aria-label={`${expanded ? "Hide" : "Show"} the loan of Safe ${position.safe} on ${coreLabel(position.coreKey)}`}
+                              className="rounded p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                              onClick={(event) => {
+                                // The row's own click would toggle it back.
+                                event.stopPropagation();
+                                setOpen(expanded ? null : key);
+                              }}
+                            >
+                              {expanded ? (
+                                <ChevronDown className="h-4 w-4" />
+                              ) : (
+                                <ChevronRight className="h-4 w-4" />
+                              )}
+                            </button>
                           </TableCell>
                           <TableCell className="font-mono text-xs">
                             {position.safe.slice(0, 6)}…
@@ -419,7 +451,7 @@ export default function LiquidationsPage() {
                           </TableCell>
                         </TableRow>
                         {expanded ? (
-                          <TableRow>
+                          <TableRow id={`loan-${key}`}>
                             <TableCell colSpan={8} className="p-0">
                               <PositionDetail
                                 position={position}
@@ -442,6 +474,8 @@ export default function LiquidationsPage() {
                                   data.proposalsDisabledReason
                                 }
                                 coreLabel={coreLabel}
+                                proposalBusy={proposalBusy}
+                                onPropose={setProposing}
                               />
                             </TableCell>
                           </TableRow>
@@ -453,6 +487,13 @@ export default function LiquidationsPage() {
               </Table>
             </div>
           )}
+
+          <ProposeDialog
+            target={proposing}
+            data={data}
+            onDone={endProposal}
+            onBusyChange={setProposalBusy}
+          />
         </>
       )}
     </div>
