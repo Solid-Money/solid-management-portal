@@ -128,6 +128,18 @@ describe("walletTopupWirexOutcome", () => {
       )
     ).toBeNull();
   });
+
+  it("still reads Wirex's status when the steps list is missing or null", () => {
+    for (const activitySteps of [undefined, null]) {
+      expect(
+        walletTopupWirexOutcome(
+          topup({
+            activitySteps: activitySteps as unknown as WalletTopup["activitySteps"],
+          })
+        )
+      ).toBe("Failed · provider_failed");
+    }
+  });
 });
 
 describe("walletTopupMethodLabel", () => {

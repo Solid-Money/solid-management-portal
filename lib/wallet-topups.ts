@@ -114,7 +114,7 @@ export function walletTopupCardCharge(topup: WalletTopup): string | null {
  * the top-up (a quote that was never paid).
  */
 export function walletTopupWirexOutcome(topup: WalletTopup): string | null {
-  const failedStep = topup.activitySteps.find(
+  const failedStep = (topup.activitySteps ?? []).find(
     (step) => step.status?.toLowerCase() === "failed"
   );
   const parts = [

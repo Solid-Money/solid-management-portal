@@ -110,14 +110,6 @@ export default function WalletTopupsTable() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  if (error) {
-    return (
-      <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">
-        Error loading wallet top-ups. Please try again.
-      </div>
-    );
-  }
-
   const renderUser = (topup: WalletTopup) => {
     if (!topup.userId) {
       return <span className="text-gray-400 italic">No user</span>;
@@ -288,6 +280,17 @@ export default function WalletTopupsTable() {
                   <Loader2 className="h-8 w-8 animate-spin mx-auto text-indigo-600" />
                 </td>
               </tr>
+            ) : error ? (
+              // Inside the card, so the filters and search stay usable: a
+              // failed filter or page can be changed without a reload.
+              <tr>
+                <td
+                  colSpan={COLUMN_COUNT}
+                  className="px-4 py-8 text-center text-red-700 bg-red-50"
+                >
+                  Error loading wallet top-ups. Please try again.
+                </td>
+              </tr>
             ) : data?.data.length === 0 ? (
               <tr>
                 <td
@@ -347,7 +350,7 @@ export default function WalletTopupsTable() {
         </table>
       </div>
 
-      {data && data.meta.totalPages > 1 && (
+      {!error && data && data.meta.totalPages > 1 && (
         <div className="px-4 py-3 border-t border-gray-200 flex items-center justify-between">
           <div className="text-sm text-gray-500">
             Page {data.meta.page} of {data.meta.totalPages}
