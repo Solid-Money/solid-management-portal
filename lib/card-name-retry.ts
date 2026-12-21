@@ -129,9 +129,11 @@ export type CardNameRetryDraft = Partial<
 
 /**
  * Turn the editor's draft into the edit to preview, against the settings as
- * they resolve now. Only fields that differ are sent; `null` hands a stored
- * value back to the environment. A field the server would refuse is returned
- * in `errors` and left out.
+ * they resolve now. A value is sent unless the dashboard already stores that
+ * same value: typing the environment's value stores it, so it stays put when
+ * the environment changes. `null` hands a stored value back to the
+ * environment. A field the server would refuse is returned in `errors` and
+ * left out.
  */
 export function cardNameRetryEdit(
   draft: CardNameRetryDraft,
@@ -151,8 +153,12 @@ export function cardNameRetryEdit(
       if (setting?.source === "database") changes[field] = null;
       continue;
     }
+    const stored = setting?.source === "database";
     if (field === "enabled") {
-      if (typeof value === "boolean" && value !== resolved.enabled) {
+      if (
+        typeof value === "boolean" &&
+        (value !== resolved.enabled || !stored)
+      ) {
         changes.enabled = value;
       }
       continue;
@@ -169,7 +175,7 @@ export function cardNameRetryEdit(
       errors[field] = `Between ${min} and ${max}`;
       continue;
     }
-    if (number !== resolved[field]) changes[field] = number;
+    if (number !== resolved[field] || !stored) changes[field] = number;
   }
   return { changes, errors };
 }

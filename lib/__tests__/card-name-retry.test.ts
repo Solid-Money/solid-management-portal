@@ -98,14 +98,26 @@ describe("describeFailureSource", () => {
 });
 
 describe("cardNameRetryEdit", () => {
-  it("sends only what differs from the settings in force", () => {
+  it("sends a changed value", () => {
+    expect(
+      cardNameRetryEdit({ afterHours: "48" }, settings, resolved),
+    ).toEqual({ changes: { afterHours: 48 }, errors: {} });
+  });
+
+  it("leaves out a value the dashboard already stores", () => {
+    expect(
+      cardNameRetryEdit({ afterHours: "24" }, settings, resolved).changes,
+    ).toEqual({});
+  });
+
+  it("stores a typed value that matches the environment, so it stays put", () => {
     expect(
       cardNameRetryEdit(
-        { enabled: true, afterHours: "48", maxAttempts: "1" },
+        { enabled: true, maxAttempts: "1" },
         settings,
         resolved,
-      ),
-    ).toEqual({ changes: { afterHours: 48 }, errors: {} });
+      ).changes,
+    ).toEqual({ enabled: true, maxAttempts: 1 });
   });
 
   it("switches retries off", () => {

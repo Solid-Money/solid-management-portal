@@ -122,7 +122,10 @@ export default function ClearActivationFailureDialog({
   const data = preview.data;
   const shownFailure = data?.failure ?? failure;
   const verdict = data ? CLEAR_VERDICTS[data.verdict] : null;
+  // A failed "Check again" keeps the last preview's data, but its token is no
+  // longer the live state: Clear waits for a check that succeeded.
   const canClear =
+    preview.isSuccess &&
     !!data?.previewToken &&
     !data.blocked &&
     !!trimmedReason &&
@@ -212,10 +215,11 @@ export default function ClearActivationFailureDialog({
               </div>
             ) : null}
 
-            {preview.isError && !data ? (
+            {preview.isError && !preview.isFetching ? (
               <div className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800">
-                Could not preview clearing this error. Reload the page; it may
-                have been cleared already.
+                {data
+                  ? "Could not check again. What is shown below is from the last check, and Clear stays off until a check succeeds: use Check again, or reload the page if the error may have been cleared already."
+                  : "Could not preview clearing this error. Reload the page; it may have been cleared already."}
               </div>
             ) : null}
 
@@ -304,6 +308,8 @@ export default function ClearActivationFailureDialog({
               title={
                 data?.blocked
                   ? "A separate block holds activation; clearing does not lift it."
+                  : preview.isError
+                    ? "Check again first: the last check failed."
                   : trimmedReason
                     ? undefined
                     : "A reason is required."
