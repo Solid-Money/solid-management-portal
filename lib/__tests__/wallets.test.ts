@@ -3,12 +3,15 @@ import {
   WALLET_ASSETS,
   autoRefillKey,
   exactAmount,
+  forecastWording,
+  lowGas,
   monitoredAssets,
   percentOf,
   plainDecimal,
   readChainAsset,
   redTokens,
   refillAmount,
+  savedFullApplies,
   subtractDecimal,
   topUpAmount,
   topUpExact,
@@ -341,5 +344,74 @@ describe("a token judged by a payout estimate", () => {
     expect(plainDecimal("12.50")).toBe("12.5");
     expect(plainDecimal("0.000100")).toBe("0.0001");
     expect(plainDecimal("42")).toBe("42");
+  });
+});
+
+describe("a card refund estimate", () => {
+  // 16 Dec, ~10:00 UTC: 16 euro refunds (€2,818) waiting, €3,011 on the
+  // busiest day of the last two weeks, 1.59 EURC in the wallet.
+  const refunds: WalletForecastEstimate = {
+    available: true,
+    kind: "card_refunds",
+    hours: 24,
+    readyNow: "2818.0",
+    readyNowCount: 16,
+    expected: "3011.0",
+    expectedParts: { busiestRefunds: "3011.0" },
+    lookbackDays: 14,
+    need: "5829.0",
+    balance: "1.59",
+    send: "5828.0",
+    savedFull: "5000.0",
+    savedFullRole: "fallback",
+  };
+
+  it("reads as refunds waiting and the busiest day, not as claims", () => {
+    const wording = forecastWording(refunds);
+    expect(wording.readyNow).toBe("Refunds waiting to be paid (16)");
+    expect(wording.expected).toBe("Refunds expected in the next 24 hours");
+    expect(wording.shortNow).toBe("not enough for the refunds already waiting");
+    expect(wording.parts).toEqual([
+      {
+        key: "busiestRefunds",
+        label: "Busiest 24 hours of the last 14 days",
+        amount: "3011.0",
+      },
+    ]);
+  });
+
+  it("never tops up to the saved full amount, which is only a fallback", () => {
+    expect(savedFullApplies({ ...refunds, need: "100.0" })).toBe(false);
+  });
+
+  it("keeps the cashback estimate's floor, and its wording", () => {
+    const claims: WalletForecastEstimate = {
+      ...refunds,
+      kind: "cashback_asset_claims",
+      expectedParts: { cardCashback: "90.0", otherRewards: "0.0" },
+      need: "500.0",
+      savedFull: "1000.0",
+      savedFullRole: undefined,
+    };
+    expect(savedFullApplies(claims)).toBe(true);
+    const wording = forecastWording(claims);
+    expect(wording.readyNow).toBe("Ready to claim now");
+    // A part at 0 is left out.
+    expect(wording.parts.map((part) => part.key)).toEqual(["cardCashback"]);
+  });
+
+  it("flags the chain's gas when it is yellow or red", () => {
+    const low: ChainBalance = {
+      ...baseRow,
+      gasBalance: "0.0043",
+      gasThreshold: "0.025",
+      gasStatus: "LOW",
+    };
+    expect(lowGas(low)).toMatchObject({
+      label: "ETH",
+      balance: "0.0043",
+      threshold: "0.025",
+    });
+    expect(lowGas(baseRow)).toBeUndefined();
   });
 });

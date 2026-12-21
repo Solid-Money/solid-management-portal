@@ -21,7 +21,7 @@ import {
   acknowledgeRefill,
   forecastOf,
   formatAmount,
-  hoursText,
+  forecastWording,
   RefillItem,
   refillKey,
   truncateAddress,
@@ -165,8 +165,8 @@ export default function RefillModal({
 
         {forecast?.available && (
           <p className="text-muted-foreground text-xs">
-            Enough for what users are expected to claim over the next{" "}
-            {hoursText(forecast.hours)}, rounded up to a whole {reading.label}.
+            {forecastWording(forecast).covers}, rounded up to a whole{" "}
+            {reading.label}.
           </p>
         )}
         {wallet.topUpHint && (
