@@ -6,6 +6,8 @@ import {
   ChainBalance,
   WalletAsset,
   WalletFailuresResponse,
+  WalletForecastEstimate,
+  WalletForecastExpectedParts,
   WalletForecastPreview,
   WalletForecastReading,
   WalletInfo,
@@ -267,7 +269,7 @@ export const FORECAST_SETTING_FIELDS: NumericSettingField[] = [
   {
     key: "forecastHours",
     label: "Cover the next",
-    help: "How many hours of claims a payout wallet should hold. The estimate also reads this many past hours to judge how fast new rewards come in.",
+    help: "How many hours of payouts a payout wallet should hold. Reward claims read this many past hours to judge how fast new rewards come in; card refunds read the busiest stretch this long in the last 14 days.",
     unit: "hours",
     min: 1,
     max: 168,
@@ -489,6 +491,92 @@ export function refillAmount(
 /** "24 hours", "1 hour". */
 export const hoursText = (hours: number): string =>
   `${hours} hour${hours === 1 ? "" : "s"}`;
+
+/** How a payout estimate's lines read, in the terms of what it predicts. */
+export interface ForecastWording {
+  /** What is owed right now. */
+  readyNow: string;
+  /** What is expected over the estimate's hours. */
+  expected: string;
+  /** Beside "Send X", when the balance is below what is owed right now. */
+  shortNow: string;
+  /** What a top-up of the estimate's figure covers. */
+  covers: string;
+  /** The parts of `expected` the estimate has, labelled, in order. */
+  parts: Array<{
+    key: keyof WalletForecastExpectedParts;
+    label: string;
+    amount: string;
+  }>;
+}
+
+const CASHBACK_PART_LABELS: Array<[keyof WalletForecastExpectedParts, string]> =
+  [
+    ["cardCashback", "Card cashback leaving its waiting period"],
+    ["otherRewards", "Referral and AI API rewards"],
+    ["heldReleased", "Rewards released when users pick an asset"],
+    ["awaitingPrice", "Rewards waiting for a price"],
+  ];
+
+/** The lines of a payout estimate's working, for its kind. */
+export function forecastWording(
+  forecast: WalletForecastEstimate
+): ForecastWording {
+  const hours = hoursText(forecast.hours);
+  const labels: Array<[keyof WalletForecastExpectedParts, string]> =
+    forecast.kind === "card_refunds"
+      ? [
+          [
+            "busiestRefunds",
+            `Busiest ${hours} of the last ${forecast.lookbackDays ?? 14} days`,
+          ],
+        ]
+      : CASHBACK_PART_LABELS;
+  const parts = labels.flatMap(([key, label]) => {
+    const amount = forecast.expectedParts[key];
+    return amount !== undefined && Number(amount) > 0
+      ? [{ key, label, amount }]
+      : [];
+  });
+
+  if (forecast.kind === "card_refunds") {
+    const count = forecast.readyNowCount;
+    return {
+      readyNow:
+        count === undefined
+          ? "Refunds waiting to be paid"
+          : `Refunds waiting to be paid (${count})`,
+      expected: `Refunds expected in the next ${hours}`,
+      shortNow: "not enough for the refunds already waiting",
+      covers: `Enough for the refunds waiting and the next ${hours} of refunds at the busiest pace of the last ${forecast.lookbackDays ?? 14} days`,
+      parts,
+    };
+  }
+  return {
+    readyNow: "Ready to claim now",
+    expected: `Expected to become claimable in the next ${hours}`,
+    shortNow: "not enough for what users can claim right now",
+    covers: `Enough for what users are expected to claim over the next ${hours}`,
+    parts,
+  };
+}
+
+/**
+ * Whether a top-up brings the token up to its saved full amount rather than
+ * to the estimate's need: under a floor, when the saved one is larger.
+ */
+export const savedFullApplies = (forecast: WalletForecastEstimate): boolean =>
+  (forecast.savedFullRole ?? "floor") === "floor" &&
+  Number(forecast.savedFull) > Number(forecast.need);
+
+/**
+ * The chain's gas, when it is yellow or red: a payout wallet sends nothing
+ * without it, however much of the token it holds.
+ */
+export function lowGas(chain: ChainBalance): ChainAssetReading | undefined {
+  const gas = readChainAsset(chain, "gas");
+  return gas.status === "LOW" || gas.status === "CRITICAL" ? gas : undefined;
+}
 
 /** One red token, as the manual Refill dialog walks them. */
 export interface RefillItem {

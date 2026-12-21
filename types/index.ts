@@ -816,17 +816,34 @@ export interface ChainBalance {
   >;
   /**
    * Tokens judged by a payout estimate rather than by their full amount
-   * alone (the Cashback Asset Payout Wallet's USDC and FUSE). Their
-   * `*Threshold` is then the larger of the estimate and the saved full
-   * amount.
+   * alone: the Cashback Asset Payout Wallet's USDC and FUSE, and the Card
+   * Refund Payout Wallet's USDC and EURC. Their `*Threshold` is then what
+   * the estimate needs (see `savedFullRole`).
    */
   forecasts?: Partial<Record<WalletAsset, WalletForecastReading>>;
   needsTopUp: boolean;
   topUpRecommendation?: string;
 }
 
-/** What a payout estimate predicts. One kind today. */
-export type WalletBalanceForecast = "cashback_asset_claims";
+/**
+ * What a payout estimate predicts: cashback asset claims (the Cashback Asset
+ * Payout Wallet), or card refunds (the Card Refund Payout Wallet).
+ */
+export type WalletBalanceForecast = "cashback_asset_claims" | "card_refunds";
+
+/** What a payout estimate expects over the next hours. Only its kind's parts are present. */
+export interface WalletForecastExpectedParts {
+  /** Card cashback leaving escrow for users who picked an asset. */
+  cardCashback?: string;
+  /** Referral and AI API rewards, at the pace of the past `hours`. */
+  otherRewards?: string;
+  /** Held rewards users release by picking an asset, at the past pace. */
+  heldReleased?: string;
+  /** Rewards already recorded, waiting for a price. */
+  awaitingPrice?: string;
+  /** Card refunds paid in the busiest `hours` of the past `lookbackDays`. */
+  busiestRefunds?: string;
+}
 
 /**
  * A token's payout estimate: what its wallet must pay over the next `hours`,
@@ -836,27 +853,28 @@ export interface WalletForecastEstimate {
   available: true;
   kind: WalletBalanceForecast;
   hours: number;
-  /** What users can claim right now. Red below it. */
+  /** What is owed right now: claims users can make, refunds waiting. Red below it. */
   readyNow: string;
-  /** What is expected to become claimable in the next `hours`. */
+  /** How many payouts `readyNow` is, where they are counted (card refunds). */
+  readyNowCount?: number;
+  /** What is expected to be owed over the next `hours`. */
   expected: string;
-  expectedParts: {
-    /** Card cashback leaving escrow for users who picked an asset. */
-    cardCashback: string;
-    /** Referral and AI API rewards, at the pace of the past `hours`. */
-    otherRewards: string;
-    /** Held rewards users release by picking an asset, at the past pace. */
-    heldReleased: string;
-    /** Rewards already recorded, waiting for a price. */
-    awaitingPrice: string;
-  };
+  expectedParts: WalletForecastExpectedParts;
+  /** The days of history the estimate read, where it reads a fixed span. */
+  lookbackDays?: number;
   /** `readyNow + expected`. Yellow below it. */
   need: string;
   balance: string;
-  /** What to send, up to the larger of `need` and `savedFull`. "0" when green. */
+  /** What to send, up to the token's full amount. "0" when green. */
   send: string;
-  /** The saved full amount: the least the token is ever topped up to. */
+  /** The saved full amount, used as `savedFullRole` says. */
   savedFull: string;
+  /**
+   * `floor`: the least the token is ever topped up to, and its colour by the
+   * red and yellow lines still counts. `fallback`: used only while the
+   * estimate can't be worked out. Absent from older servers: `floor`.
+   */
+  savedFullRole?: "floor" | "fallback";
 }
 
 export interface WalletForecastUnavailable {
