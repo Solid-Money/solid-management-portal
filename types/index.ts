@@ -3560,6 +3560,156 @@ export interface CardActivationFailure {
   occurredAt?: string;
   /** The issuer the failed attempt was made against. */
   provider?: string;
+  /**
+   * Who raised it: `preflight` (our own check of the issuer's profile, re-read
+   * until the profile is fixed) or `issuance` (the issuer's card system
+   * refused). Missing for errors recorded before it was kept.
+   */
+  source?: CardActivationFailureSource;
+  /** The issuer's own words, for an issuance refusal. */
+  issuerMessage?: string;
+  /**
+   * What the issuer held when it failed, as shapes and never values: card
+   * capability, verification levels, name and postcode shapes, country.
+   */
+  issuerState?: string;
+  /** How many times this error has been reopened by itself. Missing from older servers. */
+  autoRetriesUsed?: number;
+  /**
+   * For a card name error: where the automatic reopening stands under the
+   * settings on Config → General. Missing for other errors.
+   */
+  autoRetry?: {
+    state: CardNameRetryState;
+    /** When Activate reopens by itself; missing when nothing will reopen it. */
+    retryAt?: string;
+    maxAttempts: number;
+  };
+}
+
+export type CardActivationFailureSource = "preflight" | "issuance";
+
+/**
+ * Where one application stuck on a card name error stands. Mirrors
+ * `NameRetryState` in accounts-service.
+ */
+export type CardNameRetryState =
+  | "not_name_failure"
+  | "blocked"
+  | "waits_for_issuer_profile"
+  | "off"
+  | "retries_used"
+  | "scheduled"
+  | "due";
+
+/**
+ * What the live check before clearing a card error says:
+ * - `issuer_profile_fixed`: our own check raised it and Wirex's profile now
+ *   holds the name.
+ * - `issuer_profile_incomplete`: Wirex's profile still lacks the name, so
+ *   clearing only brings the error back.
+ * - `issuer_confirmation_needed`: Wirex's card system refused although its
+ *   profile held the name; only Wirex can confirm the fix.
+ * - `issuer_unreachable`: Wirex could not be asked.
+ * - `not_checked`: not a name error, or not a Wirex application.
+ */
+export type ClearActivationFailureVerdict =
+  | "issuer_profile_fixed"
+  | "issuer_profile_incomplete"
+  | "issuer_confirmation_needed"
+  | "issuer_unreachable"
+  | "not_checked";
+
+/** Preview of clearing a card error: the error, Wirex read live, the advice. */
+export interface ClearActivationFailurePreview {
+  userId: string;
+  failure: CardActivationFailure;
+  /** A separate block holds activation; clearing is refused. */
+  blocked: boolean;
+  /** Presence and shapes only, never the name. Missing for non-Wirex applications. */
+  issuerProfile?: {
+    checked: boolean;
+    firstNamePresent?: boolean;
+    lastNamePresent?: boolean;
+    state?: string;
+    error?: string;
+  };
+  verdict: ClearActivationFailureVerdict;
+  advice: string;
+  /** Sent with the clear; refused (409) if the error changed since. */
+  previewToken: string;
+}
+
+/** One card name retry setting, as Config → General shows it. */
+export interface CardNameRetrySetting extends RainRtfSetting {
+  kind: "boolean" | "number";
+  min?: number;
+  max?: number;
+}
+
+export interface CardNameRetryResolved {
+  enabled: boolean;
+  afterHours: number;
+  maxAttempts: number;
+  listLimit: number;
+}
+
+/** One application whose card screen shows a name error. */
+export interface CardNameFailureRow {
+  userId: string;
+  username: string | null;
+  rowId: string;
+  wirexUserId: string | null;
+  failedAt: string | null;
+  source: CardActivationFailureSource | null;
+  issuerMessage: string | null;
+  issuerState: string | null;
+  attemptsUsed: number;
+  state: CardNameRetryState;
+  retryAt: string | null;
+}
+
+export interface CardNameRetryConfig {
+  settings: CardNameRetrySetting[];
+  resolved: CardNameRetryResolved;
+  failures: CardNameFailureRow[];
+  counts: Partial<Record<CardNameRetryState, number>>;
+  /** On a save's answer only. */
+  auditRecorded?: boolean;
+  warning?: string | null;
+}
+
+/** An edit: a value sets it; null hands it back to the environment. */
+export interface UpdateCardNameRetryConfig {
+  enabled?: boolean | null;
+  afterHours?: number | null;
+  maxAttempts?: number | null;
+  listLimit?: number | null;
+}
+
+export interface CardNameRetryPreview {
+  changes: Array<{
+    name: string;
+    label: string;
+    before: string;
+    after: string;
+    cleared: boolean;
+  }>;
+  before: CardNameRetryResolved;
+  after: CardNameRetryResolved;
+  countsBefore: Partial<Record<CardNameRetryState, number>>;
+  countsAfter: Partial<Record<CardNameRetryState, number>>;
+  affected: Array<{
+    userId: string;
+    username: string | null;
+    failedAt: string | null;
+    stateBefore: CardNameRetryState;
+    stateAfter: CardNameRetryState;
+    retryAtBefore: string | null;
+    retryAtAfter: string | null;
+  }>;
+  summary: string;
+  previewToken: string;
 }
 
 export interface CardCountryExceptionState {

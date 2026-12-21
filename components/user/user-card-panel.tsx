@@ -14,6 +14,11 @@ import {
 import { getCardAuditHistory } from "@/lib/api";
 import { formatCurrency } from "@/lib/utils";
 import {
+  describeFailureSource,
+  describeRetryAt,
+  NAME_RETRY_STATES,
+} from "@/lib/card-name-retry";
+import {
   CardActivationFailure,
   CardAuditAction,
   CardAuditEntry,
@@ -374,7 +379,62 @@ function ActivationFailureNotice({
           : ""}
         {failure.occurredAt ? ` · ${formatDateTime(failure.occurredAt)}` : ""}
       </p>
+      <ActivationFailureDiagnostics failure={failure} />
     </div>
+  );
+}
+
+/**
+ * Who raised the error, what the issuer said and held, and when it reopens by
+ * itself, so support can answer "when can I try again?" without engineering.
+ * Shapes only: the issuer's record is never copied here.
+ */
+function ActivationFailureDiagnostics({
+  failure,
+}: {
+  failure: CardActivationFailure;
+}) {
+  const retry = failure.autoRetry;
+  const state = retry ? NAME_RETRY_STATES[retry.state] : null;
+  if (
+    !failure.source &&
+    !failure.issuerMessage &&
+    !failure.issuerState &&
+    !retry
+  ) {
+    return null;
+  }
+  return (
+    <dl className="grid grid-cols-1 gap-1 border-t border-current/10 pt-2 text-[11px] opacity-90 sm:grid-cols-2">
+      <div>
+        <dt className="inline font-medium">Raised by: </dt>
+        <dd className="inline">{describeFailureSource(failure.source)}</dd>
+      </div>
+      {retry && state ? (
+        <div>
+          <dt className="inline font-medium">Automatic retry: </dt>
+          <dd className="inline" title={state.hint}>
+            {state.label}
+            {retry.retryAt
+              ? ` · ${formatDateTime(retry.retryAt)} (${describeRetryAt(retry.retryAt)})`
+              : ""}
+            {` · ${failure.autoRetriesUsed ?? 0} of ${retry.maxAttempts} used`}
+          </dd>
+        </div>
+      ) : null}
+      {failure.issuerMessage ? (
+        <div className="sm:col-span-2">
+          <dt className="inline font-medium">Issuer said: </dt>
+          <dd className="inline font-mono">{failure.issuerMessage}</dd>
+        </div>
+      ) : null}
+      {failure.issuerState ? (
+        <div className="sm:col-span-2">
+          <dt className="inline font-medium">Issuer held: </dt>
+          <dd className="inline font-mono break-all">{failure.issuerState}</dd>
+        </div>
+      ) : null}
+    </dl>
   );
 }
 

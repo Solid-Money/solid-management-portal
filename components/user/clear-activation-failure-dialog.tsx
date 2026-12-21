@@ -1,13 +1,25 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Eraser, Loader2 } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Ban, Eraser, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
-import { clearUserCardActivationFailure } from "@/lib/api";
+import { CARD_NAME_RETRY_QUERY_KEY } from "@/hooks/use-general-config";
+import {
+  clearUserCardActivationFailure,
+  previewClearUserCardActivationFailure,
+} from "@/lib/api";
+import {
+  CLEAR_VERDICTS,
+  describeFailureSource,
+  NAME_RETRY_STATES,
+} from "@/lib/card-name-retry";
 import { formatDateTime } from "@/lib/utils";
-import { CardActivationFailure } from "@/types";
+import type {
+  CardActivationFailure,
+  ClearActivationFailurePreview,
+} from "@/types";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -44,6 +56,11 @@ interface ClearActivationFailureDialogProps {
  * nothing is issued and the issuer is not contacted. If the cause has not
  * actually been fixed, their next attempt records the same error again — so
  * clear it once the issuer has confirmed the fix, not before.
+ *
+ * Opening it previews the clear: the error with who raised it, and for a
+ * Wirex name error whether Wirex's profile holds the name now (presence only,
+ * never the name). Confirming sends that preview's token, and is refused if
+ * the error changed since; the dialog then previews again.
  */
 export default function ClearActivationFailureDialog({
   userId,
@@ -56,9 +73,25 @@ export default function ClearActivationFailureDialog({
 
   const trimmedReason = reason.trim();
 
+  const preview = useQuery<ClearActivationFailurePreview>({
+    queryKey: ["clear-activation-failure-preview", userId],
+    queryFn: async () =>
+      (await previewClearUserCardActivationFailure(userId)).data.data,
+    enabled: open,
+    // Always the live state: the clear is checked against this preview.
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+
   const mutation = useMutation({
-    mutationFn: async () =>
-      (await clearUserCardActivationFailure(userId, trimmedReason)).data.data,
+    mutationFn: async () => {
+      const token = preview.data?.previewToken;
+      if (!token) throw new Error("Preview first.");
+      return (await clearUserCardActivationFailure(userId, trimmedReason, token))
+        .data.data;
+    },
     onSuccess: () => {
       toast.success(
         `Card error cleared for ${username}. They can tap Activate in the app again.`,
@@ -73,14 +106,28 @@ export default function ClearActivationFailureDialog({
       ]) {
         void queryClient.invalidateQueries({ queryKey: [key, userId] });
       }
+      void queryClient.invalidateQueries({
+        queryKey: CARD_NAME_RETRY_QUERY_KEY,
+      });
     },
     onError: () => {
-      // The API layer already surfaces the server's message as a toast; this
-      // only keeps the dialog open so the operator can correct and retry.
+      // The API layer already surfaces the server's message as a toast. The
+      // usual refusal is "changed since the preview": take a fresh one and
+      // keep the dialog, and the typed reason, open.
+      void preview.refetch();
     },
   });
 
   const busy = mutation.isPending;
+  const data = preview.data;
+  const shownFailure = data?.failure ?? failure;
+  const verdict = data ? CLEAR_VERDICTS[data.verdict] : null;
+  const canClear =
+    !!data?.previewToken &&
+    !data.blocked &&
+    !!trimmedReason &&
+    !busy &&
+    !preview.isFetching;
 
   return (
     <>
@@ -116,21 +163,114 @@ export default function ClearActivationFailureDialog({
 
           <div className="space-y-4">
             <div className="space-y-1 rounded-md border border-gray-200 bg-gray-50 p-3 text-xs">
-              <p className="font-medium text-gray-900">{failure.reason}</p>
+              <p className="font-medium text-gray-900">
+                {shownFailure.reason}
+              </p>
               <p className="font-mono text-[11px] text-gray-500">
-                {failure.code}
-                {failure.occurredAt
-                  ? ` · ${formatDateTime(failure.occurredAt)}`
+                {shownFailure.code}
+                {shownFailure.occurredAt
+                  ? ` · ${formatDateTime(shownFailure.occurredAt)}`
                   : ""}
               </p>
+              {data ? (
+                <dl className="mt-2 grid grid-cols-1 gap-1 text-[11px] text-gray-600 sm:grid-cols-2">
+                  <div>
+                    <dt className="inline font-medium">Raised by: </dt>
+                    <dd className="inline">
+                      {describeFailureSource(shownFailure.source)}
+                    </dd>
+                  </div>
+                  {shownFailure.autoRetry ? (
+                    <div>
+                      <dt className="inline font-medium">Automatic retry: </dt>
+                      <dd className="inline">
+                        {NAME_RETRY_STATES[shownFailure.autoRetry.state]
+                          ?.label ?? shownFailure.autoRetry.state}
+                        {shownFailure.autoRetry.retryAt
+                          ? ` · ${formatDateTime(shownFailure.autoRetry.retryAt)}`
+                          : ""}
+                        {` (${shownFailure.autoRetriesUsed ?? 0} of ${shownFailure.autoRetry.maxAttempts} used)`}
+                      </dd>
+                    </div>
+                  ) : null}
+                  {shownFailure.issuerMessage ? (
+                    <div className="sm:col-span-2">
+                      <dt className="inline font-medium">Wirex said: </dt>
+                      <dd className="inline font-mono">
+                        {shownFailure.issuerMessage}
+                      </dd>
+                    </div>
+                  ) : null}
+                </dl>
+              ) : null}
             </div>
 
-            <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-              Only clear it once the cause is fixed — for a name error, once the
-              card partner has confirmed they corrected the record. If nothing
-              has changed, the customer&apos;s next attempt fails the same way
-              and the error comes back.
-            </div>
+            {preview.isLoading || (preview.isFetching && !data) ? (
+              <div className="flex items-center gap-2 text-xs text-gray-500">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Checking with the issuer…
+              </div>
+            ) : null}
+
+            {preview.isError && !data ? (
+              <div className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+                Could not preview clearing this error. Reload the page; it may
+                have been cleared already.
+              </div>
+            ) : null}
+
+            {data ? (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {verdict ? (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                        {
+                          success: "bg-green-100 text-green-800",
+                          warning: "bg-amber-100 text-amber-800",
+                          danger: "bg-red-100 text-red-800",
+                          muted: "bg-gray-100 text-gray-700",
+                        }[verdict.tone]
+                      }`}
+                    >
+                      {verdict.label}
+                    </span>
+                  ) : null}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="ml-auto cursor-pointer"
+                    disabled={preview.isFetching || busy}
+                    onClick={() => void preview.refetch()}
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${preview.isFetching ? "animate-spin" : ""}`}
+                    />
+                    Check again
+                  </Button>
+                </div>
+                <div
+                  className={`flex gap-2 rounded-md border p-3 text-xs ${
+                    data.blocked || data.verdict === "issuer_profile_incomplete"
+                      ? "border-red-200 bg-red-50 text-red-800"
+                      : "border-amber-200 bg-amber-50 text-amber-800"
+                  }`}
+                >
+                  {data.blocked ? (
+                    <Ban className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  ) : null}
+                  <span>{data.advice}</span>
+                </div>
+                {data.issuerProfile?.state ? (
+                  <p
+                    className="font-mono text-[11px] break-all text-gray-500"
+                    title="What Wirex holds now: shapes, never values."
+                  >
+                    Wirex now: {data.issuerProfile.state}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
 
             <div className="space-y-2">
               <Label htmlFor="clear-activation-failure-reason">Reason</Label>
@@ -160,8 +300,14 @@ export default function ClearActivationFailureDialog({
             </Button>
             <Button
               onClick={() => mutation.mutate()}
-              disabled={busy || !trimmedReason}
-              title={trimmedReason ? undefined : "A reason is required."}
+              disabled={!canClear}
+              title={
+                data?.blocked
+                  ? "A separate block holds activation; clearing does not lift it."
+                  : trimmedReason
+                    ? undefined
+                    : "A reason is required."
+              }
               className="cursor-pointer"
             >
               {busy && <Loader2 className="h-4 w-4 animate-spin" />}
