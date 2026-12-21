@@ -814,8 +814,71 @@ export interface ChainBalance {
   overrides?: Partial<
     Record<WalletAsset, { updatedBy: string; updatedAt: string }>
   >;
+  /**
+   * Tokens judged by a payout estimate rather than by their full amount
+   * alone (the Cashback Asset Payout Wallet's USDC and FUSE). Their
+   * `*Threshold` is then the larger of the estimate and the saved full
+   * amount.
+   */
+  forecasts?: Partial<Record<WalletAsset, WalletForecastReading>>;
   needsTopUp: boolean;
   topUpRecommendation?: string;
+}
+
+/** What a payout estimate predicts. One kind today. */
+export type WalletBalanceForecast = "cashback_asset_claims";
+
+/**
+ * A token's payout estimate: what its wallet must pay over the next `hours`,
+ * and what to send so it can. Amounts are decimal strings in the token.
+ */
+export interface WalletForecastEstimate {
+  available: true;
+  kind: WalletBalanceForecast;
+  hours: number;
+  /** What users can claim right now. Red below it. */
+  readyNow: string;
+  /** What is expected to become claimable in the next `hours`. */
+  expected: string;
+  expectedParts: {
+    /** Card cashback leaving escrow for users who picked an asset. */
+    cardCashback: string;
+    /** Referral and AI API rewards, at the pace of the past `hours`. */
+    otherRewards: string;
+    /** Held rewards users release by picking an asset, at the past pace. */
+    heldReleased: string;
+    /** Rewards already recorded, waiting for a price. */
+    awaitingPrice: string;
+  };
+  /** `readyNow + expected`. Yellow below it. */
+  need: string;
+  balance: string;
+  /** What to send, up to the larger of `need` and `savedFull`. "0" when green. */
+  send: string;
+  /** The saved full amount: the least the token is ever topped up to. */
+  savedFull: string;
+}
+
+export interface WalletForecastUnavailable {
+  available: false;
+  kind: WalletBalanceForecast;
+  hours: number;
+  reason: string;
+}
+
+export type WalletForecastReading =
+  | WalletForecastEstimate
+  | WalletForecastUnavailable;
+
+/** One estimated token at the hours in force and at proposed hours, before a save. */
+export interface WalletForecastPreview {
+  walletName: string;
+  chainId: number;
+  chainName: string;
+  asset: WalletAsset;
+  symbol: string;
+  current: WalletForecastReading;
+  proposed: WalletForecastReading;
 }
 
 /**
@@ -949,6 +1012,10 @@ export interface WalletTreasurySettings {
   minLegUsd: number;
   maxSlippagePercent: number;
   masterGasReserve: number;
+  /** Judge payout tokens by what users will claim, not only their full amount. */
+  forecastEnabled: boolean;
+  /** The hours a payout estimate covers, and the past hours it reads. */
+  forecastHours: number;
   /** Per-token switches, keyed `walletName:chainId:asset`; missing means on. */
   autoRefillAssets: Record<string, boolean>;
   updatedBy?: string;

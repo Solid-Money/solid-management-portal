@@ -6,6 +6,8 @@ import {
   ChainBalance,
   WalletAsset,
   WalletFailuresResponse,
+  WalletForecastPreview,
+  WalletForecastReading,
   WalletInfo,
   WalletRole,
   WalletTreasuryAuditEntry,
@@ -82,6 +84,18 @@ export const updateTreasurySettings = (body: TreasurySettingsUpdate) =>
     .put<WalletTreasurySettings>("/admin/v1/wallets/settings", body)
     .then((response) => response.data);
 
+/**
+ * What each payout estimate would say at `hours`, beside what it says at the
+ * hours in force. Reads only: shown before a change of hours is saved.
+ */
+export const getForecastPreview = (hours: number) =>
+  api
+    .get<{ previews: WalletForecastPreview[] }>(
+      "/admin/v1/wallets/forecasts/preview",
+      { params: { hours } }
+    )
+    .then((response) => response.data.previews);
+
 /** Switch one token's auto-refill on or off. */
 export const setAutoRefillAsset = (
   walletName: string,
@@ -133,7 +147,7 @@ export const autoRefillKey = (
 
 export type NumericSettingKey = Exclude<
   keyof TreasurySettingsUpdate,
-  "pingOnUrgent" | "autoRefillEnabled"
+  "pingOnUrgent" | "autoRefillEnabled" | "forecastEnabled"
 >;
 
 export interface NumericSettingField {
@@ -148,6 +162,8 @@ export interface NumericSettingField {
   min: number;
   max: number;
   step: number;
+  /** Whole numbers only. */
+  integer?: boolean;
 }
 
 /** The numbers on the Settings sheet, in the order it lists them. */
@@ -185,7 +201,7 @@ export const AUTO_REFILL_SETTING_FIELDS: NumericSettingField[] = [
   {
     key: "refillBelowPercent",
     label: "Refill tokens below",
-    help: "Auto-refill only tops up tokens at or below this much of their full amount, and brings them back to full.",
+    help: "Auto-refill tops up tokens at or below this much of their full amount, and any yellow or red token, and brings them back to full.",
     unit: "% left",
     min: 5,
     max: 100,
@@ -244,6 +260,19 @@ export const AUTO_REFILL_SETTING_FIELDS: NumericSettingField[] = [
     min: 0,
     max: 0.1,
     step: 0.001,
+  },
+];
+
+export const FORECAST_SETTING_FIELDS: NumericSettingField[] = [
+  {
+    key: "forecastHours",
+    label: "Cover the next",
+    help: "How many hours of claims a payout wallet should hold. The estimate also reads this many past hours to judge how fast new rewards come in.",
+    unit: "hours",
+    min: 1,
+    max: 168,
+    step: 1,
+    integer: true,
   },
 ];
 
@@ -423,13 +452,54 @@ export function subtractDecimal(a: string, b: string): string {
   return fraction ? `${whole}.${fraction}` : whole;
 }
 
+// --- Payout estimates -------------------------------------------------------
+
+/** A token's payout estimate, when it is judged by one. */
+export const forecastOf = (
+  chain: ChainBalance,
+  asset: WalletAsset
+): WalletForecastReading | undefined => chain.forecasts?.[asset];
+
+/**
+ * A decimal string without a trailing ".0" or trailing zeros ("9687.0" →
+ * "9687"), so it reads and pastes as the amount to send.
+ */
+export function plainDecimal(value: string): string {
+  const match = /^(\d+)(?:\.(\d*?)0*)?$/.exec(value.trim());
+  if (!match) return value;
+  return match[2] ? `${match[1]}.${match[2]}` : match[1];
+}
+
+/**
+ * What to send a token: its payout estimate's figure where it has one (the
+ * same number Slack and auto-refill use), otherwise what brings it back to
+ * its full amount.
+ */
+export function refillAmount(
+  chain: ChainBalance,
+  reading: ChainAssetReading
+): string {
+  const forecast = forecastOf(chain, reading.asset);
+  if (forecast?.available && Number(forecast.send) > 0) {
+    return plainDecimal(forecast.send);
+  }
+  return topUpExact(reading);
+}
+
+/** "24 hours", "1 hour". */
+export const hoursText = (hours: number): string =>
+  `${hours} hour${hours === 1 ? "" : "s"}`;
+
 /** One red token, as the manual Refill dialog walks them. */
 export interface RefillItem {
   wallet: WalletInfo;
   chain: ChainBalance;
   reading: ChainAssetReading;
   percent: number;
-  /** What brings it back to full, exactly, as a decimal string. */
+  /**
+   * What to send, exactly, as a decimal string: back to full, or the payout
+   * estimate's figure for a token judged by one.
+   */
   amount: string;
 }
 
@@ -450,7 +520,7 @@ export function redTokens(wallets: WalletInfo[]): RefillItem[] {
             chain,
             reading,
             percent: percentOf(chain, reading),
-            amount: topUpExact(reading),
+            amount: refillAmount(chain, reading),
           }))
       )
     )
