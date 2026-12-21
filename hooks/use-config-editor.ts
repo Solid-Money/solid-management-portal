@@ -5,8 +5,10 @@ import { toast } from "sonner";
 
 import { useAuth } from "@/components/auth-provider";
 import api from "@/lib/api";
+import { ALL_HOLDING_POINTS_VAULTS } from "@/lib/holding-points";
 import {
   FullRewardsConfig,
+  PointsEarningConfig,
   ProductFeesConfig,
   ReferralCashbackConfig,
   TierMembershipConfig,
@@ -26,6 +28,37 @@ export const REFERRAL_CASHBACK_DEFAULTS: ReferralCashbackConfig = {
   reversalWindowDays: 60,
   autoReviewMonthlyThreshold: 20,
 };
+
+/**
+ * Shipped defaults for the holding points settings (mirror the backend), for a
+ * backend that does not send them yet: every vault counts, a measurement is
+ * good for 6 hours, a correction treats a balance 10% or more under its
+ * expected value as a failed read, a preview can be confirmed for 24 hours,
+ * and corrected points count toward referral rewards.
+ */
+export const HOLDING_POINTS_DEFAULTS: Pick<
+  PointsEarningConfig,
+  | "holdingFundsCountedVaults"
+  | "holdingFundsMaxBalanceAgeHours"
+  | "holdingCorrectionFailedReadTolerancePercent"
+  | "holdingCorrectionPreviewTtlHours"
+  | "holdingCorrectionEarnsReferralRewards"
+> = {
+  holdingFundsCountedVaults: ALL_HOLDING_POINTS_VAULTS,
+  holdingFundsMaxBalanceAgeHours: 6,
+  holdingCorrectionFailedReadTolerancePercent: 10,
+  holdingCorrectionPreviewTtlHours: 24,
+  holdingCorrectionEarnsReferralRewards: true,
+};
+
+/** `values` without its undefined and null entries, to spread over defaults. */
+function definedOnly<T extends Record<string, unknown>>(values: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(values).filter(
+      ([, value]) => value !== undefined && value !== null,
+    ),
+  ) as Partial<T>;
+}
 
 /**
  * Shipped defaults for referral v4 (mirrors the contract). Off until launch.
@@ -254,6 +287,18 @@ export function withConfigDefaults(
       cardBalanceEnabled: config.points.cardBalanceEnabled ?? false,
       cardBalancePointsPerDollarPerHour:
         config.points.cardBalancePointsPerDollarPerHour ?? 1,
+      ...HOLDING_POINTS_DEFAULTS,
+      ...definedOnly({
+        holdingFundsCountedVaults: config.points.holdingFundsCountedVaults,
+        holdingFundsMaxBalanceAgeHours:
+          config.points.holdingFundsMaxBalanceAgeHours,
+        holdingCorrectionFailedReadTolerancePercent:
+          config.points.holdingCorrectionFailedReadTolerancePercent,
+        holdingCorrectionPreviewTtlHours:
+          config.points.holdingCorrectionPreviewTtlHours,
+        holdingCorrectionEarnsReferralRewards:
+          config.points.holdingCorrectionEarnsReferralRewards,
+      }),
     },
     referralCashback: {
       ...REFERRAL_CASHBACK_DEFAULTS,

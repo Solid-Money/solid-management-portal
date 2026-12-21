@@ -2,6 +2,10 @@ import api from "@/lib/api";
 import type {
   ProposeSolveResult,
   StartedVaultFundsRun,
+  VaultFundsChain,
+  VaultFundsRun,
+  VaultFundsView,
+  WithdrawQueue,
   WithdrawQueuesView,
 } from "@/types/withdraw-queues";
 
@@ -69,6 +73,199 @@ const CHAIN_NAMES: Record<number, string> = {
 export const chainName = (chainId: number) =>
   CHAIN_NAMES[chainId] ?? `Chain ${chainId}`;
 
+/** The coin a chain's gas (and a bridge's messaging fee there) is paid in. */
+const NATIVE_GAS: Record<number, string> = {
+  1: "ETH",
+  10: "ETH",
+  56: "BNB",
+  122: "FUSE",
+  137: "POL",
+  8453: "ETH",
+  42161: "ETH",
+};
+
+export const nativeGasSymbol = (chainId: number) =>
+  NATIVE_GAS[chainId] ?? "native gas";
+
+// ---------- vault funds and bridges ----------
+
+/**
+ * Each token's vault funds once. Queues that share a token (soFUSE's Fuse and
+ * Base queues) each carry their own copy, read for that queue, and an older
+ * backend reads a chain's in-transit only for the queue on that chain. So the
+ * copies are merged: per chain the first idle read, the largest in-transit
+ * any copy knows (null when none does), bridgeable if any copy says so; the
+ * runs once each, newest first. Tokens keep the order of their first queue.
+ */
+export function vaultFundsByToken(
+  queues: Array<Pick<WithdrawQueue, "funds">>
+): VaultFundsView[] {
+  const byToken = new Map<string, VaultFundsView[]>();
+  for (const { funds } of queues) {
+    if (!funds) continue;
+    const copies = byToken.get(funds.tokenId);
+    if (copies) copies.push(funds);
+    else byToken.set(funds.tokenId, [funds]);
+  }
+  return [...byToken.values()].map((copies) => {
+    const chains = new Map<number, VaultFundsChain>();
+    for (const chain of copies.flatMap((copy) => copy.chains)) {
+      const seen = chains.get(chain.chainId);
+      if (!seen) {
+        chains.set(chain.chainId, {
+          ...chain,
+          inboundInTransit: chain.inboundInTransit ?? null,
+        });
+        continue;
+      }
+      chains.set(chain.chainId, {
+        ...seen,
+        tokenAddress: seen.tokenAddress ?? chain.tokenAddress,
+        idle: seen.idle ?? chain.idle,
+        inboundInTransit: largerKnown(
+          seen.inboundInTransit,
+          chain.inboundInTransit
+        ),
+        bridgeSupported: seen.bridgeSupported || chain.bridgeSupported,
+        symbol: seen.symbol ?? chain.symbol,
+      });
+    }
+    const runs = new Map<string, VaultFundsRun>();
+    for (const run of copies.flatMap((copy) => copy.runs)) {
+      if (!runs.has(run.id)) runs.set(run.id, run);
+    }
+    return {
+      ...copies[0],
+      chains: [...chains.values()].sort((a, b) => a.chainId - b.chainId),
+      runs: [...runs.values()].sort((a, b) =>
+        b.startedAt.localeCompare(a.startedAt)
+      ),
+    };
+  });
+}
+
+function largerKnown(
+  a: string | null | undefined,
+  b: string | null | undefined
+): string | null {
+  if (a === null || a === undefined) return b ?? null;
+  if (b === null || b === undefined) return a;
+  return toBigInt(b) > toBigInt(a) ? b : a;
+}
+
+/** The token's symbol on `chainId`: the chain's own when the backend sends one. */
+export function chainSymbol(
+  funds: Pick<VaultFundsView, "symbol" | "chains">,
+  chainId: number
+): string {
+  return (
+    funds.chains.find((c) => c.chainId === chainId)?.symbol || funds.symbol
+  );
+}
+
+/** The bridge started from the page for this token that has not ended yet. */
+export function runningBridge(
+  funds: Pick<VaultFundsView, "runs">
+): VaultFundsRun | null {
+  return (
+    funds.runs.find((r) => r.kind === "bridge" && r.status === "running") ??
+    null
+  );
+}
+
+/**
+ * The route a bridge form shows: the admin's picks while they are still
+ * bridgeable chains, otherwise a default. With `lockedTo` (a queue's chain)
+ * the destination is fixed and the sources are the other bridgeable chains
+ * holding idle funds; without it, any bridgeable chain is a source or a
+ * destination. The default source holds the most idle; the destination is
+ * the first other bridgeable chain. Never the same chain twice.
+ */
+export function pickBridgeRoute(
+  funds: Pick<VaultFundsView, "chains">,
+  picked: { fromChain: number | null; toChain: number | null },
+  lockedTo?: number
+): {
+  fromChain: number | null;
+  toChain: number | null;
+  sources: VaultFundsChain[];
+  destinations: VaultFundsChain[];
+} {
+  const bridgeable = funds.chains.filter((c) => c.bridgeSupported);
+  const sources = bridgeable.filter((c) =>
+    lockedTo === undefined
+      ? true
+      : c.chainId !== lockedTo && toBigInt(c.idle) > BigInt(0)
+  );
+  const richest = [...sources].sort((a, b) => {
+    const diff = toBigInt(b.idle) - toBigInt(a.idle);
+    return diff > BigInt(0) ? 1 : diff < BigInt(0) ? -1 : 0;
+  })[0];
+  const fromChain =
+    picked.fromChain !== null &&
+    sources.some((c) => c.chainId === picked.fromChain)
+      ? picked.fromChain
+      : (richest?.chainId ?? null);
+
+  if (lockedTo !== undefined) {
+    const locked = funds.chains.find((c) => c.chainId === lockedTo);
+    return {
+      fromChain,
+      toChain: lockedTo,
+      sources,
+      destinations: locked ? [locked] : [],
+    };
+  }
+  const destinations = bridgeable.filter((c) => c.chainId !== fromChain);
+  const toChain =
+    picked.toChain !== null &&
+    destinations.some((c) => c.chainId === picked.toChain)
+      ? picked.toChain
+      : (destinations[0]?.chainId ?? null);
+  return { fromChain, toChain, sources, destinations };
+}
+
+export type BridgeCheck =
+  | { ok: true; idle: bigint }
+  /** No source or destination, the same chain twice, or one the vault-manager cannot bridge. */
+  | { ok: false; reason: "no-route" }
+  /** The vault-manager refuses a second bridge for the token while one runs. */
+  | { ok: false; reason: "running"; run: VaultFundsRun }
+  /** Funds already on their way to the destination: wait for them to land. */
+  | { ok: false; reason: "in-transit"; inTransit: bigint }
+  | { ok: false; reason: "no-amount" }
+  | { ok: false; reason: "over-idle"; idle: bigint };
+
+/** Whether the page may send this bridge, and if not, the first reason. */
+export function checkBridge(
+  funds: Pick<VaultFundsView, "chains" | "runs">,
+  fromChain: number | null,
+  toChain: number | null,
+  amount: bigint | null
+): BridgeCheck {
+  const from = funds.chains.find((c) => c.chainId === fromChain);
+  const to = funds.chains.find((c) => c.chainId === toChain);
+  if (
+    !from ||
+    !to ||
+    from.chainId === to.chainId ||
+    !from.bridgeSupported ||
+    !to.bridgeSupported
+  ) {
+    return { ok: false, reason: "no-route" };
+  }
+  const run = runningBridge(funds);
+  if (run) return { ok: false, reason: "running", run };
+  const inTransit = toBigInt(to.inboundInTransit);
+  if (inTransit > BigInt(0)) return { ok: false, reason: "in-transit", inTransit };
+  if (amount === null || amount <= BigInt(0)) {
+    return { ok: false, reason: "no-amount" };
+  }
+  const idle = toBigInt(from.idle);
+  if (amount > idle) return { ok: false, reason: "over-idle", idle };
+  return { ok: true, idle };
+}
+
 // ---------- token amounts ----------
 
 /** An integer-string amount as a bigint; 0 for anything unparseable. */
@@ -114,6 +311,17 @@ export function parseUnits(text: string, decimals: number): bigint | null {
     BigInt(whole) * BigInt(10) ** BigInt(decimals) +
     BigInt(fraction.padEnd(decimals, "0") || "0")
   );
+}
+
+/** An amount as plain decimal text for an input: no grouping, full precision. */
+export function formatPlainUnits(raw: bigint, decimals: number): string {
+  const base = BigInt(10) ** BigInt(decimals);
+  const whole = raw / base;
+  const fraction = (raw % base)
+    .toString()
+    .padStart(decimals, "0")
+    .replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : whole.toString();
 }
 
 /** Move an amount from one token's decimals to another's (rounding up). */

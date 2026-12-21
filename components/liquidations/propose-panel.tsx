@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Gavel, Loader2 } from "lucide-react";
 
-import { useConfirmedAction } from "@/components/use-confirmed-action";
+import { useConfirmedAction } from "@/components/withdraw-queues/use-confirmed-action";
 import { Button } from "@/components/ui/button";
 import ConfirmationModal from "@/components/ui/confirmation-modal";
 import { CopyableValue } from "@/components/ui/copy-button";

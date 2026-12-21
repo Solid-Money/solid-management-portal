@@ -116,6 +116,7 @@ export function RewardsWalletsView() {
       >
         {payoutWallets.map((entry) => {
           const balance = entry.wallet ? payoutBalanceUsd(entry.wallet) : null;
+          const soFuse = entry.wallet ? unpricedSoFuse(entry.wallet) : 0;
           const runway =
             balance !== null && entry.dailyOutflow && entry.dailyOutflow > 0
               ? balance / entry.dailyOutflow
@@ -138,9 +139,11 @@ export function RewardsWalletsView() {
               scope={
                 balance === null
                   ? "Wallet not found in /wallets/status"
-                  : `${formatUsd(balance)} held · ${formatUsd(
-                      entry.dailyOutflow ?? 0
-                    )}/day average outflow`
+                  : `${formatUsd(balance)} held${
+                      soFuse > 0
+                        ? ` (+ ${formatNumber(soFuse, 0, 0)} soFUSE, not counted)`
+                        : ""
+                    } · ${formatUsd(entry.dailyOutflow ?? 0)}/day average outflow`
               }
               source="on-chain"
               updatedAt={wallets.data?.lastUpdated}
@@ -345,23 +348,28 @@ export function RewardsWalletsView() {
 }
 
 /**
- * The payout float in USD.
+ * The payout float in USD: soUSD, at face value.
  *
- * soUSD and soFUSE are both counted at face value: a precise figure needs the
- * soUSD rate and the FUSE price, which this endpoint does not carry, so the
- * number is treated as a float size rather than a valuation — enough to answer
- * "how many more payouts fit in here". soEUR is not dollars and is left out;
- * it is {@link payoutBalanceEur}.
+ * soUSD is counted one share to the dollar: a precise figure needs its rate,
+ * which this endpoint does not carry, and the gap is small enough for a float
+ * size — enough to answer "how many more payouts fit in here". soFUSE is not:
+ * a share is worth FUSE times the vault rate, a few cents, and counting shares
+ * as dollars overstated the float many times over. It is left out of this
+ * figure and shown in shares by {@link unpricedSoFuse}. soEUR is not dollars
+ * either; it is {@link payoutBalanceEur}.
  */
 function payoutBalanceUsd(wallet: WalletInfo): number {
   return wallet.chains.reduce((sum, chain) => {
     const soUsd = Number(chain.soUsdBalance ?? 0);
+    return sum + (Number.isFinite(soUsd) ? soUsd : 0);
+  }, 0);
+}
+
+/** soFUSE shares the wallet holds, which {@link payoutBalanceUsd} cannot price. */
+function unpricedSoFuse(wallet: WalletInfo): number {
+  return wallet.chains.reduce((sum, chain) => {
     const soFuse = Number(chain.soFuseBalance ?? 0);
-    return (
-      sum +
-      (Number.isFinite(soUsd) ? soUsd : 0) +
-      (Number.isFinite(soFuse) ? soFuse : 0)
-    );
+    return sum + (Number.isFinite(soFuse) ? soFuse : 0);
   }, 0);
 }
 

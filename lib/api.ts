@@ -29,6 +29,8 @@ import {
   RelinkCardRequest,
   RelinkCardResult,
   ClearActivationFailureResult,
+  CardCountryExceptionChange,
+  CardCountryExceptionState,
   RainRtfStatus,
   SafeRecoveryAdminUser,
   IssueTierTrialRequest,
@@ -43,12 +45,18 @@ import {
   TokenLookup,
   KycResetEligibility,
   UserRainSunsetState,
+  SumsubLinkPreview,
+  SumsubLinkResult,
+  WirexRecheckPreview,
+  WirexRecheckResult,
   KycResetResult,
   VirtualAccountOnboardingRetryResult,
   VirtualAccountOnboardingState,
   VirtualAccountProvider,
   VirtualAccountRemovalResult,
   VirtualAccountRemovalState,
+  WirexBankAccountsAdminRefresh,
+  WirexBankAccountsAdminState,
   RecoverAccountResult,
   SuspendAccountResult,
   UnsuspendAccountResult,
@@ -67,6 +75,10 @@ import {
   PartialRefundRestoreResult,
   PartialRefundVoidedList,
   StuckCashbackList,
+  StuckSendAction,
+  StuckSendList,
+  StuckSendPreview,
+  StuckSendResolveResult,
   WithholdCashbackResult,
   TrialCashbackCorrectionPlan,
   ApplyTrialCashbackTermsResult,
@@ -89,12 +101,18 @@ import {
   CashbackAssetOverview,
   CashbackAssetSaveResult,
   CashbackAssetPreview,
+  CashbackAssetPoolBuy,
+  CashbackAssetPoolBuyPreview,
+  CashbackAssetPoolBuyRequest,
   CashbackAssetUserView,
   CashbackBandsConfigUpdate,
   CashbackBandsOverview,
   CashbackBandsPreview,
   CashbackBandsPreviewRequest,
   CashbackBandsUserView,
+  HoldingCorrectionItemPage,
+  HoldingCorrectionRun,
+  StartHoldingCorrection,
 } from "@/types";
 
 declare module "axios" {
@@ -354,6 +372,21 @@ export const relinkUserCard = (userId: string, request: RelinkCardRequest) =>
   api.post<{ data: RelinkCardResult }>(
     `/admin/v1/users/${userId}/card/relink`,
     request,
+  );
+
+export const getCardCountryException = (userId: string) =>
+  api.get<{ data: CardCountryExceptionState }>(
+    `/admin/v1/users/${userId}/card/country-exception`,
+    { quietErrors: true },
+  );
+
+export const changeCardCountryException = (
+  userId: string,
+  { action, ...input }: CardCountryExceptionChange,
+) =>
+  api.post<{ data: { success: boolean } }>(
+    `/admin/v1/users/${userId}/card/country-exception/${action}`,
+    input,
   );
 
 /**
@@ -708,6 +741,39 @@ export const restorePartialRefundVoidedCashback = (
   );
 
 /**
+ * Cashback a payout marked as sending and stopped on before recording its
+ * transfer, across every user. Read-only.
+ */
+export const getStuckCashbackSends = () =>
+  api.get<{ data: StuckSendList }>("/admin/v1/cashback/stuck-sends");
+
+/**
+ * Check one on chain: the payout wallet's transfers to the user since the
+ * mark, and what Confirm would do. Writes nothing. Its refusals are shown in
+ * the dialog, so they are not also toasted.
+ */
+export const previewStuckCashbackSend = (cashbackId: string) =>
+  api.post<{ data: StuckSendPreview }>(
+    `/admin/v1/cashback/stuck-sends/${cashbackId}/preview`,
+    {},
+    { quietErrors: true },
+  );
+
+/**
+ * Close it as paid, or release it to be paid again, as its check decided. The
+ * server runs the check again and writes only if it still matches
+ * `confirmation`.
+ */
+export const resolveStuckCashbackSend = (
+  cashbackId: string,
+  body: { action: StuckSendAction; confirmation: string; reason?: string },
+) =>
+  api.post<{ data: StuckSendResolveResult }>(
+    `/admin/v1/cashback/stuck-sends/${cashbackId}/resolve`,
+    { ...body, reason: body.reason || undefined },
+  );
+
+/**
  * What putting this user's tier-trial cashback terms back on the purchases made
  * during their trials would change. Read-only.
  */
@@ -851,6 +917,55 @@ export const getUserRainSunset = (userId: string) =>
   );
 
 /**
+ * Preview linking the user's existing Sumsub check to their move to Wirex:
+ * what Sumsub says (read live), what confirming would do, and what blocks it.
+ * Read-only.
+ */
+export const previewSumsubLink = (userId: string) =>
+  api.get<{ data: SumsubLinkPreview }>(
+    `/admin/v1/users/${userId}/sumsub-link`,
+  );
+
+/**
+ * Confirm a preview: link the check, and send an approval to Wirex. Refused
+ * (409) if anything changed since the preview; audited with the reason either
+ * way.
+ */
+export const linkSumsubCheck = (
+  userId: string,
+  previewToken: string,
+  reason: string,
+) =>
+  api.post<{ data: SumsubLinkResult }>(
+    `/admin/v1/users/${userId}/sumsub-link`,
+    { previewToken, reason },
+  );
+
+/**
+ * Preview re-checking the user's Wirex status: what Wirex says now (read
+ * live), what our record says, and what confirming would change. Read-only.
+ */
+export const previewWirexRecheck = (userId: string) =>
+  api.get<{ data: WirexRecheckPreview }>(
+    `/admin/v1/users/${userId}/wirex-recheck`,
+  );
+
+/**
+ * Confirm a Wirex re-check preview: record what Wirex says and tell the user
+ * about a decision. Refused (409) if anything changed since the preview;
+ * audited with the reason either way.
+ */
+export const recheckWirexStatus = (
+  userId: string,
+  previewToken: string,
+  reason: string,
+) =>
+  api.post<{ data: WirexRecheckResult }>(
+    `/admin/v1/users/${userId}/wirex-recheck`,
+    { previewToken, reason },
+  );
+
+/**
  * Whether this user's identity verification can be cleared so they can start a
  * new one, and what is in the way when it cannot. Read-only — it also carries
  * the provider's reason codes, so the card can show why they were declined.
@@ -920,6 +1035,26 @@ export const removeVirtualAccountData = (
   api.post<{ data: VirtualAccountRemovalResult }>(
     `/admin/v1/users/${userId}/virtual-account/remove`,
     { provider, reason },
+  );
+
+/**
+ * The user's Wirex bank accounts as last read from Wirex, and any rail still
+ * being watched. Read-only; asks Wirex nothing.
+ */
+export const getWirexBankAccounts = (userId: string) =>
+  api.get<{ data: WirexBankAccountsAdminState }>(
+    `/admin/v1/users/${userId}/wirex-bank-accounts`,
+  );
+
+/**
+ * Read the user's Wirex bank accounts from Wirex now. Wirex sends nothing when
+ * an account fails, is blocked or is closed, so this is how a ticket checks.
+ * Changes nothing at Wirex: it never re-opens an account.
+ */
+export const refreshWirexBankAccounts = (userId: string) =>
+  api.post<{ data: WirexBankAccountsAdminRefresh }>(
+    `/admin/v1/users/${userId}/wirex-bank-accounts/refresh`,
+    {},
   );
 
 /** Every admin action taken on this user, newest first. */
@@ -1468,6 +1603,27 @@ export const updateCashbackAssetConfig = (body: CashbackAssetConfigUpdate) =>
   );
 
 /**
+ * What buying the referral pool's FUSE now would do: the rewards it takes,
+ * the USDC it swaps, the FUSE quoted and anything blocking it. Read-only.
+ */
+export const previewCashbackAssetPoolBuy = () =>
+  api.post<{ data: CashbackAssetPoolBuyPreview }>(
+    "/admin/v1/cashback-asset/pool-buys/preview",
+    {},
+  );
+
+/**
+ * Buy what the preview showed. 409: what the pool is owed or the payout
+ * wallet holds changed since, or a buy is already running. Answers with the
+ * buy as started; the swap goes on server-side and the overview follows it.
+ */
+export const buyCashbackAssetPoolFuse = (body: CashbackAssetPoolBuyRequest) =>
+  api.post<{ data: CashbackAssetPoolBuy }>(
+    "/admin/v1/cashback-asset/pool-buys",
+    body,
+  );
+
+/**
  * One user's cashback asset: whether they have the picker and why, what they
  * are paid in, their picks and the month's change allowance.
  *
@@ -1667,3 +1823,43 @@ export const settleTierRefundPaid = (
   );
 
 export default api;
+
+// --- Config → Rewards: Holding points correction ---------------------------
+
+const HOLDING_CORRECTIONS = "/admin/v1/points/holding-corrections";
+
+/** Recent holding points corrections, newest first. */
+export const listHoldingCorrections = () =>
+  api.get<{ data: HoldingCorrectionRun[] }>(HOLDING_CORRECTIONS);
+
+export const getHoldingCorrection = (runId: string) =>
+  api.get<{ data: HoldingCorrectionRun }>(`${HOLDING_CORRECTIONS}/${runId}`);
+
+/** The awards a correction found short, most points first. */
+export const getHoldingCorrectionItems = (
+  runId: string,
+  params: { page: number; pageSize: number },
+) =>
+  api.get<{ data: HoldingCorrectionItemPage }>(
+    `${HOLDING_CORRECTIONS}/${runId}/items`,
+    { params },
+  );
+
+/**
+ * Start a preview: what holding awards paid in the window fell short. Runs in
+ * the background and credits nothing; poll the run.
+ */
+export const startHoldingCorrection = (body: StartHoldingCorrection) =>
+  api.post<{ data: HoldingCorrectionRun }>(
+    `${HOLDING_CORRECTIONS}/preview`,
+    body,
+  );
+
+/**
+ * Credit a ready preview, each award at most once. The admin identity comes
+ * from the Firebase token server-side.
+ */
+export const confirmHoldingCorrection = (runId: string) =>
+  api.post<{ data: HoldingCorrectionRun }>(
+    `${HOLDING_CORRECTIONS}/${runId}/confirm`,
+  );

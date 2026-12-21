@@ -100,6 +100,11 @@ export interface OverviewKpis {
     usd: Compared;
     primeUsd: Compared;
     feesUsd: Compared;
+    /**
+     * The margin on Wirex card payments, part of `usd`; can be negative.
+     * Absent from a backend that predates it.
+     */
+    cardFxUsd?: Compared;
     primeCharges: Compared;
     sparkline: number[];
   };
@@ -237,6 +242,8 @@ export const OVERVIEW_QUERY_KEYS = {
     ["overview", "good-customers", from, to] as const,
   incentives: (from: string, to: string) =>
     ["overview", "incentives", from, to] as const,
+  revenue: (from: string, to: string) =>
+    ["overview", "revenue", from, to] as const,
 };
 
 // ---------------------------------------------------------------------------
@@ -570,4 +577,84 @@ export interface IncentivesResponse {
   comingDue: IncentivesComingDue;
   checks: IncentivesCheck[];
   notIncluded: IncentivesNotIncluded[];
+}
+
+// ---------------------------------------------------------------------------
+// Revenue tab, `GET /admin/v1/overview/revenue`
+// ---------------------------------------------------------------------------
+
+export type RevenueTabGroup = "memberships" | "everyday" | "cardFx";
+
+/** One line of "Where it came from". */
+export interface RevenueTabSource {
+  key: string;
+  label: string;
+  group: RevenueTabGroup;
+  usd: number;
+  /** Null where the line is not made of customer payments. */
+  payments: number | null;
+  payers: number | null;
+  /** Share of the range's revenue, 0 to 1. */
+  share: number;
+}
+
+/** One bar: a period as long as the range. The last one is the range. */
+export interface RevenueTabPeriod {
+  from: string;
+  to: string;
+  membershipsUsd: number;
+  everydayUsd: number;
+  /** The margin on Wirex card payments. Can be negative. */
+  cardFxUsd: number;
+}
+
+export type RevenueTabCheckStatus = "ok" | "watch";
+
+export interface RevenueTabResponse {
+  range: {
+    from: string;
+    to: string;
+    previousFrom: string;
+    previousTo: string;
+    days: number;
+    today: string;
+    includesToday: boolean;
+  };
+  totals: {
+    revenue: Compared;
+    memberships: Compared;
+    everyday: Compared;
+    /** What customers were charged on Wirex card payments less what Wirex took. Can be negative. */
+    cardFx: Compared;
+    membershipPayments: Compared;
+  };
+  sources: RevenueTabSource[];
+  /** Customer payments across every source. */
+  payments: number;
+  periods: RevenueTabPeriod[];
+  notCounted: {
+    treasuryInterestUsd: number;
+    /** `provider` is the card partner that paid, lower case. */
+    lastPartnerPayout: { date: string; usd: number; provider: string } | null;
+    /**
+     * The markup Wirex collects for Solid inside its charge: an estimate until
+     * Wirex pays it out. Wirex's whole charge is already in the card FX margin.
+     */
+    wirexMarkup: { estimateUsd: number; baseUsd: number; rate: number; payoutRecorded: boolean };
+    /** Cashback kept back to buy FUSE: a lower rewards cost, not revenue. */
+    fuseShareUsd: number;
+    /** AI API charges: what the models cost is not on record, so no margin is counted. */
+    aiApi: { chargedUsd: number; charges: number };
+    waived: { cardFxBaseUsd: number; bankDepositBaseUsd: number; otherBaseUsd: number };
+    creditInterestRecorded: boolean;
+  };
+  checks: {
+    feeRecords: { status: RevenueTabCheckStatus; revenueUsd: number; recordsUsd: number; rows: number };
+    memberships: { status: RevenueTabCheckStatus; withTransaction: number; payments: number };
+    savingsFee: { status: RevenueTabCheckStatus; recorded: number; days: number };
+    leftOut: { status: RevenueTabCheckStatus; rows: number; usd: number };
+    /** Wirex card payments whose margin could be worked out. */
+    cardFx: { status: RevenueTabCheckStatus; priced: number; payments: number };
+  };
+  generatedAt: string;
 }

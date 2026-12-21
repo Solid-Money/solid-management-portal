@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowRightLeft, Loader2, PiggyBank } from "lucide-react";
+import { Loader2, PiggyBank } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -11,13 +11,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import ConfirmationModal from "@/components/ui/confirmation-modal";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -28,8 +21,8 @@ import {
 } from "@/components/ui/table";
 import {
   bpsToPercentText,
-  bridgeVaultFunds,
   chainName,
+  formatPlainUnits,
   formatUnits,
   parseUnits,
   percentTextToBps,
@@ -40,8 +33,10 @@ import {
 } from "@/lib/withdraw-queues";
 import type { VaultFundsView } from "@/types/withdraw-queues";
 
+import BridgeForm from "./bridge-form";
 import { WITHDRAW_QUEUES_KEY } from "./query-keys";
-import { useConfirmedAction } from "@/components/use-confirmed-action";
+import SentRequestNote from "./sent-request-note";
+import { useConfirmedAction } from "./use-confirmed-action";
 
 /**
  * Ways to raise a queue's chain balance when its vault cannot pay: bridge
@@ -65,9 +60,11 @@ export default function FreeFundsPanel({
     <div className="space-y-6 rounded-md border border-amber-200 bg-amber-50/40 p-4">
       <BridgeForm
         funds={funds}
-        queueChainId={queueChainId}
-        shortfall={shortfall}
+        lockedToChain={queueChainId}
+        suggested={shortfall}
         canAct={canAct}
+        idPrefix={`bridge-${funds.tokenId}-${queueChainId}`}
+        title={`Bridge idle funds to ${chainName(queueChainId)}`}
       />
       <ProtocolPicker
         funds={funds}
@@ -76,209 +73,6 @@ export default function FreeFundsPanel({
         canAct={canAct}
       />
     </div>
-  );
-}
-
-function BridgeForm({
-  funds,
-  queueChainId,
-  shortfall,
-  canAct,
-}: {
-  funds: VaultFundsView;
-  queueChainId: number;
-  shortfall: bigint;
-  canAct: boolean;
-}) {
-  const queryClient = useQueryClient();
-  const queueChain = funds.chains.find((c) => c.chainId === queueChainId);
-  const sources = funds.chains.filter(
-    (c) =>
-      c.chainId !== queueChainId &&
-      c.bridgeSupported &&
-      toBigInt(c.idle) > BigInt(0)
-  );
-  const [fromChain, setFromChain] = useState<number | null>(
-    sources[0]?.chainId ?? null
-  );
-  const source = sources.find((c) => c.chainId === fromChain) ?? null;
-  const suggested =
-    source === null
-      ? BigInt(0)
-      : toBigInt(source.idle) < shortfall
-        ? toBigInt(source.idle)
-        : shortfall;
-  const [amountText, setAmountText] = useState<string | null>(null);
-  const shownText =
-    amountText ?? (suggested > BigInt(0) ? formatPlain(suggested, funds.decimals) : "");
-  const amount = parseUnits(shownText, funds.decimals);
-  const confirm = useConfirmedAction<{
-    tokenId: string;
-    fromChain: number;
-    toChain: number;
-    amount: string;
-  }>();
-
-  const bridge = useMutation({
-    mutationFn: bridgeVaultFunds,
-    onSuccess: ({ run }) => {
-      confirm.close();
-      toast.success("Bridge started", { description: run.summary });
-      setAmountText(null);
-      void queryClient.invalidateQueries({ queryKey: WITHDRAW_QUEUES_KEY });
-    },
-    onError: confirm.settleError,
-  });
-
-  const inTransit = toBigInt(queueChain?.inboundInTransit);
-  const queueChainSupported = queueChain?.bridgeSupported ?? false;
-  // A refresh can take the picked chain off the list: no source, no bridge.
-  const invalid =
-    source === null ||
-    amount === null ||
-    amount <= BigInt(0) ||
-    amount > toBigInt(source.idle);
-
-  return (
-    <section className="space-y-3">
-      <div className="flex items-center gap-2">
-        <ArrowRightLeft className="size-4 text-amber-700" />
-        <h4 className="text-sm font-medium text-gray-900">
-          Bridge idle funds to {chainName(queueChainId)}
-        </h4>
-      </div>
-      <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {funds.chains.map((chain) => (
-          <li
-            key={chain.chainId}
-            className="rounded-md border border-gray-200 bg-white px-3 py-2 text-sm"
-          >
-            <div className="text-xs text-gray-500">
-              Idle in the {chainName(chain.chainId)} vault
-              {chain.chainId === queueChainId ? " (pays this queue)" : ""}
-            </div>
-            <div className="font-medium text-gray-900">
-              {formatUnits(chain.idle, funds.decimals)} {funds.symbol}
-            </div>
-          </li>
-        ))}
-      </ul>
-      {inTransit > BigInt(0) ? (
-        <p className="text-sm text-amber-800">
-          {formatUnits(inTransit, funds.decimals)} {funds.symbol} is already
-          bridging to {chainName(queueChainId)}. A new bridge there is refused
-          until it lands.
-        </p>
-      ) : null}
-      {!queueChainSupported ? (
-        <p className="text-sm text-gray-600">
-          {funds.symbol} cannot be bridged to {chainName(queueChainId)} by the
-          vault-manager.
-        </p>
-      ) : sources.length === 0 ? (
-        <p className="text-sm text-gray-600">
-          No idle {funds.symbol} on another chain to bridge. Withdraw from
-          protocols below first.
-        </p>
-      ) : (
-        <div className="flex flex-wrap items-end gap-3">
-          <div>
-            <Label className="mb-1 block text-xs text-gray-500">From</Label>
-            <Select
-              value={fromChain === null ? undefined : String(fromChain)}
-              onValueChange={(value: string) => {
-                setFromChain(Number(value));
-                setAmountText(null);
-              }}
-            >
-              <SelectTrigger className="w-44 bg-white">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {sources.map((chain) => (
-                  <SelectItem key={chain.chainId} value={String(chain.chainId)}>
-                    {chainName(chain.chainId)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div>
-            <Label
-              htmlFor={`bridge-amount-${funds.tokenId}`}
-              className="mb-1 block text-xs text-gray-500"
-            >
-              Amount ({funds.symbol})
-            </Label>
-            <Input
-              id={`bridge-amount-${funds.tokenId}`}
-              className="w-44 bg-white"
-              inputMode="decimal"
-              value={shownText}
-              onChange={(event) => setAmountText(event.target.value)}
-              aria-invalid={shownText !== "" && invalid}
-            />
-          </div>
-          <Button
-            disabled={!canAct || invalid || bridge.isPending || inTransit > BigInt(0)}
-            onClick={confirm.open}
-          >
-            {bridge.isPending ? <Loader2 className="animate-spin" /> : null}
-            Bridge
-          </Button>
-          {source && amount !== null && amount > toBigInt(source.idle) ? (
-            <span className="text-xs text-red-600">
-              More than the {formatUnits(source.idle, funds.decimals)} idle on{" "}
-              {chainName(source.chainId)}
-            </span>
-          ) : null}
-        </div>
-      )}
-
-      <ConfirmationModal
-        isOpen={
-          confirm.isOpen &&
-          (confirm.sent !== null || (source !== null && amount !== null))
-        }
-        title={`Bridge to ${chainName(queueChainId)}?`}
-        message={
-          confirm.sent ? (
-            <SentRequestNote summary={confirm.sent.summary} />
-          ) : source && amount !== null ? (
-            <div className="space-y-2 text-sm text-gray-700">
-              <p>
-                Sends {formatUnits(amount, funds.decimals, 6)} {funds.symbol} from
-                the {chainName(source.chainId)} vault to the{" "}
-                {chainName(queueChainId)} vault, now, with the strategist key.
-              </p>
-              <p>
-                It runs in the background and can take several minutes to land;
-                its outcome shows under Recent withdraws and bridges and in
-                Slack.
-              </p>
-            </div>
-          ) : null
-        }
-        confirmText="Bridge"
-        confirmDisabled={bridge.isPending}
-        onConfirm={() => {
-          if (!confirm.sent && (!source || amount === null)) return;
-          const body = confirm.submit(() => ({
-            payload: {
-              tokenId: funds.tokenId,
-              fromChain: source!.chainId,
-              toChain: queueChainId,
-              amount: amount!.toString(),
-            },
-            summary: [
-              `Bridge ${formatUnits(amount, funds.decimals, 6)} ${funds.symbol} from the ${chainName(source!.chainId)} vault to the ${chainName(queueChainId)} vault`,
-            ],
-          }));
-          if (body) bridge.mutate(body);
-        }}
-        onCancel={confirm.close}
-      />
-    </section>
   );
 }
 
@@ -306,7 +100,7 @@ function ProtocolPicker({
   const target =
     targetText === null ? shortfall : parseUnits(targetText, funds.decimals);
   const shownTarget =
-    targetText ?? (shortfall > BigInt(0) ? formatPlain(shortfall, funds.decimals) : "");
+    targetText ?? (shortfall > BigInt(0) ? formatPlainUnits(shortfall, funds.decimals) : "");
 
   const usable = funds.protocols.filter(
     (p) => !p.isPaused && !p.isWithdrawPending && toBigInt(p.currentDepositAmount) > BigInt(0)
@@ -566,33 +360,4 @@ function ProtocolPicker({
       />
     </section>
   );
-}
-
-/**
- * What a confirmation shows once its answer was lost: the request exactly as
- * sent, which Confirm resends unchanged under the same action id.
- */
-function SentRequestNote({ summary }: { summary: string[] }) {
-  return (
-    <div className="space-y-2 text-sm text-gray-700">
-      <p className="text-amber-800">
-        The answer to this request was lost, so it may already have gone
-        through. Confirm resends exactly this request, which the backend runs
-        at most once; the page&apos;s current figures are not used.
-      </p>
-      <ul className="list-disc pl-5">
-        {summary.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-/** An amount as plain decimal text for an input: no grouping, full precision. */
-function formatPlain(raw: bigint, decimals: number): string {
-  const base = BigInt(10) ** BigInt(decimals);
-  const whole = raw / base;
-  const fraction = (raw % base).toString().padStart(decimals, "0").replace(/0+$/, "");
-  return fraction ? `${whole}.${fraction}` : whole.toString();
 }

@@ -30,7 +30,7 @@ import type {
 } from "@/types/withdraw-queues";
 
 import FreeFundsPanel from "./free-funds-panel";
-import { useConfirmedAction } from "@/components/use-confirmed-action";
+import { useConfirmedAction } from "./use-confirmed-action";
 import { WITHDRAW_QUEUES_KEY } from "./query-keys";
 
 /**
