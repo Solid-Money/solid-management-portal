@@ -70,10 +70,17 @@ export function SessionDetail({ sessionId }: { sessionId: string }) {
         <Badge variant={state.variant}>{state.label}</Badge>
         {session.preview && <Badge variant="warning">Preview by {session.previewBy}</Badge>}
         {session.automated && <Badge variant="warning">Automated browser</Badge>}
+        {session.internal && <Badge variant="muted">Internal: not counted, nobody told</Badge>}
         <NoticeBadge label="Open notice" outcome={session.openNotice?.outcome} />
         <NoticeBadge label="Summary" outcome={session.summaryNotice?.outcome} />
       </div>
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <Fact label="Email">
+          <span className="break-all">{session.email ?? "—"}</span>
+        </Fact>
+        <Fact label="IP address">
+          <span className="font-mono text-xs">{session.ip ?? "—"}</span>
+        </Fact>
         <Fact label="Opened">
           {session.openedAt ? formatDateTime(session.openedAt) : "Page never ran"}
         </Fact>

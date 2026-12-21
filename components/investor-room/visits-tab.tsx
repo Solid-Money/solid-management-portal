@@ -15,17 +15,19 @@ import type { InvestorRoomSession } from "@/types/investor-room";
 const VISITS_SHOWN = 200;
 
 /**
- * Every visit, newest first, across all investors. Previews and automated
- * browsers (link scanners) are left out unless asked for: a preview is the
- * way to check a new upload's events arrive.
+ * Every visit, newest first, across all investors. Previews, automated
+ * browsers (link scanners) and the team's own visits are left out unless
+ * asked for: a preview is the way to check a new upload's events arrive.
  */
 export function VisitsTab() {
   const [includePreviews, setIncludePreviews] = useState(false);
   const [includeAutomated, setIncludeAutomated] = useState(false);
+  const [includeInternal, setIncludeInternal] = useState(false);
   const [open, setOpen] = useState<InvestorRoomSession | null>(null);
   const { data: sessions, isLoading, error } = useInvestorSessions({
     includePreviews,
     includeAutomated,
+    includeInternal,
     limit: VISITS_SHOWN,
   });
 
@@ -63,6 +65,17 @@ export function VisitsTab() {
               />
               <Label htmlFor="ir-automated" className="text-sm text-gray-600">
                 Include automated browsers
+              </Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch
+                id="ir-internal"
+                checked={includeInternal}
+                onCheckedChange={setIncludeInternal}
+                aria-label="Include our own visits"
+              />
+              <Label htmlFor="ir-internal" className="text-sm text-gray-600">
+                Include our own visits
               </Label>
             </div>
           </div>

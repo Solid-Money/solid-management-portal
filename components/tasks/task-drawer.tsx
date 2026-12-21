@@ -10,6 +10,7 @@ import {
   CircleDot,
   Flag,
   Headphones,
+  Hourglass,
   LayoutGrid,
   Link2,
   Loader2,
@@ -65,6 +66,7 @@ import {
 import { cn } from "@/lib/utils";
 import TaskComposer from "@/components/tasks/task-composer";
 import ClaudeJobs from "@/components/tasks/claude-jobs";
+import TaskSummaryCard from "@/components/tasks/task-summary-card";
 import TaskUpdateCard, {
   Attachments,
   TaskText,
@@ -927,6 +929,43 @@ function TaskBody({
               </button>
             </PeoplePicker>
           </Field>
+          {/* Who the task waits on: Solid AI's pick from the summary, or a
+              person's, which stays until the next summary. */}
+          {task.waitingOn !== undefined && (
+            <Field icon={Hourglass} label="Waiting on">
+              <PersonPicker
+                people={people}
+                value={task.waitingOn?.email ?? null}
+                onChange={(email) => patch.mutate({ waitingOn: email ? { email } : null })}
+              >
+                <button type="button" className={fieldButton} title={task.waitingOn?.reason ?? undefined}>
+                  {task.waitingOn ? (
+                    <>
+                      <Avatar email={task.waitingOn.email} people={people} size={20} />
+                      <span className="truncate">{personName(task.waitingOn.email, people)}</span>
+                    </>
+                  ) : (
+                    <span className="text-gray-400">Nobody</span>
+                  )}
+                </button>
+              </PersonPicker>
+            </Field>
+          )}
+          {task.followerEmails.length > 0 && (
+            <Field icon={Bell} label="Followers">
+              <span
+                className="flex -space-x-1.5 px-1.5"
+                title={task.followerEmails.map((email) => personName(email, people)).join(", ")}
+              >
+                {task.followerEmails.slice(0, 8).map((email) => (
+                  <Avatar key={email} email={email} people={people} size={20} ring />
+                ))}
+              </span>
+              {task.followerEmails.length > 8 && (
+                <span className="text-xs text-gray-500">+{task.followerEmails.length - 8}</span>
+              )}
+            </Field>
+          )}
           <Field icon={Tag} label="Labels">
             <Labels labels={task.labels} onChange={(labels) => patch.mutate({ labels })} />
           </Field>
@@ -992,6 +1031,8 @@ function TaskBody({
           {/* Like monday: oldest first, the newest at the bottom, and the box
               to write the next one under it. */}
           <div className="space-y-3">
+            {/* Pinned above the updates; nothing until a summary exists. */}
+            <TaskSummaryCard task={task} people={people} onSave={(input) => patch.mutateAsync(input)} />
             <p className="pb-1 text-center text-xs text-gray-400">
               Opened by {authorName(task.createdBy, people)} · {formatWhen(task.createdAt)}
             </p>

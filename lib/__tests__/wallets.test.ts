@@ -5,13 +5,19 @@ import {
   exactAmount,
   monitoredAssets,
   percentOf,
+  plainDecimal,
   readChainAsset,
   redTokens,
+  refillAmount,
   subtractDecimal,
   topUpAmount,
   topUpExact,
 } from "@/lib/wallets";
-import type { ChainBalance, WalletInfo } from "@/types";
+import type {
+  ChainBalance,
+  WalletForecastEstimate,
+  WalletInfo,
+} from "@/types";
 
 // `@/lib/wallets` imports the API client, which starts Firebase on load; the
 // helpers under test never call it. (Hoisted above the imports by vitest.)
@@ -72,6 +78,60 @@ describe("soEUR on a chain row", () => {
   });
 
   it("is listed with the other monitored assets, apart from soUSD", () => {
+    expect(monitoredAssets(baseRow).map((reading) => reading.asset)).toEqual([
+      "gas",
+      "soEUR",
+    ]);
+  });
+});
+
+describe("FUSE on a chain row", () => {
+  /** The Cashback Asset Payout Wallet's Base row: ETH gas, USDC and FUSE. */
+  const claimsRow: ChainBalance = {
+    ...baseRow,
+    usdcBalance: "900",
+    usdcThreshold: "1000",
+    usdcStatus: "OK",
+    usdcAddress: "0xusdc",
+    soEurBalance: undefined,
+    soEurThreshold: undefined,
+    soEurStatus: undefined,
+    soEurAddress: undefined,
+    fuseBalance: "0.0",
+    fuseThreshold: "150000",
+    fuseStatus: "CRITICAL",
+    fuseAddress: "0xfuse",
+    percents: { FUSE: 0 },
+    needsTopUp: true,
+  };
+
+  it("is a tracked asset", () => {
+    expect(WALLET_ASSETS).toContain("FUSE");
+  });
+
+  it("reads balance, threshold, status and token from the FUSE fields", () => {
+    expect(readChainAsset(claimsRow, "FUSE")).toEqual({
+      asset: "FUSE",
+      label: "FUSE",
+      balance: "0.0",
+      threshold: "150000",
+      status: "CRITICAL",
+      tokenAddress: "0xfuse",
+    });
+  });
+
+  it("is listed after the wallet's gas and USDC, and is red when empty", () => {
+    expect(monitoredAssets(claimsRow).map((reading) => reading.asset)).toEqual([
+      "gas",
+      "USDC",
+      "FUSE",
+    ]);
+    expect(percentOf(claimsRow, readChainAsset(claimsRow, "FUSE"))).toBe(0);
+    expect(topUpAmount(readChainAsset(claimsRow, "FUSE"))).toBe(150000);
+  });
+
+  it("is not monitored on a row from a backend that does not send it", () => {
+    expect(readChainAsset(baseRow, "FUSE").status).toBe("N/A");
     expect(monitoredAssets(baseRow).map((reading) => reading.asset)).toEqual([
       "gas",
       "soEUR",
@@ -189,5 +249,97 @@ describe("an amount in the History trail", () => {
   it("leaves anything that is not a plain decimal as it is", () => {
     expect(exactAmount(undefined)).toBe("—");
     expect(exactAmount("n/a")).toBe("n/a");
+  });
+});
+
+describe("a token judged by a payout estimate", () => {
+  const estimate: WalletForecastEstimate = {
+    available: true,
+    kind: "cashback_asset_claims",
+    hours: 24,
+    readyNow: "4625.0",
+    expected: "1700.5",
+    expectedParts: {
+      cardCashback: "90.0",
+      otherRewards: "47.5",
+      heldReleased: "1563.0",
+      awaitingPrice: "0.0",
+    },
+    need: "6325.5",
+    balance: "4000.0",
+    send: "2326.0",
+    savedFull: "1000.0",
+  };
+  const usdcRow: ChainBalance = {
+    ...baseRow,
+    usdcBalance: "4000.0",
+    usdcThreshold: "6325.5",
+    usdcStatus: "CRITICAL",
+    usdcAddress: "0xusdc",
+    soEurBalance: undefined,
+    soEurThreshold: undefined,
+    soEurStatus: undefined,
+    percents: { USDC: 63.2 },
+    forecasts: { USDC: estimate },
+  };
+
+  it("is sent the estimate's figure, the one Slack and auto-refill use", () => {
+    expect(refillAmount(usdcRow, readChainAsset(usdcRow, "USDC"))).toBe("2326");
+  });
+
+  it("is sent back to full when its estimate is unavailable", () => {
+    const row: ChainBalance = {
+      ...usdcRow,
+      usdcThreshold: "1000",
+      usdcBalance: "100",
+      forecasts: {
+        USDC: {
+          available: false,
+          kind: "cashback_asset_claims",
+          hours: 24,
+          reason: "The estimate could not be worked out just now.",
+        },
+      },
+    };
+    expect(refillAmount(row, readChainAsset(row, "USDC"))).toBe("900");
+  });
+
+  it("is queued for Refill with that figure", () => {
+    const [item] = redTokens([
+      { name: "Cashback Asset Payout Wallet", description: "", address: "0x1", chains: [usdcRow] },
+    ]);
+    expect(item.amount).toBe("2326");
+  });
+
+  it("is sent its own estimate's figure for FUSE, in FUSE, beside the USDC", () => {
+    const row: ChainBalance = {
+      ...usdcRow,
+      fuseBalance: "140000.0",
+      fuseThreshold: "210000.0",
+      fuseStatus: "CRITICAL",
+      fuseAddress: "0xfuse",
+      percents: { USDC: 63.2, FUSE: 66.6 },
+      forecasts: {
+        USDC: estimate,
+        FUSE: {
+          ...estimate,
+          readyNow: "180000.0",
+          expected: "30000.0",
+          need: "210000.0",
+          balance: "140000.0",
+          send: "70000.0",
+          savedFull: "150000.0",
+        },
+      },
+    };
+    expect(refillAmount(row, readChainAsset(row, "FUSE"))).toBe("70000");
+    expect(refillAmount(row, readChainAsset(row, "USDC"))).toBe("2326");
+  });
+
+  it("reads amounts without a trailing .0", () => {
+    expect(plainDecimal("9687.0")).toBe("9687");
+    expect(plainDecimal("12.50")).toBe("12.5");
+    expect(plainDecimal("0.000100")).toBe("0.0001");
+    expect(plainDecimal("42")).toBe("42");
   });
 });

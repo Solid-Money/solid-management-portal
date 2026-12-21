@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -35,12 +35,15 @@ import {
   autoRefillKey,
   BalanceStatus,
   ChainAssetReading,
+  forecastOf,
   formatAmount,
   formatDateTime,
   getAutoRefillOverview,
   groupByRole,
+  hoursText,
   monitoredAssets,
   percentOf,
+  plainDecimal,
   setAutoRefillAsset,
   severityOf,
   truncateAddress,
@@ -51,6 +54,8 @@ import {
   ChainBalance,
   WALLET_ROLE_ORDER,
   WalletFilter,
+  WalletForecastEstimate,
+  WalletForecastReading,
   WalletInfo,
   WalletStatusResponse,
 } from "@/types";
@@ -331,49 +336,71 @@ function WalletCard({
                   chain.chainId,
                   reading.asset
                 );
+                const forecast = forecastOf(chain, reading.asset);
                 return (
-                  <TableRow
-                    key={`${chain.chainId}:${reading.asset}`}
-                    id={id}
-                    className={`scroll-mt-24 ${
-                      anchor === id
-                        ? pinging
-                          ? "treasury-ping"
-                          : "treasury-anchored"
-                        : ""
-                    }`}
-                  >
-                    <TableCell className="pl-4">
-                      <div className="font-medium text-gray-900">
-                        {reading.label}
-                      </div>
-                      <div className="text-xs text-gray-500">
-                        {chain.chainName}
-                      </div>
-                    </TableCell>
-                    <TableCell>{formatAmount(reading.balance)}</TableCell>
-                    <TableCell>
-                      <ThresholdEditor
-                        walletName={wallet.name}
-                        chainId={chain.chainId}
-                        asset={reading.asset}
-                        symbol={reading.label}
-                        full={reading.threshold}
-                        override={chain.overrides?.[reading.asset]}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <PercentBadge status={reading.status} percent={percent} />
-                    </TableCell>
-                    <TableCell className="pr-4 text-right">
-                      <AutoRefillSwitch
-                        option={switches.get(
-                          autoRefillKey(wallet.name, chain.chainId, reading.asset)
-                        )}
-                        state={switchState}
-                      />
-                    </TableCell>
-                  </TableRow>
+                  <Fragment key={`${chain.chainId}:${reading.asset}`}>
+                    <TableRow
+                      id={id}
+                      className={`scroll-mt-24 ${forecast ? "border-b-0" : ""} ${
+                        anchor === id
+                          ? pinging
+                            ? "treasury-ping"
+                            : "treasury-anchored"
+                          : ""
+                      }`}
+                    >
+                      <TableCell className="pl-4">
+                        <div className="font-medium text-gray-900">
+                          {reading.label}
+                        </div>
+                        <div className="text-xs text-gray-500">
+                          {chain.chainName}
+                        </div>
+                      </TableCell>
+                      <TableCell>{formatAmount(reading.balance)}</TableCell>
+                      <TableCell>
+                        {/* With an estimate, the full amount is the larger of
+                            what it needs and the saved one; an admin sets the
+                            saved one. */}
+                        <ThresholdEditor
+                          walletName={wallet.name}
+                          chainId={chain.chainId}
+                          asset={reading.asset}
+                          symbol={reading.label}
+                          full={
+                            forecast?.available
+                              ? plainDecimal(forecast.savedFull)
+                              : reading.threshold
+                          }
+                          override={chain.overrides?.[reading.asset]}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <PercentBadge status={reading.status} percent={percent} />
+                      </TableCell>
+                      <TableCell className="pr-4 text-right">
+                        <AutoRefillSwitch
+                          option={switches.get(
+                            autoRefillKey(wallet.name, chain.chainId, reading.asset)
+                          )}
+                          state={switchState}
+                        />
+                      </TableCell>
+                    </TableRow>
+                    {forecast && (
+                      <TableRow className="hover:bg-transparent">
+                        <TableCell
+                          colSpan={5}
+                          className="pt-0 pl-4 whitespace-normal"
+                        >
+                          <ForecastLine
+                            forecast={forecast}
+                            symbol={reading.label}
+                          />
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </Fragment>
                 );
               })}
             </TableBody>
@@ -457,6 +484,118 @@ function AutoRefillSwitch({
       onCheckedChange={(enabled) => save.mutate(enabled)}
       aria-label={`Auto-refill ${option.symbol} on ${option.chainName}`}
     />
+  );
+}
+
+/**
+ * A payout token's one number: what to send so it lasts the next hours, or
+ * that it already does. The working is one click away.
+ */
+function ForecastLine({
+  forecast,
+  symbol,
+}: {
+  forecast: WalletForecastReading;
+  symbol: string;
+}) {
+  const [open, setOpen] = useState(false);
+
+  if (!forecast.available) {
+    return (
+      <p className="text-xs text-gray-500" title={forecast.reason}>
+        Estimate unavailable. Judged by its full amount until it can be worked
+        out.
+      </p>
+    );
+  }
+
+  const hours = hoursText(forecast.hours);
+  const shortNow = Number(forecast.balance) < Number(forecast.readyNow);
+  return (
+    <div className="text-sm">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {Number(forecast.send) > 0 ? (
+          <span className="font-medium text-gray-900">
+            Send {formatAmount(forecast.send)} {symbol} to cover the next{" "}
+            {hours}
+            {shortNow && (
+              <span className="font-normal text-red-700">
+                {" "}
+                · not enough for what users can claim right now
+              </span>
+            )}
+          </span>
+        ) : (
+          <span className="text-gray-700">Enough for the next {hours}</span>
+        )}
+        <button
+          type="button"
+          className="text-xs text-indigo-600 hover:underline"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          How is this worked out?
+        </button>
+      </div>
+      {open && <ForecastWorking forecast={forecast} symbol={symbol} />}
+    </div>
+  );
+}
+
+const EXPECTED_PARTS: Array<{
+  key: keyof WalletForecastEstimate["expectedParts"];
+  label: string;
+}> = [
+  { key: "cardCashback", label: "Card cashback leaving its waiting period" },
+  { key: "otherRewards", label: "Referral and AI API rewards" },
+  { key: "heldReleased", label: "Rewards released when users pick an asset" },
+  { key: "awaitingPrice", label: "Rewards waiting for a price" },
+];
+
+/** The three lines behind the number, and what is left to send. */
+function ForecastWorking({
+  forecast,
+  symbol,
+}: {
+  forecast: WalletForecastEstimate;
+  symbol: string;
+}) {
+  const hours = hoursText(forecast.hours);
+  const parts = EXPECTED_PARTS.filter(
+    (part) => Number(forecast.expectedParts[part.key]) > 0
+  );
+  const floorApplies = Number(forecast.savedFull) > Number(forecast.need);
+  const amount = (value: string) => `${formatAmount(value)} ${symbol}`;
+
+  return (
+    <div className="mt-2 max-w-lg rounded-md border bg-gray-50 p-3 text-xs text-gray-700">
+      <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1">
+        <dt>Ready to claim now</dt>
+        <dd className="text-right">{amount(forecast.readyNow)}</dd>
+        <dt>Expected to become claimable in the next {hours}</dt>
+        <dd className="text-right">+ {amount(forecast.expected)}</dd>
+        {parts.map((part) => (
+          <Fragment key={part.key}>
+            <dt className="pl-3 text-gray-500">{part.label}</dt>
+            <dd className="text-right text-gray-500">
+              {amount(forecast.expectedParts[part.key])}
+            </dd>
+          </Fragment>
+        ))}
+        <dt>Already in the wallet</dt>
+        <dd className="text-right">− {amount(forecast.balance)}</dd>
+        <dt className="border-t pt-1 font-medium text-gray-900">Send</dt>
+        <dd className="border-t pt-1 text-right font-medium text-gray-900">
+          {Number(forecast.send) > 0 ? amount(forecast.send) : "Nothing"}
+        </dd>
+      </dl>
+      {floorApplies && (
+        <p className="mt-2 text-gray-500">
+          The saved full amount ({amount(forecast.savedFull)}) is more than the
+          next {hours} need, so a top-up brings it up to that.
+        </p>
+      )}
+    </div>
   );
 }
 

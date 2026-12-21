@@ -12,6 +12,12 @@ export interface InvestorRoomSettingsValues {
   slackOnOpen: boolean;
   slackOnSummary: boolean;
   skipAutomated: boolean;
+  /** Ask for the visitor's email before the room opens (portal previews never are). */
+  requireEmail: boolean;
+  /** The team's own visits: an email (`luka@fuse.io`) or a whole domain (`@fuse.io`). */
+  internalEmails: string[];
+  /** The same by address: an IP or a range (CIDR). */
+  internalIps: string[];
   timeZone: string;
   idleMinutes: number;
   hiddenMinutes: number;
@@ -21,6 +27,7 @@ export interface InvestorRoomSettingsValues {
   previewMinutes: number;
   eventRetentionDays: number;
   maxSecondsPerEvent: number;
+  rememberEmailDays: number;
 }
 
 export type InvestorRoomNumericSetting =
@@ -31,7 +38,8 @@ export type InvestorRoomNumericSetting =
   | "minSummarySeconds"
   | "previewMinutes"
   | "eventRetentionDays"
-  | "maxSecondsPerEvent";
+  | "maxSecondsPerEvent"
+  | "rememberEmailDays";
 
 export interface InvestorRoomSettings extends InvestorRoomSettingsValues {
   slackWebhook: { configured: boolean; hint: string | null };
@@ -55,7 +63,15 @@ export interface InvestorRoomPerson {
   name?: string;
 }
 
+/** One email or IP address a link was opened with: how often, and when last. */
+export interface InvestorRoomVisitorTally {
+  value: string;
+  visits: number;
+  lastOpenedAt: string;
+}
+
 export interface InvestorRoomLinkStats {
+  /** Counted visits: previews, automated browsers and the team's own visits left out. */
   visits: number;
   lastOpenedAt: string | null;
   totalSeconds: number;
@@ -63,6 +79,10 @@ export interface InvestorRoomLinkStats {
   sectionSeconds: Record<string, number>;
   places: number;
   countries: string[];
+  /** The emails given at the door, most recent first: more than one can mean it was forwarded. */
+  emails: InvestorRoomVisitorTally[];
+  /** The IP addresses, most recent first. */
+  ips: InvestorRoomVisitorTally[];
   live: boolean;
 }
 
@@ -105,6 +125,12 @@ export interface InvestorRoomSession {
   preview: boolean;
   previewBy: string | null;
   automated: boolean;
+  /** The team's own visit (an internal email or IP): not counted, never notified. */
+  internal: boolean;
+  /** The email given at the room's door (null: a preview, or before the door). */
+  email: string | null;
+  /** The visitor's IP address (dropped after the retention set in Settings). */
+  ip: string | null;
   versionNumber: number | null;
   startedAt: string;
   openedAt: string | null;
@@ -145,6 +171,8 @@ export interface InvestorRoomSessionsQuery {
   linkId?: string;
   includePreviews?: boolean;
   includeAutomated?: boolean;
+  /** The team's own visits (an internal email or IP). */
+  includeInternal?: boolean;
   limit?: number;
 }
 

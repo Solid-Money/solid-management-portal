@@ -14,6 +14,7 @@ import HistoryTable from "@/components/deposit-fees/history-table";
 import ReviewDialog, {
   ReviewRow,
 } from "@/components/deposit-fees/review-dialog";
+import TierPricingEditor from "@/components/deposit-fees/tier-pricing";
 import {
   useDepositFeeMatrix,
   useSaveDepositFees,
@@ -133,7 +134,7 @@ export default function DepositFeesPage() {
 
   const handleSave = async (note: string) => {
     try {
-      await save.mutateAsync({
+      const saved = await save.mutateAsync({
         version: matrix.version,
         changes: changes.map((c) => ({
           route: c.route,
@@ -148,6 +149,10 @@ export default function DepositFeesPage() {
         `Saved ${changes.length} deposit fee change${changes.length === 1 ? "" : "s"}`,
         { description: "New deposits pick them up within 30 seconds." },
       );
+      // Saved and live, but missing from the history below.
+      if (saved.historyWarning) {
+        toast.warning(saved.historyWarning, { duration: 15000 });
+      }
     } catch (error) {
       setReviewing(false);
       if (isAxiosError(error) && error.response?.status === 409) {
@@ -181,9 +186,10 @@ export default function DepositFeesPage() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Deposit fees</h1>
           <p className="text-sm text-gray-500">
-            The fee on deposits that have to be bridged, per route and source
-            chain. Empty cells use the {formatRate(matrix.defaultRatePpm)}{" "}
-            default. Per-tier product fees are on the Fees page.
+            The fee on deposits that have to be bridged: a rate per route and
+            source chain (empty cells use the{" "}
+            {formatRate(matrix.defaultRatePpm)} default) plus a flat fee per
+            tier. Other per-tier product fees are on the Fees page.
           </p>
         </div>
       </div>
@@ -256,6 +262,18 @@ export default function DepositFeesPage() {
               return next;
             })
           }
+        />
+      </Section>
+
+      <Section
+        id="deposit-fee-tier-pricing"
+        title="Flat fee by tier"
+        description="A fixed dollar fee per bridged deposit on top of the route rate, set per tier, and whether each tier pays the route rate at all. Preview shows examples and the last 30 days re-priced before anything is saved."
+      >
+        <TierPricingEditor
+          key={matrix.version}
+          matrix={matrix}
+          onConflict={() => void refetch()}
         />
       </Section>
 

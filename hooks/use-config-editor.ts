@@ -5,13 +5,16 @@ import { toast } from "sonner";
 
 import { useAuth } from "@/components/auth-provider";
 import api from "@/lib/api";
+import { ALL_HOLDING_POINTS_VAULTS } from "@/lib/holding-points";
 import {
   FullRewardsConfig,
+  PointsEarningConfig,
   ProductFeesConfig,
   ReferralCashbackConfig,
   TierMembershipConfig,
   YieldBoostConfig,
 } from "@/types";
+import { POINTS_PROGRAM_DEFAULTS } from "@/lib/points-program";
 import type { ReferralV4Config } from "@/types/referral-v4";
 
 /** Shipped defaults for the referral cashback program (mirrors the backend). */
@@ -26,6 +29,37 @@ export const REFERRAL_CASHBACK_DEFAULTS: ReferralCashbackConfig = {
   reversalWindowDays: 60,
   autoReviewMonthlyThreshold: 20,
 };
+
+/**
+ * Shipped defaults for the holding points settings (mirror the backend), for a
+ * backend that does not send them yet: every vault counts, a measurement is
+ * good for 6 hours, a correction treats a balance 10% or more under its
+ * expected value as a failed read, a preview can be confirmed for 24 hours,
+ * and corrected points count toward referral rewards.
+ */
+export const HOLDING_POINTS_DEFAULTS: Pick<
+  PointsEarningConfig,
+  | "holdingFundsCountedVaults"
+  | "holdingFundsMaxBalanceAgeHours"
+  | "holdingCorrectionFailedReadTolerancePercent"
+  | "holdingCorrectionPreviewTtlHours"
+  | "holdingCorrectionEarnsReferralRewards"
+> = {
+  holdingFundsCountedVaults: ALL_HOLDING_POINTS_VAULTS,
+  holdingFundsMaxBalanceAgeHours: 6,
+  holdingCorrectionFailedReadTolerancePercent: 10,
+  holdingCorrectionPreviewTtlHours: 24,
+  holdingCorrectionEarnsReferralRewards: true,
+};
+
+/** `values` without its undefined and null entries, to spread over defaults. */
+function definedOnly<T extends Record<string, unknown>>(values: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(values).filter(
+      ([, value]) => value !== undefined && value !== null,
+    ),
+  ) as Partial<T>;
+}
 
 /**
  * Shipped defaults for referral v4 (mirrors the contract). Off until launch.
@@ -212,18 +246,15 @@ export function withConfigDefaults(
       ...cashback,
       tier1: {
         ...cashback.tier1,
-        monthlyCapEur:
-          cashback.tier1.monthlyCapEur ?? euroCaps.cashback.tier1,
+        monthlyCapEur: cashback.tier1.monthlyCapEur ?? euroCaps.cashback.tier1,
       },
       tier2: {
         ...cashback.tier2,
-        monthlyCapEur:
-          cashback.tier2.monthlyCapEur ?? euroCaps.cashback.tier2,
+        monthlyCapEur: cashback.tier2.monthlyCapEur ?? euroCaps.cashback.tier2,
       },
       tier3: {
         ...cashback.tier3,
-        monthlyCapEur:
-          cashback.tier3.monthlyCapEur ?? euroCaps.cashback.tier3,
+        monthlyCapEur: cashback.tier3.monthlyCapEur ?? euroCaps.cashback.tier3,
       },
     },
     subscriptionDiscount: {
@@ -254,6 +285,18 @@ export function withConfigDefaults(
       cardBalanceEnabled: config.points.cardBalanceEnabled ?? false,
       cardBalancePointsPerDollarPerHour:
         config.points.cardBalancePointsPerDollarPerHour ?? 1,
+      ...HOLDING_POINTS_DEFAULTS,
+      ...definedOnly({
+        holdingFundsCountedVaults: config.points.holdingFundsCountedVaults,
+        holdingFundsMaxBalanceAgeHours:
+          config.points.holdingFundsMaxBalanceAgeHours,
+        holdingCorrectionFailedReadTolerancePercent:
+          config.points.holdingCorrectionFailedReadTolerancePercent,
+        holdingCorrectionPreviewTtlHours:
+          config.points.holdingCorrectionPreviewTtlHours,
+        holdingCorrectionEarnsReferralRewards:
+          config.points.holdingCorrectionEarnsReferralRewards,
+      }),
     },
     referralCashback: {
       ...REFERRAL_CASHBACK_DEFAULTS,
@@ -267,6 +310,26 @@ export function withConfigDefaults(
             excludedCountries:
               config.referralV4.excludedCountries ??
               REFERRAL_V4_DEFAULTS.excludedCountries,
+          },
+        }
+      : {}),
+    ...(config.pointsProgram
+      ? {
+          pointsProgram: {
+            ...POINTS_PROGRAM_DEFAULTS,
+            ...config.pointsProgram,
+            balanceRates: {
+              ...POINTS_PROGRAM_DEFAULTS.balanceRates,
+              ...config.pointsProgram.balanceRates,
+            },
+            bonuses: {
+              ...POINTS_PROGRAM_DEFAULTS.bonuses,
+              ...config.pointsProgram.bonuses,
+            },
+            // One spelling for "not set", so a date cleared in the form (null)
+            // does not read as an unsaved change against a stored "".
+            startAt: config.pointsProgram.startAt || null,
+            endAt: config.pointsProgram.endAt || null,
           },
         }
       : {}),
@@ -360,6 +423,13 @@ export interface ConfigEditor {
      * others' Save buttons keep reflecting their own unsaved edits.
      */
     field?: string,
+    /**
+     * The section as the save published it, when that differs from the draft
+     * (trimmed text, numbers parsed): both the draft and the pristine copy take
+     * it, so later checks compare against what is actually stored. Whole
+     * sections only; ignored with `field`.
+     */
+    published?: unknown,
   ) => Promise<void>;
   clearCache: () => Promise<void>;
   refetch: () => Promise<void>;
@@ -428,7 +498,13 @@ export function useConfigEditor(): ConfigEditor {
     (
       section: keyof FullRewardsConfig,
       field: string,
-      value: string | number | boolean | string[] | Record<string, number> | null,
+      value:
+        | string
+        | number
+        | boolean
+        | string[]
+        | Record<string, number>
+        | null,
     ) => {
       setConfig((prev) => {
         if (!prev) return prev;
@@ -501,6 +577,7 @@ export function useConfigEditor(): ConfigEditor {
       data: Record<string, unknown>,
       configKey: keyof FullRewardsConfig,
       field?: string,
+      published?: unknown,
     ) => {
       try {
         setSaving(true);
@@ -522,7 +599,12 @@ export function useConfigEditor(): ConfigEditor {
             JSON.parse(JSON.stringify(value)) as unknown;
 
           if (!field) {
-            return { ...prev, [configKey]: clone(config[configKey]) };
+            return {
+              ...prev,
+              [configKey]: clone(
+                published !== undefined ? published : config[configKey],
+              ),
+            };
           }
 
           const current = config[configKey] as unknown as Record<
@@ -537,6 +619,16 @@ export function useConfigEditor(): ConfigEditor {
             },
           };
         });
+        if (published !== undefined && !field) {
+          setConfig((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  [configKey]: JSON.parse(JSON.stringify(published)) as unknown,
+                }
+              : prev,
+          );
+        }
       } catch (error) {
         console.error(`Failed to save ${section} config:`, error);
         toast.error(`Failed to save ${section} configuration`);

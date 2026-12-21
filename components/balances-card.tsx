@@ -16,6 +16,8 @@ const ACCOUNT_ORDER = [
   "savings",
   "fuse-savings",
   "eth-savings",
+  "eur-savings",
+  "btc-savings",
   "wallet",
 ] as const;
 
@@ -24,6 +26,8 @@ const ACCOUNT_LABELS: Record<string, string> = {
   savings: "soUSD Savings",
   "fuse-savings": "soFUSE Savings",
   "eth-savings": "soETH Savings",
+  "eur-savings": "soEURC Savings",
+  "btc-savings": "soBTC Savings",
   wallet: "Wallet",
 };
 
@@ -37,6 +41,10 @@ function iconFor(accountType?: string) {
       return <Coins className="h-5 w-5 text-amber-500" />;
     case "eth-savings":
       return <Coins className="h-5 w-5 text-slate-500" />;
+    case "eur-savings":
+      return <Coins className="h-5 w-5 text-blue-500" />;
+    case "btc-savings":
+      return <Coins className="h-5 w-5 text-orange-500" />;
     default:
       return <Wallet className="h-5 w-5 text-gray-500" />;
   }
@@ -75,13 +83,16 @@ export default function BalancesCard({ balances }: { balances: Balance[] }) {
     (sum, balance) => sum + (balance.usdValue ?? 0),
     0
   );
+  // A vault read that failed leaves its row short, so the total is too.
+  const incomplete = rows.some((balance) => balance.incomplete);
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>Balances</CardTitle>
-        <span className="text-sm font-semibold text-gray-900">
-          ${totalUsd.toFixed(2)}
+        <span className="flex items-center gap-1.5 text-sm font-semibold text-gray-900">
+          {incomplete && <Badge variant="warning">Incomplete</Badge>}$
+          {totalUsd.toFixed(2)}
         </span>
       </CardHeader>
       <CardContent>
@@ -113,6 +124,14 @@ export default function BalancesCard({ balances }: { balances: Balance[] }) {
                         </p>
                         {balance.provider && (
                           <Badge variant="muted">{balance.provider}</Badge>
+                        )}
+                        {balance.incomplete && (
+                          <Badge
+                            variant="warning"
+                            title="A vault read failed; this amount may be short"
+                          >
+                            Read failed
+                          </Badge>
                         )}
                       </div>
                     </div>

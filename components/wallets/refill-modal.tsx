@@ -19,7 +19,9 @@ import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import {
   acknowledgeRefill,
+  forecastOf,
   formatAmount,
+  hoursText,
   RefillItem,
   refillKey,
   truncateAddress,
@@ -97,6 +99,7 @@ export default function RefillModal({
   if (!current) return null;
   const { wallet, chain, reading } = current;
   const alreadyRecorded = recorded.has(refillKey(current));
+  const forecast = forecastOf(chain, reading.asset);
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && close()}>
@@ -160,6 +163,12 @@ export default function RefillModal({
           )}
         </dl>
 
+        {forecast?.available && (
+          <p className="text-muted-foreground text-xs">
+            Enough for what users are expected to claim over the next{" "}
+            {hoursText(forecast.hours)}, rounded up to a whole {reading.label}.
+          </p>
+        )}
         {wallet.topUpHint && (
           <p className="text-muted-foreground text-xs">{wallet.topUpHint}</p>
         )}
