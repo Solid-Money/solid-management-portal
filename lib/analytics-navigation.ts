@@ -171,6 +171,39 @@ export const ANALYTICS_TABS: AnalyticsTab[] = [
     ],
   },
   {
+    id: "credit",
+    label: "Credit",
+    question:
+      "How much card credit is out, what backs it, what does it earn, and how do credit users spend next to cash users?",
+    subTabs: [
+      {
+        id: "book",
+        label: "Credit book",
+        question: "How much is lent, against how much collateral, and is it being repaid?",
+      },
+      {
+        id: "spending",
+        label: "Credit vs cash",
+        question: "How much card spend goes through credit rather than selling tokens?",
+      },
+      {
+        id: "tokens",
+        label: "Tokens",
+        question: "Which tokens back credit, and which are sold on the cash path?",
+      },
+      {
+        id: "interest",
+        label: "Interest",
+        question: "What has the credit book earned in interest, and how fast is it accruing?",
+      },
+      {
+        id: "users",
+        label: "Users",
+        question: "Who borrows, how much, against what, and do credit users spend more than cash users?",
+      },
+    ],
+  },
+  {
     id: "vaults",
     label: "Vaults",
     question: "Is money coming in and staying, and what is it earning users?",
