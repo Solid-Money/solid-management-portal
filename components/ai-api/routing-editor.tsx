@@ -22,9 +22,11 @@ import { sameDraft } from "@/lib/editor-draft";
 import {
   describeRoutingValue,
   draftFrom,
+  mergeRoutingDraft,
   PERCENT_FIELDS,
   parseRoutingDraft,
   ROUTING_GROUPS,
+  savedSinceEditing,
   type RoutingDraft,
 } from "@/lib/ai-api-routing";
 import { previewSection, returnFocusAfterPreview } from "@/lib/preview-focus";
@@ -72,10 +74,10 @@ export default function AiApiRoutingEditor() {
       </div>
     );
   }
-  // A save (here or elsewhere) remounts the editor on the new values.
+  // Not keyed on the settings: a refetch keeps the edits, an open Preview and
+  // its note. The editor follows a save made elsewhere for fields left alone.
   return (
     <RoutingEditor
-      key={JSON.stringify(data.data.settings)}
       view={data.data}
       canEdit={data.canEdit}
       onConflict={() => void refetch()}
@@ -92,11 +94,32 @@ function RoutingEditor({
   canEdit: boolean;
   onConflict: () => void;
 }) {
-  const initial = useMemo(
+  // What is saved now, as inputs.
+  const saved = useMemo(
     () => draftFrom(view.settings, view.fields),
     [view.settings, view.fields],
   );
-  const [draft, setDraft] = useState<RoutingDraft>(initial);
+  // Null until the admin changes something, so the form shows what is saved,
+  // a save made elsewhere included, until there are edits to keep.
+  const [edits, setEdits] = useState<RoutingDraft | null>(null);
+  // The inputs as saved when editing began: what differs from them is an edit.
+  const [editBase, setEditBase] = useState<RoutingDraft | null>(null);
+  const draft = useMemo(
+    () => mergeRoutingDraft(saved, edits, editBase),
+    [saved, edits, editBase],
+  );
+  const savedElsewhere = useMemo(
+    () => savedSinceEditing(saved, edits, editBase),
+    [saved, edits, editBase],
+  );
+  const setField = (field: AiApiRoutingField, value: string | boolean) => {
+    setEditBase((base) => base ?? saved);
+    setEdits((current) => ({ ...(current ?? saved), [field]: value }));
+  };
+  const discard = () => {
+    setEdits(null);
+    setEditBase(null);
+  };
   const [preview, setPreview] = useState<AiApiRoutingPreview | null>(null);
   const previewMutation = usePreviewAiApiRouting();
   const previewButton = useRef<HTMLButtonElement>(null);
@@ -106,7 +129,9 @@ function RoutingEditor({
     [draft, view.fields, view.settings],
   );
 
-  const edited = !sameDraft(draft, initial);
+  const edited = !sameDraft(draft, saved);
+  const labelOf = (field: AiApiRoutingField) =>
+    (view.fields.find((f) => f.field === field)?.label ?? field).toLowerCase();
   const unreadable = view.fields.filter((f) => f.unreadable);
   const hasErrors = Object.keys(parsed.errors).length > 0;
   // Saving also rewrites a value the gateway cannot read, so that is worth a
@@ -126,8 +151,8 @@ function RoutingEditor({
     <div className="space-y-5">
       <div className="rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
         <p>
-          How the gateway picks an AntSeed seller for each model and how hard
-          it limits a key. Every server picks a save up within{" "}
+          How the gateway picks an AntSeed seller for each model and how hard it
+          limits a key. Every server picks a save up within{" "}
           {view.propagationMinutes} minutes.
           {view.updatedAt
             ? ` Last saved ${new Date(view.updatedAt).toLocaleString()}.`
@@ -137,8 +162,7 @@ function RoutingEditor({
 
       {!canEdit ? (
         <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-          You can see these settings but not change them. Ask an AI API
-          admin.
+          You can see these settings but not change them. Ask an AI API admin.
         </div>
       ) : null}
 
@@ -147,9 +171,26 @@ function RoutingEditor({
           <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
           <span>
             What is saved for{" "}
-            {unreadable.map((f) => f.label.toLowerCase()).join(", ")} cannot
-            be read, so the default is used. Preview and confirm to rewrite
-            it.
+            {unreadable.map((f) => f.label.toLowerCase()).join(", ")} cannot be
+            read, so the default is used. Preview and confirm to rewrite it.
+          </span>
+        </div>
+      ) : null}
+
+      {edited && savedElsewhere.changed.length > 0 ? (
+        <div
+          role="status"
+          className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+        >
+          <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+          <span>
+            Saved elsewhere while you were editing:{" "}
+            {savedElsewhere.changed.map(labelOf).join(", ")}. Fields you left
+            alone now show what is saved.
+            {savedElsewhere.overridden.length > 0
+              ? ` Your ${savedElsewhere.overridden.map(labelOf).join(", ")} would replace what was just saved.`
+              : ""}{" "}
+            Preview shows every change against what is saved now.
           </span>
         </div>
       ) : null}
@@ -169,9 +210,7 @@ function RoutingEditor({
                   defaultValue={view.defaults[spec.field]}
                   error={parsed.errors[spec.field]}
                   disabled={!canEdit}
-                  onChange={(value) =>
-                    setDraft((d) => ({ ...d, [spec.field]: value }))
-                  }
+                  onChange={(value) => setField(spec.field, value)}
                 />
               ))}
             </div>
@@ -183,7 +222,7 @@ function RoutingEditor({
         <div className="flex justify-end gap-3">
           <button
             type="button"
-            onClick={() => setDraft(initial)}
+            onClick={discard}
             disabled={!edited}
             className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
           >
@@ -211,6 +250,10 @@ function RoutingEditor({
           propagationMinutes={view.propagationMinutes}
           returnFocusTo={previewButton}
           onDone={() => setPreview(null)}
+          onSaved={() => {
+            setPreview(null);
+            discard();
+          }}
           onConflict={() => {
             setPreview(null);
             onConflict();
@@ -302,6 +345,7 @@ function RoutingPreviewDialog({
   propagationMinutes,
   returnFocusTo,
   onDone,
+  onSaved,
   onConflict,
 }: {
   preview: AiApiRoutingPreview;
@@ -309,12 +353,15 @@ function RoutingPreviewDialog({
   propagationMinutes: number;
   /** The Preview button that opened this dialog. */
   returnFocusTo: RefObject<HTMLButtonElement | null>;
+  /** Closed without saving. */
   onDone: () => void;
+  onSaved: () => void;
+  /** Refused as stale, or not known to have saved: the editor reloads. */
   onConflict: () => void;
 }) {
   const [note, setNote] = useState("");
   const confirm = useConfirmAiApiRouting();
-  // Saved, or refused as stale: either way the editor reloads and remounts.
+  // Saved, refused as stale or not known to have saved: the editor reloads.
   const reloading = useRef(false);
   const section = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -335,9 +382,13 @@ function RoutingPreviewDialog({
         description: `Every server picks it up within ${propagationMinutes} minutes.`,
       });
       reloading.current = true;
-      onDone();
+      onSaved();
     } catch (error) {
-      if (isAxiosError(error) && error.response?.status === 409) {
+      // 409: saved elsewhere since this Preview. 503: the database stopped
+      // answering, so it may have saved. Either way, reload what is saved;
+      // the edits stay, checked against it.
+      const status = isAxiosError(error) ? error.response?.status : undefined;
+      if (status === 409 || status === 503) {
         reloading.current = true;
         onConflict();
       }
@@ -387,8 +438,7 @@ function RoutingPreviewDialog({
                   {c.repair ? (
                     <span className="text-gray-500">
                       {" "}
-                      (rewrites the stored value; the gateway already uses
-                      it)
+                      (rewrites the stored value; the gateway already uses it)
                     </span>
                   ) : null}
                 </li>
@@ -482,21 +532,20 @@ function RoutingPreviewDialog({
               <ul className="mt-2 space-y-1 text-sm text-gray-700">
                 <li>
                   {freeDailyCap.activeToday.toLocaleString()} account
-                  {freeDailyCap.activeToday === 1 ? "" : "s"} used a free
-                  model today (UTC).
+                  {freeDailyCap.activeToday === 1 ? "" : "s"} used a free model
+                  today (UTC).
                 </li>
                 {freeDailyCap.atCapNow !== null ? (
                   <li>
-                    {freeDailyCap.atCapNow.toLocaleString()} reached the
-                    current cap of {freeDailyCap.from.toLocaleString()}.
+                    {freeDailyCap.atCapNow.toLocaleString()} reached the current
+                    cap of {freeDailyCap.from.toLocaleString()}.
                   </li>
                 ) : null}
                 {freeDailyCap.pastProposedCap !== null ? (
                   <li>
-                    {freeDailyCap.pastProposedCap.toLocaleString()} are
-                    already past the new cap of{" "}
-                    {freeDailyCap.to.toLocaleString()} and get no more free
-                    requests until midnight UTC.
+                    {freeDailyCap.pastProposedCap.toLocaleString()} are already
+                    past the new cap of {freeDailyCap.to.toLocaleString()} and
+                    get no more free requests until midnight UTC.
                   </li>
                 ) : null}
               </ul>
@@ -519,8 +568,8 @@ function RoutingPreviewDialog({
 
           <p className="text-xs text-gray-500">
             Saves exactly what is shown here, all of it or none of it, and is
-            refused if anyone changed these settings since this preview.
-            Every server picks it up within {propagationMinutes} minutes.
+            refused if anyone changed these settings since this preview. Every
+            server picks it up within {propagationMinutes} minutes.
           </p>
         </div>
 

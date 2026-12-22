@@ -79,7 +79,57 @@ export function parseRoutingField(
   if (spec.kind === "integer" && !Number.isInteger(n)) {
     return { error: `${range}, a whole number` };
   }
+  // A percentage is stored to 4 places of its fraction: refuse what would be
+  // rounded rather than save something other than what was typed.
+  if (percent && (text.split(".")[1]?.length ?? 0) > PERCENT_DECIMALS) {
+    return { error: `${range}, at most ${PERCENT_DECIMALS} decimals` };
+  }
   return { value: percent ? round(n / 100) : n };
+}
+
+const PERCENT_DECIMALS = 2;
+
+/**
+ * The draft the editor shows: the admin's own edits (what differs from
+ * `base`, the draft as saved when editing began) over `saved`, the draft as
+ * saved now. A field they left alone follows a save made elsewhere meanwhile,
+ * so Preview never writes an older value back over it.
+ */
+export function mergeRoutingDraft(
+  saved: RoutingDraft,
+  edits: RoutingDraft | null,
+  base: RoutingDraft | null,
+): RoutingDraft {
+  if (!edits || !base) return saved;
+  const merged = { ...saved };
+  for (const field of Object.keys(saved) as AiApiRoutingField[]) {
+    if (field in edits && edits[field] !== base[field]) {
+      merged[field] = edits[field];
+    }
+  }
+  return merged;
+}
+
+/**
+ * The fields saved elsewhere since editing began, and those of them the
+ * admin also set to something else, whose value the editor keeps.
+ */
+export function savedSinceEditing(
+  saved: RoutingDraft,
+  edits: RoutingDraft | null,
+  base: RoutingDraft | null,
+): { changed: AiApiRoutingField[]; overridden: AiApiRoutingField[] } {
+  if (!edits || !base) return { changed: [], overridden: [] };
+  const changed = (Object.keys(saved) as AiApiRoutingField[]).filter(
+    (field) => field in base && saved[field] !== base[field],
+  );
+  const overridden = changed.filter(
+    (field) =>
+      field in edits &&
+      edits[field] !== base[field] &&
+      edits[field] !== saved[field],
+  );
+  return { changed, overridden };
 }
 
 /**

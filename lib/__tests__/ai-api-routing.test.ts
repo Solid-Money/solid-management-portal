@@ -3,9 +3,11 @@ import {
   describeRoutingValue,
   draftFrom,
   matchesStatusFilter,
+  mergeRoutingDraft,
   parseRoutingDraft,
   parseRoutingField,
   perMillion,
+  savedSinceEditing,
   timeAgo,
   timeUntil,
 } from "@/lib/ai-api-routing";
@@ -63,7 +65,11 @@ describe("routing editor drafts", () => {
   });
 
   it("is not dirty when nothing changed", () => {
-    const parsed = parseRoutingDraft(draftFrom(SETTINGS, FIELDS), FIELDS, SETTINGS);
+    const parsed = parseRoutingDraft(
+      draftFrom(SETTINGS, FIELDS),
+      FIELDS,
+      SETTINGS,
+    );
     expect(parsed).toEqual({ settings: SETTINGS, errors: {}, dirty: false });
   });
 
@@ -91,6 +97,49 @@ describe("routing editor drafts", () => {
       error: "From 0 to 100%",
     });
     expect(parseRoutingField(FIELDS[2], " 72.5 ")).toEqual({ value: 72.5 });
+  });
+
+  it("takes a percentage to 2 decimals and refuses more instead of rounding it", () => {
+    expect(parseRoutingField(FIELDS[3], "95.25")).toEqual({ value: 0.9525 });
+    expect(parseRoutingField(FIELDS[3], "95.0")).toEqual({ value: 0.95 });
+    expect(parseRoutingField(FIELDS[3], "95.125")).toEqual({
+      error: "From 0 to 100%, at most 2 decimals",
+    });
+    // Out of range says the range alone.
+    expect(parseRoutingField(FIELDS[3], "100.001")).toEqual({
+      error: "From 0 to 100%",
+    });
+  });
+
+  it("keeps the admin's edits and follows a save made elsewhere for the rest", () => {
+    const base = draftFrom(SETTINGS, FIELDS);
+    const edits = { ...base, graceMinutes: "10", minReputation: "70" };
+    // Another admin saves a new cap and reputation while this one edits.
+    const saved = draftFrom(
+      { ...SETTINGS, freeRequestsPerDay: 20, minReputation: 50 },
+      FIELDS,
+    );
+    expect(mergeRoutingDraft(saved, edits, base)).toEqual({
+      ...saved,
+      graceMinutes: "10",
+      minReputation: "70",
+    });
+    expect(savedSinceEditing(saved, edits, base)).toEqual({
+      changed: ["freeRequestsPerDay", "minReputation"],
+      overridden: ["minReputation"],
+    });
+    // No edits: what is saved, nothing to say.
+    expect(mergeRoutingDraft(saved, null, null)).toBe(saved);
+    expect(savedSinceEditing(saved, null, null)).toEqual({
+      changed: [],
+      overridden: [],
+    });
+    // Saved elsewhere with the value this admin typed: no conflict.
+    const same = draftFrom({ ...SETTINGS, graceMinutes: 10 }, FIELDS);
+    expect(savedSinceEditing(same, edits, base)).toEqual({
+      changed: ["graceMinutes"],
+      overridden: [],
+    });
   });
 
   it("keeps the current value for a refused input, so nothing half-typed is sent", () => {
@@ -126,7 +175,11 @@ describe("routing values in words", () => {
 describe("live model status", () => {
   it("filters by state, grace and source", () => {
     const served = { state: "served", inGrace: true, source: "table" } as const;
-    const hidden = { state: "hidden", inGrace: false, source: "discovered" } as const;
+    const hidden = {
+      state: "hidden",
+      inGrace: false,
+      source: "discovered",
+    } as const;
     expect(matchesStatusFilter(served, "all")).toBe(true);
     expect(matchesStatusFilter(served, "served")).toBe(true);
     expect(matchesStatusFilter(served, "grace")).toBe(true);
