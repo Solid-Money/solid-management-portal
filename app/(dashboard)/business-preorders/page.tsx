@@ -191,12 +191,15 @@ export default function BusinessPreordersPage() {
                     <TableHead>Status</TableHead>
                     <TableHead className="text-right">Paid</TableHead>
                     <TableHead>Paid on</TableHead>
+                    <TableHead>
+                      <span className="sr-only">Details</span>
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {data.items.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={5} className="py-8 text-center text-gray-500">
+                      <TableCell colSpan={6} className="py-8 text-center text-gray-500">
                         {debouncedSearch || status !== ALL
                           ? "No pre-orders match."
                           : "No pre-orders yet."}
@@ -205,6 +208,8 @@ export default function BusinessPreordersPage() {
                   ) : (
                     data.items.map((row) => {
                       const rowStatus = BUSINESS_PREORDER_STATUS[row.status];
+                      // The row click is a pointer shortcut; the View button is the
+                      // control that keyboard and screen reader users reach.
                       return (
                         <TableRow
                           key={row.id}
@@ -243,6 +248,19 @@ export default function BusinessPreordersPage() {
                           </TableCell>
                           <TableCell className="text-sm text-gray-600">
                             {formatDateTime(row.paidAt)}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`View the pre-order of ${row.companyName || row.username || "this user"}`}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setOpenId(row.id);
+                              }}
+                            >
+                              View
+                            </Button>
                           </TableCell>
                         </TableRow>
                       );

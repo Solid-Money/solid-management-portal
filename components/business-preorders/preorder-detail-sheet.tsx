@@ -397,7 +397,7 @@ function ConfirmRefundDialog({
 
   return (
     <Dialog open onOpenChange={(open) => (open ? null : close())}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
             Record a {formatPreorderUsd(preview.amountUsd)} refund
