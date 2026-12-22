@@ -1,4 +1,5 @@
 import type {
+  AiApiAdminOverview,
   AiApiCashbackStatus,
   AiApiChargeFailure,
   AiApiChargeStatus,
@@ -12,6 +13,17 @@ import type {
 import { formatDateTime, formatNumber, formatUsd } from "@/lib/utils";
 
 type BadgeVariant = "success" | "warning" | "danger" | "info" | "muted";
+
+/** Keep pending keys in the denominator. An absent cohort means the API predates the metric. */
+export function formatKeyActivation(cohort: AiApiAdminOverview["keys"]["activation12h"]) {
+  if (!cohort) return null;
+  const { created, activated, pending } = cohort;
+  if (!created) return { value: "—", hint: "No keys created in this range" };
+  return {
+    value: `${activated.toLocaleString()} of ${created.toLocaleString()}`,
+    hint: `New keys in range · ${pending.toLocaleString()} still pending`,
+  };
+}
 
 export const PAUSE_REASON_LABELS: Record<AiApiPauseReason, string> = {
   wallet_empty: "Wallet empty",

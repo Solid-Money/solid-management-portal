@@ -16,6 +16,7 @@ import UserLink from "@/components/user-link";
 import { useAiApiOverview, useAiApiUsers } from "@/hooks/use-ai-api";
 import {
   formatFirstToken,
+  formatKeyActivation,
   formatTokens,
   formatTokensPerSecond,
   NEAR_LIMIT_PERCENT,
@@ -287,7 +288,7 @@ export default function AiApiPage() {
   const { data, isLoading, isFetching, isError, refetch } =
     useAiApiOverview(params);
   const overview = data?.data;
-  const activation = overview?.keys.activation12h;
+  const activation = formatKeyActivation(overview?.keys.activation12h);
 
   // Upstream cost against what users are billed: the gap is usage beyond
   // a key's limit, which the gateway served but nobody can be charged for.
@@ -371,19 +372,7 @@ export default function AiApiPage() {
               hint={`${overview.keys.users.toLocaleString()} users hold keys · ${overview.usage.activeUsers.toLocaleString()} used them in range`}
             />
             {activation ? (
-              <Stat
-                label="First successful call within 12h"
-                value={
-                  activation.created
-                    ? `${activation.activated.toLocaleString()} of ${activation.created.toLocaleString()}`
-                    : "—"
-                }
-                hint={
-                  activation.created
-                    ? `New keys in range · ${activation.pending.toLocaleString()} still pending`
-                    : "No keys created in this range"
-                }
-              />
+              <Stat label="First successful call within 12h" {...activation} />
             ) : null}
           </div>
 
