@@ -49,7 +49,12 @@ export interface AiApiAdminOverview {
     failingCount: number;
   };
   cashback: { bookedUsd: number; paidUsd: number; pendingUsd: number };
-  keys: { active: number; users: number };
+  keys: {
+    active: number;
+    users: number;
+    /** Keys created in the selected range, including any later revoked. */
+    activation12h?: { created: number; activated: number; pending: number };
+  };
   pausedAccounts: number;
   byModel: {
     model: string;
