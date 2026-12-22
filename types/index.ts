@@ -3393,8 +3393,22 @@ export interface CashbackAssetOwedAsset {
   poolUsd: number;
   /** Paid from the wallet's own balance, not bought; absent from an older backend. */
   payFromBalance?: boolean;
-  /** What the wallet holds of it when paid from its balance; null unknown or bought. */
+  /**
+   * What the wallet can pay in it when paid from its balance: the token, or
+   * a vault's shares held plus those its FUSE would mint. Null unknown or bought.
+   */
   walletHolds?: string | null;
+  /**
+   * Paid as a vault's shares from the wallet's balance (soFUSE): the token
+   * the shares are minted from (FUSE), what the wallet holds of it and the
+   * shares that would mint now. Null unreadable; absent otherwise.
+   */
+  walletUnderlying?: { symbol: string; balance: string; asShares: string } | null;
+  /**
+   * Set on rewards still in a token their asset no longer pays: the one it
+   * pays now. Not claimable until converted (or the token is named back).
+   */
+  paidNowAs?: string;
 }
 
 /** A token the payout wallet pays from its own balance, and what it holds. */
@@ -3404,6 +3418,68 @@ export interface CashbackAssetWalletToken {
   token: string;
   /** Decimal string; null when it could not be read. */
   balance: string | null;
+  /** With a vault: the token its shares are minted from, held now. */
+  underlying?: {
+    token: string;
+    symbol: string;
+    balance: string;
+    asShares: string;
+  } | null;
+  /** Shares held plus those `underlying` would mint; null unknown. */
+  payable?: string | null;
+}
+
+/**
+ * What converting rewards owed in a token their asset no longer pays to the
+ * one it pays now (FUSE to soFUSE) would do, shown before Confirm.
+ */
+export interface CashbackAssetConversionPreview {
+  groups: {
+    asset: CashbackAssetKey;
+    label: string;
+    fromToken: string;
+    toToken: string;
+    /** How much `fromToken` one `toToken` is worth at the vault's rate now. */
+    rate: string;
+    users: number;
+    claimable: { rows: number; fromAmount: string; toAmount: string; usd: number };
+    pending: { rows: number; usd: number };
+    /** Held by a claim now, so not converted this time. */
+    claiming: number;
+  }[];
+  /** Rewards in an old token that cannot be converted, and why. */
+  blocked: {
+    asset: CashbackAssetKey;
+    label: string;
+    fromToken: string;
+    toToken: string;
+    rows: number;
+    reason: string;
+  }[];
+  warnings: string[];
+  /** What Confirm sends; null with nothing to convert. */
+  confirmation: string | null;
+}
+
+/** Confirm a previewed conversion. */
+export interface CashbackAssetConversionRequest {
+  confirmation: string;
+  reason?: string;
+}
+
+/** What a conversion did. */
+export interface CashbackAssetConversionResult {
+  auditId: string;
+  groups: {
+    asset: CashbackAssetKey;
+    fromToken: string;
+    toToken: string;
+    planned: number;
+    converted: number;
+  }[];
+  converted: number;
+  /** Claimed or priced between the read and the write: left as they were. */
+  skipped: number;
 }
 
 /** What is owed across the ledger, and what the payout wallet holds. */

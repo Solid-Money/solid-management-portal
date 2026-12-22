@@ -2177,10 +2177,33 @@ export interface CashbackAssetBalanceNeed {
   payoutToken: string;
   /** What is owed in it, a decimal string. */
   owed: string;
-  /** What the wallet holds of it, a decimal string; null unknown. */
+  /**
+   * What the wallet can pay of it, a decimal string; null unknown. For a
+   * vault's shares (soFUSE): those held plus those its FUSE would mint.
+   */
   holds: string | null;
   /** The wallet holds less than is owed: claims beyond it are not sent. */
   short: boolean;
+  /**
+   * What to top the wallet up with: the token itself, or the token a vault's
+   * shares are minted from (FUSE for soFUSE).
+   */
+  topUpWith: string;
+}
+
+/**
+ * What the payout wallet is topped up with for an asset paid from its
+ * balance: the payout token itself, or with a vault, the token its shares are
+ * minted from (FUSE for soFUSE). The server's own rule, for the editor's text.
+ */
+export function cashbackAssetTopUpToken(entry: {
+  key: CashbackAssetKey;
+  payoutToken: string;
+  route: { vault: string } | null;
+}): string {
+  if (!entry.route || entry.route.vault.trim() === "") return entry.payoutToken;
+  if (entry.key === "FUSE") return "FUSE";
+  return `${entry.payoutToken} or the token it is minted from`;
 }
 
 /** `a` < `b` for two decimal strings, exactly (no float rounding). */
@@ -2198,8 +2221,10 @@ function decimalLess(a: string, b: string): boolean | null {
 /**
  * What the payout wallet must hold for everything owed: USDC to buy every
  * asset it does not pay from its own balance (all of them on an older
- * backend), and each token it pays from its balance (FUSE) against what is
- * owed in it. `usdcShort` is null while either side is unknown.
+ * backend), and each token it pays from its balance (FUSE, or soFUSE minted
+ * from its FUSE) against what is owed in it. `usdcShort` is null while either
+ * side is unknown. Rewards still in a token their asset no longer pays wait
+ * to be converted and are in neither.
  */
 export function cashbackAssetWalletNeeds(owed: CashbackAssetOwedView): {
   usdcCostUsdNow: number | null;
@@ -2216,7 +2241,7 @@ export function cashbackAssetWalletNeeds(owed: CashbackAssetOwedView): {
       ? null
       : usdc < usdcCostUsdNow;
   const balances = owed.assets
-    .filter((row) => row.payFromBalance)
+    .filter((row) => row.payFromBalance && !row.paidNowAs)
     .map((row) => {
       const holds = row.walletHolds ?? null;
       return {
@@ -2226,6 +2251,7 @@ export function cashbackAssetWalletNeeds(owed: CashbackAssetOwedView): {
         owed: row.tokenAmount,
         holds,
         short: holds !== null && decimalLess(holds, row.tokenAmount) === true,
+        topUpWith: row.walletUnderlying?.symbol ?? row.payoutToken,
       };
     });
   return { usdcCostUsdNow, usdcShort, balances };

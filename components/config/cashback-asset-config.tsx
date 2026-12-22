@@ -52,9 +52,11 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import {
   buyCashbackAssetPoolFuse,
+  convertCashbackAssetRewards,
   describeApiError,
   getCashbackAssetOverview,
   previewCashbackAssetConfig,
+  previewCashbackAssetConversion,
   previewCashbackAssetPoolBuy,
   updateCashbackAssetConfig,
 } from "@/lib/api";
@@ -74,6 +76,7 @@ import {
   cashbackAssetPoolBuyFuse,
   cashbackAssetPatch,
   cashbackAssetRewardsByAsset,
+  cashbackAssetTopUpToken,
   cashbackAssetWalletNeeds,
   describeCashbackAssetField,
   formatCashbackAssetPrice,
@@ -111,6 +114,7 @@ import type {
   CashbackAssetConfigPatch,
   CashbackAssetCopyField,
   CashbackAssetConfig,
+  CashbackAssetConversionPreview,
   CashbackAssetCutoffImpact,
   CashbackAssetCutoffUnpaid,
   CashbackAssetKey,
@@ -128,6 +132,9 @@ import type {
 export const CASHBACK_ASSET_OVERVIEW_KEY = ["cashback-asset-overview"] as const;
 const CASHBACK_ASSET_POOL_BUY_PREVIEW_KEY = [
   "cashback-asset-pool-buy-preview",
+] as const;
+const CASHBACK_ASSET_CONVERSION_PREVIEW_KEY = [
+  "cashback-asset-conversion-preview",
 ] as const;
 
 /** How often the overview is re-read while a referral pool FUSE buy runs. */
@@ -590,7 +597,7 @@ function CashbackAssetBody({
       </div>
 
       {overview.status.owed !== undefined && (
-        <OwedCard owed={overview.status.owed} />
+        <OwedCard owed={overview.status.owed} onChanged={onRefresh} />
       )}
 
       {overview.status.pool !== undefined && (
@@ -1215,7 +1222,14 @@ function emptyLedgerNote(saved: CashbackAssetConfig): string {
  * and what the payout wallet holds to pay it: USDC for what it buys, and its
  * own balance of what it pays from that (FUSE).
  */
-function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
+function OwedCard({
+  owed,
+  onChanged,
+}: {
+  owed: CashbackAssetOwedView | null;
+  onChanged: () => void;
+}) {
+  const [converting, setConverting] = useState(false);
   if (!owed) {
     return (
       <p className="rounded-md border border-gray-100 bg-gray-50 p-3 text-xs text-gray-500">
@@ -1227,8 +1241,19 @@ function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
   const short = needs.usdcShort === true;
   const fromBalance = owed.assets.some((row) => row.payFromBalance);
   const walletTokens = owed.wallet.tokens ?? [];
+  // Rewards in a token their asset no longer pays (FUSE once it pays soFUSE).
+  const unconverted = owed.assets.filter((row) => row.paidNowAs);
+  const minted = needs.balances.filter(
+    (need) => need.topUpWith !== need.payoutToken,
+  );
   return (
     <div className="rounded-md border border-gray-100 bg-gray-50 p-3">
+      {converting && (
+        <ConversionDialog
+          onClose={() => setConverting(false)}
+          onChanged={onChanged}
+        />
+      )}
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 md:grid-cols-4">
         <Stat
           label="Owed, as earned"
@@ -1303,6 +1328,12 @@ function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
               ? "an unknown amount of"
               : formatCashbackAssetTokenAmount(token.balance)}{" "}
             {token.payoutToken},{" "}
+            {token.underlying && (
+              <>
+                {formatCashbackAssetTokenAmount(token.underlying.balance)}{" "}
+                {token.underlying.symbol},{" "}
+              </>
+            )}
           </span>
         ))}
         and{" "}
@@ -1311,7 +1342,7 @@ function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
           : formatCashbackAssetTokenAmount(owed.wallet.eth, 5)}{" "}
         ETH on Base.{" "}
         {fromBalance
-          ? `Claims pay ${needs.balances.map((need) => need.payoutToken).join(" and ")} from what the wallet holds, buy every other asset with its USDC, and pay gas in ETH.`
+          ? `Claims pay ${needs.balances.map((need) => need.payoutToken).join(" and ")} from what the wallet holds${minted.length > 0 ? ` (${minted.map((need) => `${need.payoutToken} held, the rest minted from its ${need.topUpWith}`).join("; ")})` : ""}, buy every other asset with its USDC, and pay gas in ETH.`
           : "Claims buy each asset with its USDC and pay gas in ETH."}{" "}
         The referral pool share is recorded but not bought yet. Held rewards are
         not in the amount owed: they join it in their user&apos;s asset once
@@ -1338,13 +1369,41 @@ function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
               className="mt-2 flex gap-2 text-xs text-amber-800"
             >
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              The wallet holds {holds} {need.payoutToken} and {owes}{" "}
-              {need.payoutToken} is owed. {need.label} claims beyond it are not
-              sent, and stay ready to claim, until it is topped up with{" "}
-              {need.payoutToken} on Base.
+              The wallet {need.topUpWith === need.payoutToken ? "holds" : "can pay"}{" "}
+              {holds} {need.payoutToken}
+              {need.topUpWith === need.payoutToken
+                ? ""
+                : ` (held, and minted from its ${need.topUpWith})`}{" "}
+              and {owes} {need.payoutToken} is owed. {need.label} claims beyond
+              it are not sent, and stay ready to claim, until it is topped up
+              with {need.topUpWith} on Base.
             </p>
           );
         })}
+      {unconverted.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <p className="min-w-0 flex-1">
+            {unconverted
+              .map(
+                (row) =>
+                  `${count(row.count)} ${row.label} ${row.count === 1 ? "reward is" : "rewards are"} still owed in ${row.payoutToken}, which it no longer pays (it pays ${row.paidNowAs} now)`,
+              )
+              .join("; ")}
+            . They cannot be claimed until they are converted to what their
+            asset pays now, at the vault&apos;s rate.
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setConverting(true)}
+            className="cursor-pointer bg-white"
+          >
+            <Eye />
+            Convert owed rewards
+          </Button>
+        </div>
+      )}
       {owed.assets.length > 0 && (
         <div className="mt-3 overflow-x-auto rounded-md border bg-white">
           <Table>
@@ -1389,13 +1448,22 @@ function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
                   </TableCell>
                   {fromBalance && (
                     <TableCell className="text-right whitespace-nowrap">
-                      {row.payFromBalance ? (
+                      {row.paidNowAs ? (
+                        <span className="text-amber-700">
+                          Convert to {row.paidNowAs}
+                        </span>
+                      ) : row.payFromBalance ? (
                         <span
                           className={cn(
                             needs.balances.find(
                               (need) => need.asset === row.asset,
                             )?.short && "text-amber-700",
                           )}
+                          title={
+                            row.walletUnderlying
+                              ? `${formatCashbackAssetTokenAmount(row.walletUnderlying.balance)} ${row.walletUnderlying.symbol} held mints ${formatCashbackAssetTokenAmount(row.walletUnderlying.asShares)} ${row.payoutToken} now`
+                              : undefined
+                          }
                         >
                           {row.walletHolds === null ||
                           row.walletHolds === undefined
@@ -1404,7 +1472,10 @@ function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
                                 row.walletHolds,
                               )}{" "}
                           <span className="text-gray-500">
-                            {row.payoutToken} held
+                            {row.payoutToken}{" "}
+                            {row.walletUnderlying
+                              ? `payable, with its ${row.walletUnderlying.symbol}`
+                              : "held"}
                           </span>
                         </span>
                       ) : (
@@ -1419,6 +1490,280 @@ function OwedCard({ owed }: { owed: CashbackAssetOwedView | null }) {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Convert rewards owed in a token their asset no longer pays (FUSE) to the
+ * one it pays now (soFUSE), at the vault's rate: what the server would move,
+ * then Confirm. Ready rewards are converted by amount, waiting ones by token;
+ * those being claimed are left for the next one.
+ */
+function ConversionDialog({
+  onClose,
+  onChanged,
+}: {
+  onClose: () => void;
+  /** Rewards were (or may have been) converted: refresh the overview. */
+  onChanged: () => void;
+}) {
+  const [reason, setReason] = useState("");
+  const preview = useQuery({
+    queryKey: CASHBACK_ASSET_CONVERSION_PREVIEW_KEY,
+    queryFn: async () => (await previewCashbackAssetConversion()).data.data,
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+  const mutation = useMutation({
+    mutationFn: async (plan: CashbackAssetConversionPreview) =>
+      (
+        await convertCashbackAssetRewards({
+          confirmation: plan.confirmation ?? "",
+          reason: reason.trim() || undefined,
+        })
+      ).data.data,
+    onSuccess: (result) => {
+      toast.success(
+        `Converted ${count(result.converted)} ${result.converted === 1 ? "reward" : "rewards"}${result.skipped > 0 ? `; ${count(result.skipped)} changed since the preview and were left as they were` : ""}.`,
+      );
+      onChanged();
+      onClose();
+    },
+    onError: (error) => {
+      // Something changed since the preview: show the new one to confirm.
+      if (statusOf(error) === 409) void preview.refetch();
+      // Some rewards may have been converted: refresh what is owed.
+      if (!conversionRefused(error)) {
+        onChanged();
+        void preview.refetch();
+      }
+    },
+  });
+
+  const close = () => {
+    if (!mutation.isPending) onClose();
+  };
+  const plan = preview.data;
+  const uncertain = mutation.isError && !conversionRefused(mutation.error);
+  const blocked =
+    !plan ||
+    preview.fetchStatus !== "idle" ||
+    preview.isError ||
+    plan.groups.length === 0 ||
+    !plan.confirmation;
+
+  return (
+    <Dialog open onOpenChange={(open) => (open ? null : close())}>
+      <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Convert owed rewards</DialogTitle>
+          <DialogDescription>
+            Rewards still owed in a token their asset no longer pays, converted
+            to what it pays now at the vault&apos;s rate. Read by the server
+            now; nothing changes until you confirm.
+          </DialogDescription>
+        </DialogHeader>
+
+        {preview.isPending ? (
+          <div className="flex items-center gap-2 text-sm text-gray-500">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Reading what is owed…
+          </div>
+        ) : preview.isError ? (
+          <p className="flex gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              The conversion could not be previewed.{" "}
+              {describeApiError(preview.error)}
+            </span>
+          </p>
+        ) : (
+          plan && <ConversionPlan plan={plan} />
+        )}
+
+        {plan && !blocked && (
+          <div className="space-y-2">
+            <Label htmlFor="cashback-asset-conversion-reason">Reason</Label>
+            <Textarea
+              id="cashback-asset-conversion-reason"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              maxLength={500}
+              placeholder="e.g. FUSE cashback now pays soFUSE"
+              disabled={mutation.isPending}
+            />
+            <p className="text-muted-foreground text-xs">
+              Optional. Saved with the conversion and your name.
+            </p>
+          </div>
+        )}
+
+        {mutation.isError && (
+          <p className="flex gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            {uncertain ? (
+              <span>
+                <strong>Result unknown.</strong>{" "}
+                {describeApiError(mutation.error)} Some rewards may have been
+                converted: the preview above now shows what is left.
+              </span>
+            ) : (
+              <span>
+                <strong>Not converted.</strong>{" "}
+                {describeApiError(mutation.error)}
+                {statusOf(mutation.error) === 409 &&
+                  " The preview above is fresh; check it and confirm again."}
+              </span>
+            )}
+          </p>
+        )}
+
+        <DialogFooter>
+          <Button
+            variant="outline"
+            onClick={close}
+            disabled={mutation.isPending}
+            className="cursor-pointer"
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => {
+              mutation.reset();
+              void preview.refetch();
+            }}
+            disabled={mutation.isPending || preview.isFetching}
+            className="cursor-pointer"
+          >
+            <RefreshCw
+              className={preview.isFetching ? "animate-spin" : undefined}
+            />
+            Refresh preview
+          </Button>
+          <Button
+            onClick={() => plan && mutation.mutate(plan)}
+            disabled={blocked || mutation.isPending || preview.isFetching}
+            className="cursor-pointer"
+          >
+            {mutation.isPending && <Loader2 className="animate-spin" />}
+            Confirm conversion
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * Whether a failed conversion was refused before any reward changed: the
+ * server answers 4xx only before it writes. No answer, or a 5xx, may come
+ * after some were converted.
+ */
+function conversionRefused(error: unknown): boolean {
+  const status = statusOf(error);
+  return status !== undefined && status >= 400 && status < 500;
+}
+
+function ConversionPlan({ plan }: { plan: CashbackAssetConversionPreview }) {
+  return (
+    <>
+      {plan.blocked.length > 0 && (
+        <div className="flex gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p className="font-medium">These cannot be converted:</p>
+            <ul className="mt-1 list-disc space-y-1 pl-4">
+              {plan.blocked.map((group) => (
+                <li key={`${group.asset}-${group.fromToken}`}>
+                  {count(group.rows)} {group.label}{" "}
+                  {group.rows === 1 ? "reward" : "rewards"} in{" "}
+                  {group.fromToken}: {group.reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+      {plan.warnings.length > 0 && (
+        <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <ul className="list-disc space-y-1 pl-4">
+            {plan.warnings.map((warning, index) => (
+              <li key={`${index}-${warning}`}>{warning}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {plan.groups.length === 0 ? (
+        plan.blocked.length === 0 && (
+          <p className="rounded-md border border-gray-100 bg-gray-50 p-3 text-xs text-gray-500">
+            Nothing to convert: every reward owed is in what its asset pays
+            now.
+          </p>
+        )
+      ) : (
+        plan.groups.map((group) => {
+          const [fromAmount, toAmount] = formatCashbackAssetTokenAmounts(
+            group.claimable.fromAmount,
+            group.claimable.toAmount,
+          );
+          const rows: [string, React.ReactNode][] = [
+            [
+              "Converts",
+              `${group.fromToken} to ${group.toToken}, for ${count(group.users)} ${group.users === 1 ? "user" : "users"}`,
+            ],
+            [
+              "Rate now",
+              `1 ${group.toToken} = ${formatCashbackAssetTokenAmount(group.rate)} ${group.fromToken}`,
+            ],
+            [
+              "Ready to claim",
+              group.claimable.rows === 0
+                ? "None"
+                : `${count(group.claimable.rows)} ${group.claimable.rows === 1 ? "reward" : "rewards"}: ${fromAmount} ${group.fromToken} becomes ${toAmount} ${group.toToken} (${formatCashbackAssetUsd(group.claimable.usd)} as earned)`,
+            ],
+            [
+              "Waiting to be priced",
+              group.pending.rows === 0
+                ? "None"
+                : `${count(group.pending.rows)} ${group.pending.rows === 1 ? "reward" : "rewards"} (${formatCashbackAssetUsd(group.pending.usd)}), priced in ${group.toToken} once converted`,
+            ],
+            [
+              "Being claimed now",
+              group.claiming === 0
+                ? "None"
+                : `${count(group.claiming)}: left as they are; preview again once they settle`,
+            ],
+          ];
+          return (
+            <div
+              key={`${group.asset}-${group.fromToken}`}
+              className="overflow-x-auto rounded-md border"
+            >
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead colSpan={2}>{group.label}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map(([label, value]) => (
+                    <TableRow key={label}>
+                      <TableCell className="font-medium text-gray-500">
+                        {label}
+                      </TableCell>
+                      <TableCell>{value}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          );
+        })
+      )}
+    </>
   );
 }
 
@@ -2447,8 +2792,21 @@ function RouteRow({
             id={`cashback-asset-pay-from-balance-${entry.key}-help`}
             className="text-xs text-gray-500"
           >
-            Claims send the {entry.payoutToken} the payout wallet holds; none is
-            bought with USDC. Top it up with {entry.payoutToken} on Base.
+            {route.vault.trim() === "" ? (
+              <>
+                Claims send the {entry.payoutToken} the payout wallet holds;
+                none is bought with USDC. Top it up with {entry.payoutToken} on
+                Base.
+              </>
+            ) : (
+              <>
+                Claims send the {entry.payoutToken} the payout wallet holds and
+                mint the rest through the vault from its{" "}
+                {cashbackAssetTopUpToken({ ...entry, route })}, at the
+                vault&apos;s rate; none is bought with USDC. Top it up with{" "}
+                {cashbackAssetTopUpToken({ ...entry, route })} on Base.
+              </>
+            )}
           </p>
         )}
       </TableCell>

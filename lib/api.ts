@@ -103,6 +103,9 @@ import {
   CashbackAssetPreview,
   CashbackAssetPoolBuy,
   CashbackAssetPoolBuyPreview,
+  CashbackAssetConversionPreview,
+  CashbackAssetConversionRequest,
+  CashbackAssetConversionResult,
   CashbackAssetPoolBuyRequest,
   CashbackAssetUserView,
   CashbackBandsConfigUpdate,
@@ -1625,6 +1628,28 @@ export const previewCashbackAssetPoolBuy = () =>
 export const buyCashbackAssetPoolFuse = (body: CashbackAssetPoolBuyRequest) =>
   api.post<{ data: CashbackAssetPoolBuy }>(
     "/admin/v1/cashback-asset/pool-buys",
+    body,
+  );
+
+/**
+ * What converting rewards owed in a token their asset no longer pays to the
+ * one it pays now (FUSE to soFUSE) would do. Read-only.
+ */
+export const previewCashbackAssetConversion = () =>
+  api.post<{ data: CashbackAssetConversionPreview }>(
+    "/admin/v1/cashback-asset/conversions/preview",
+    {},
+  );
+
+/**
+ * Convert what the preview showed. 409: a reward was claimed, priced or
+ * added since, or the vault's rate moved: preview again.
+ */
+export const convertCashbackAssetRewards = (
+  body: CashbackAssetConversionRequest,
+) =>
+  api.post<{ data: CashbackAssetConversionResult }>(
+    "/admin/v1/cashback-asset/conversions",
     body,
   );
 
