@@ -1326,6 +1326,16 @@ describe("cashback asset FUSE-only rewards and FUSE paid from the balance", () =
         walletUnderlying: undefined,
         paidNowAs: "soFUSE",
       });
+      // Nor when its asset pays from the balance: it is still not payable.
+      view.assets.push({
+        ...view.assets[0],
+        payoutToken: "FUSE",
+        tokenAmount: "300",
+        payFromBalance: true,
+        walletHolds: "0",
+        walletUnderlying: undefined,
+        paidNowAs: "soFUSE",
+      });
       const needs = cashbackAssetWalletNeeds(view);
       expect(needs.balances).toEqual([
         {
