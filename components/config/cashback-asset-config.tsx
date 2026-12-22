@@ -1527,6 +1527,12 @@ function ConversionDialog({
       toast.success(
         `Converted ${count(result.converted)} ${result.converted === 1 ? "reward" : "rewards"}${result.skipped > 0 ? `; ${count(result.skipped)} changed since the preview and were left as they were` : ""}.`,
       );
+      if (result.auditSettled === false) {
+        toast.warning(
+          `The audit log entry (${result.auditId}) could not be marked done, so it still shows as pending. The converted rewards name it.`,
+          { duration: 15000 },
+        );
+      }
       onChanged();
       onClose();
     },

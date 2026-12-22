@@ -3470,6 +3470,11 @@ export interface CashbackAssetConversionRequest {
 /** What a conversion did. */
 export interface CashbackAssetConversionResult {
   auditId: string;
+  /**
+   * False when the rewards moved but the audit entry could not be marked
+   * applied: it still reads as pending.
+   */
+  auditSettled?: boolean;
   groups: {
     asset: CashbackAssetKey;
     fromToken: string;
