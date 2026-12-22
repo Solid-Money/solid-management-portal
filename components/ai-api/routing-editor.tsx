@@ -28,6 +28,7 @@ import {
   ROUTING_GROUPS,
   savedSinceEditing,
   type RoutingDraft,
+  type RoutingEdits,
 } from "@/lib/ai-api-routing";
 import { previewSection, returnFocusAfterPreview } from "@/lib/preview-focus";
 import type {
@@ -99,22 +100,19 @@ function RoutingEditor({
     () => draftFrom(view.settings, view.fields),
     [view.settings, view.fields],
   );
-  // Null until the admin changes something, so the form shows what is saved,
-  // a save made elsewhere included, until there are edits to keep.
-  const [edits, setEdits] = useState<RoutingDraft | null>(null);
-  // The inputs as saved when editing began: what differs from them is an edit.
+  // Only the inputs the admin touched, null until the first: every other
+  // field shows what is saved, a save made elsewhere included.
+  const [edits, setEdits] = useState<RoutingEdits | null>(null);
+  // The inputs as saved when editing began, to tell what was saved since.
   const [editBase, setEditBase] = useState<RoutingDraft | null>(null);
-  const draft = useMemo(
-    () => mergeRoutingDraft(saved, edits, editBase),
-    [saved, edits, editBase],
-  );
+  const draft = useMemo(() => mergeRoutingDraft(saved, edits), [saved, edits]);
   const savedElsewhere = useMemo(
     () => savedSinceEditing(saved, edits, editBase),
     [saved, edits, editBase],
   );
   const setField = (field: AiApiRoutingField, value: string | boolean) => {
     setEditBase((base) => base ?? saved);
-    setEdits((current) => ({ ...(current ?? saved), [field]: value }));
+    setEdits((current) => ({ ...current, [field]: value }));
   };
   const discard = () => {
     setEdits(null);

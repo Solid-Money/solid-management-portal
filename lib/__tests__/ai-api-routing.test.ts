@@ -113,13 +113,13 @@ describe("routing editor drafts", () => {
 
   it("keeps the admin's edits and follows a save made elsewhere for the rest", () => {
     const base = draftFrom(SETTINGS, FIELDS);
-    const edits = { ...base, graceMinutes: "10", minReputation: "70" };
+    const edits = { graceMinutes: "10", minReputation: "70" };
     // Another admin saves a new cap and reputation while this one edits.
     const saved = draftFrom(
       { ...SETTINGS, freeRequestsPerDay: 20, minReputation: 50 },
       FIELDS,
     );
-    expect(mergeRoutingDraft(saved, edits, base)).toEqual({
+    expect(mergeRoutingDraft(saved, edits)).toEqual({
       ...saved,
       graceMinutes: "10",
       minReputation: "70",
@@ -129,7 +129,7 @@ describe("routing editor drafts", () => {
       overridden: ["minReputation"],
     });
     // No edits: what is saved, nothing to say.
-    expect(mergeRoutingDraft(saved, null, null)).toBe(saved);
+    expect(mergeRoutingDraft(saved, null)).toBe(saved);
     expect(savedSinceEditing(saved, null, null)).toEqual({
       changed: [],
       overridden: [],
@@ -140,6 +140,23 @@ describe("routing editor drafts", () => {
       changed: ["graceMinutes"],
       overridden: [],
     });
+  });
+
+  it("keeps a value typed back to what was saved when editing began", () => {
+    const base = draftFrom(SETTINGS, FIELDS);
+    // The cap was 50; another admin saved 20; this one types 50 again.
+    const saved = draftFrom({ ...SETTINGS, freeRequestsPerDay: 20 }, FIELDS);
+    const edits = { graceMinutes: "10", freeRequestsPerDay: "50" };
+    expect(mergeRoutingDraft(saved, edits).freeRequestsPerDay).toBe("50");
+    expect(
+      parseRoutingDraft(mergeRoutingDraft(saved, edits), FIELDS, {
+        ...SETTINGS,
+        freeRequestsPerDay: 20,
+      }).settings.freeRequestsPerDay,
+    ).toBe(50);
+    expect(savedSinceEditing(saved, edits, base).overridden).toEqual([
+      "freeRequestsPerDay",
+    ]);
   });
 
   it("keeps the current value for a refused input, so nothing half-typed is sent", () => {

@@ -90,33 +90,38 @@ export function parseRoutingField(
 const PERCENT_DECIMALS = 2;
 
 /**
- * The draft the editor shows: the admin's own edits (what differs from
- * `base`, the draft as saved when editing began) over `saved`, the draft as
- * saved now. A field they left alone follows a save made elsewhere meanwhile,
- * so Preview never writes an older value back over it.
+ * The inputs the admin has typed in or switched, by field. A field is in it
+ * once touched, whatever its value: typing back what was saved when editing
+ * began is still an edit, and is kept over a save made elsewhere since.
+ */
+export type RoutingEdits = Partial<RoutingDraft>;
+
+/**
+ * The draft the editor shows: the admin's own edits over `saved`, the draft
+ * as saved now. A field they left alone follows a save made elsewhere
+ * meanwhile, so Preview never writes an older value back over it.
  */
 export function mergeRoutingDraft(
   saved: RoutingDraft,
-  edits: RoutingDraft | null,
-  base: RoutingDraft | null,
+  edits: RoutingEdits | null,
 ): RoutingDraft {
-  if (!edits || !base) return saved;
+  if (!edits) return saved;
   const merged = { ...saved };
-  for (const field of Object.keys(saved) as AiApiRoutingField[]) {
-    if (field in edits && edits[field] !== base[field]) {
-      merged[field] = edits[field];
-    }
+  for (const field of Object.keys(edits) as AiApiRoutingField[]) {
+    const value = edits[field];
+    if (field in saved && value !== undefined) merged[field] = value;
   }
   return merged;
 }
 
 /**
- * The fields saved elsewhere since editing began, and those of them the
- * admin also set to something else, whose value the editor keeps.
+ * The fields saved elsewhere since editing began (`base`, the draft as saved
+ * then), and those of them the admin set to something else, whose value the
+ * editor keeps.
  */
 export function savedSinceEditing(
   saved: RoutingDraft,
-  edits: RoutingDraft | null,
+  edits: RoutingEdits | null,
   base: RoutingDraft | null,
 ): { changed: AiApiRoutingField[]; overridden: AiApiRoutingField[] } {
   if (!edits || !base) return { changed: [], overridden: [] };
@@ -124,10 +129,7 @@ export function savedSinceEditing(
     (field) => field in base && saved[field] !== base[field],
   );
   const overridden = changed.filter(
-    (field) =>
-      field in edits &&
-      edits[field] !== base[field] &&
-      edits[field] !== saved[field],
+    (field) => edits[field] !== undefined && edits[field] !== saved[field],
   );
   return { changed, overridden };
 }
