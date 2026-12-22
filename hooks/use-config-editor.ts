@@ -13,6 +13,7 @@ import {
   ReferralCashbackConfig,
   TierMembershipConfig,
   YieldBoostConfig,
+  GiftPacketsConfig,
 } from "@/types";
 import { POINTS_PROGRAM_DEFAULTS } from "@/lib/points-program";
 import type { ReferralV4Config } from "@/types/referral-v4";
@@ -213,6 +214,24 @@ export const YIELD_BOOST_DEFAULTS: YieldBoostConfig = {
   maxDailyPayoutUsd: 2500,
 };
 
+/** Shipped gift packet settings (mirror the backend's GIFT_PACKETS_DEFAULTS). */
+export const GIFT_PACKETS_DEFAULTS: GiftPacketsConfig = {
+  enabled: true,
+  minPacketUsd: 5,
+  maxPacketUsd: 100,
+  maxDailySendUsd: 300,
+  bonusEnabled: true,
+  bonusPaidTo: "both",
+  bonusUsd: 5,
+  senderBonusUsd: 5,
+  bonusMaxSoFuse: 20000,
+  bonusBudgetUsd: 20000,
+  bonusMinPacketUsd: 5,
+  bonusMaxPerSender: 10,
+  bonusSignupWindowDays: 7,
+  bonusPurchaseWindowDays: 30,
+};
+
 /**
  * Shipped euro caps (mirror the backend): what a euro cardholder's card
  * cashback and subscription cashback are held to each month, per tier, and the
@@ -370,6 +389,13 @@ export function withConfigDefaults(
       tier2: { ...YIELD_BOOST_DEFAULTS.tier2, ...boost?.tier2 },
       tier3: { ...YIELD_BOOST_DEFAULTS.tier3, ...boost?.tier3 },
     },
+    // Left absent when the backend doesn't send it, so the section can say it
+    // isn't available yet instead of editing settings nothing reads.
+    ...(config.giftPackets
+      ? {
+          giftPackets: { ...GIFT_PACKETS_DEFAULTS, ...config.giftPackets },
+        }
+      : {}),
   };
 }
 

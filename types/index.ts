@@ -385,6 +385,12 @@ export enum TransactionType {
   MERKL_CLAIM = "merkl_claim",
   /** A tiered yield boost payout, in soFUSE from the yield boost payout wallet. */
   YIELD_BOOST_CLAIM = "yield_boost_claim",
+  /** The soFUSE bonus a gift link earned its new user, or its sender. */
+  GIFT_BONUS = "gift_bonus",
+  /** Money locked in a gift link, opened from one, or taken back unopened. */
+  GIFT_SENT = "gift_sent",
+  GIFT_RECEIVED = "gift_received",
+  GIFT_RETURNED = "gift_returned",
   /** A cashback asset claim, paid from the Cashback Asset Payout Wallet on Base ("Rewards claimed"). */
   REWARD_CLAIM = "reward_claim",
   CARD_WELCOME_BONUS = "card_welcome_bonus",
@@ -560,6 +566,22 @@ export const TRANSACTION_DETAILS: Record<TransactionType, TransactionDetails> =
       sign: TransactionDirection.IN,
       category: TransactionCategory.REWARD,
     },
+    [TransactionType.GIFT_BONUS]: {
+      sign: TransactionDirection.IN,
+      category: TransactionCategory.REWARD,
+    },
+    [TransactionType.GIFT_SENT]: {
+      sign: TransactionDirection.OUT,
+      category: TransactionCategory.SEND,
+    },
+    [TransactionType.GIFT_RECEIVED]: {
+      sign: TransactionDirection.IN,
+      category: TransactionCategory.RECEIVE,
+    },
+    [TransactionType.GIFT_RETURNED]: {
+      sign: TransactionDirection.IN,
+      category: TransactionCategory.RECEIVE,
+    },
     [TransactionType.REWARD_CLAIM]: {
       sign: TransactionDirection.IN,
       category: TransactionCategory.REWARD,
@@ -716,6 +738,10 @@ export const ACTIVITY_TYPES = [
   { value: TransactionType.DEPOSIT_BONUS, label: "Deposit Bonus" },
   { value: TransactionType.MERKL_CLAIM, label: "Merkl Claim" },
   { value: TransactionType.YIELD_BOOST_CLAIM, label: "Yield Boost Claim" },
+  { value: TransactionType.GIFT_SENT, label: "Gift Sent" },
+  { value: TransactionType.GIFT_RECEIVED, label: "Gift Opened" },
+  { value: TransactionType.GIFT_RETURNED, label: "Gift Taken Back" },
+  { value: TransactionType.GIFT_BONUS, label: "Gift Bonus" },
   { value: TransactionType.REWARD_CLAIM, label: "Rewards Claimed" },
   { value: TransactionType.GOODDOLLAR_CLAIM, label: "GoodDollar Claim" },
   { value: TransactionType.GOODDOLLAR_SWEEP, label: "GoodDollar Sweep" },
@@ -2119,6 +2145,41 @@ export interface YieldBoostRunResult {
   error?: string;
 }
 
+/**
+ * Christmas gift links (Peanut escrow on Base): what the app may send, and the
+ * soFUSE bonus a claim earns once the new user makes their first card purchase.
+ */
+export interface GiftPacketsConfig {
+  /** The feature as a whole. Off hides "Send a gift" in the app. */
+  enabled: boolean;
+  /** Smallest gift the app offers, in USD. */
+  minPacketUsd: number;
+  /** Largest gift the app offers, in USD. */
+  maxPacketUsd: number;
+  /** Most one sender may put into gifts in a rolling 24 hours, in USD. */
+  maxDailySendUsd: number;
+  /** Whether claims earn the bonus at all. Bonuses already credited still pay. */
+  bonusEnabled: boolean;
+  /** Who a qualifying claim pays: the new user alone, or the sender as well. */
+  bonusPaidTo: "recipient" | "both";
+  /** The new user's bonus, in USD, paid in soFUSE. */
+  bonusUsd: number;
+  /** The sender's bonus per new user, in USD, when both are paid. */
+  senderBonusUsd: number;
+  /** Ceiling on one bonus payment in soFUSE, whatever the price feed says. */
+  bonusMaxSoFuse: number;
+  /** Everything the bonus may ever pay, in USD. */
+  bonusBudgetUsd: number;
+  /** A gift smaller than this earns no bonus, in USD. */
+  bonusMinPacketUsd: number;
+  /** New users one sender's gifts may earn a bonus for. */
+  bonusMaxPerSender: number;
+  /** Days after signup the claim may come in. */
+  bonusSignupWindowDays: number;
+  /** Days after the claim the first card purchase may come in. */
+  bonusPurchaseWindowDays: number;
+}
+
 export interface FullRewardsConfig {
   tiers: TierThresholds;
   points: PointsEarningConfig;
@@ -2136,6 +2197,11 @@ export interface FullRewardsConfig {
   productFees: ProductFeesConfig;
   tierMembership: TierMembershipConfig;
   yieldBoost: YieldBoostConfig;
+  /**
+   * Christmas gift links. Absent from a backend that predates them, in which
+   * case the section shows as not available yet.
+   */
+  giftPackets?: GiftPacketsConfig;
   /**
    * Points Season 2. Absent from a backend that predates it, in which case its
    * section shows as not available yet.

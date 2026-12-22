@@ -36,6 +36,7 @@ import CashbackBandsConfigSection, {
   CASHBACK_BANDS_OVERVIEW_KEY,
   CashbackBandsCapsNote,
 } from "@/components/config/cashback-bands-config";
+import GiftPacketsConfigSection from "@/components/config/gift-packets-config";
 import PointsProgramConfigSection from "@/components/config/points-program-config";
 import ReferralV4ConfigSection from "@/components/config/referral-v4-config";
 import TierBalanceConfigSection from "@/components/config/tier-balance-config";
@@ -1780,6 +1781,17 @@ export default function RewardsConfigPage() {
             )}
           </div>
         </ConfigSection>
+
+        {/* Gift Packets — Christmas gift links and their bonus */}
+        <GiftPacketsConfigSection
+          config={config}
+          savedConfig={savedConfig}
+          saving={saving}
+          hasChanges={hasChanges}
+          updateConfig={updateConfig}
+          handleNumericUpdate={handleNumericUpdate}
+          saveSection={saveSection}
+        />
 
         {/* Card Welcome Bonus */}
         <ConfigSection
