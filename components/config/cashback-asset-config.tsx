@@ -1243,6 +1243,8 @@ function OwedCard({
   const walletTokens = owed.wallet.tokens ?? [];
   // Rewards in a token their asset no longer pays (FUSE once it pays soFUSE).
   const unconverted = owed.assets.filter((row) => row.paidNowAs);
+  // The last column also carries the convert note of a retired token's rows.
+  const showPaidFrom = fromBalance || unconverted.length > 0;
   const minted = needs.balances.filter(
     (need) => need.topUpWith !== need.payoutToken,
   );
@@ -1416,7 +1418,7 @@ function OwedCard({
                 <TableHead className="text-right">Not priced yet</TableHead>
                 <TableHead className="text-right">Price now</TableHead>
                 <TableHead className="text-right">Cost now</TableHead>
-                {fromBalance && (
+                {showPaidFrom && (
                   <TableHead className="text-right">Paid from</TableHead>
                 )}
               </TableRow>
@@ -1446,7 +1448,7 @@ function OwedCard({
                       ? "—"
                       : formatCashbackAssetUsd(row.costUsdNow)}
                   </TableCell>
-                  {fromBalance && (
+                  {showPaidFrom && (
                     <TableCell className="text-right whitespace-nowrap">
                       {row.paidNowAs ? (
                         <span className="text-amber-700">
