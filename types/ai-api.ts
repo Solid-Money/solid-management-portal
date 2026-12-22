@@ -388,3 +388,175 @@ export interface AiApiSettingsPatch {
 
 export type AiApiKeyAction = "disable" | "enable" | "revoke";
 export type AiApiAccountAction = "pause" | "resume" | "retry-charge";
+
+/**
+ * How sellers are chosen and keys limited (`ai_api.routing`), saved only
+ * through Preview and Confirm. Mirrors AiApiRoutingSettings in solid-backend.
+ */
+export interface AiApiRoutingSettings {
+  /** Free-model requests per account per UTC day. 0 means no daily cap. */
+  freeRequestsPerDay: number;
+  maxConcurrentRequestsPerKey: number;
+  requestTimeoutSeconds: number;
+  discoverNewModels: boolean;
+  /** 0 to 100. */
+  minReputation: number;
+  healthMaxAgeMinutes: number;
+  /** 0 to 1: 0.95 is 95%. */
+  minSuccessRate: number;
+  minRequestsForSuccessRate: number;
+  graceMinutes: number;
+  failureCooldownSeconds: number;
+  catalogCacheSeconds: number;
+  maxFallbackSellers: number;
+}
+
+export type AiApiRoutingField = keyof AiApiRoutingSettings;
+
+export interface AiApiRoutingFieldSpec {
+  field: AiApiRoutingField;
+  label: string;
+  group: "limits" | "sellers";
+  kind: "integer" | "number" | "boolean";
+  min?: number;
+  max?: number;
+  unit?: string;
+  hint: string;
+  /** As saved; null when nothing is saved and the default applies. */
+  stored: number | boolean | null;
+  /** Saved as something the field doesn't take, so the default is used. */
+  unreadable: boolean;
+}
+
+export interface AiApiRoutingView {
+  settings: AiApiRoutingSettings;
+  defaults: AiApiRoutingSettings;
+  fields: AiApiRoutingFieldSpec[];
+  updatedAt: string | null;
+  propagationMinutes: number;
+}
+
+export interface AiApiRoutingChange {
+  field: AiApiRoutingField;
+  label: string;
+  unit?: string;
+  from: number | boolean;
+  to: number | boolean;
+  repair?: boolean;
+}
+
+export interface AiApiRouteCounts {
+  served: number;
+  free: number;
+  paid: number;
+  hidden: number;
+}
+
+export interface AiApiRoutingPreview {
+  current: AiApiRoutingSettings;
+  proposed: AiApiRoutingSettings;
+  changes: AiApiRoutingChange[];
+  warnings: string[];
+  impact: {
+    models: {
+      checkedAt: string;
+      now: AiApiRouteCounts;
+      after: AiApiRouteCounts;
+      hidden: string[];
+      served: string[];
+      toFree: string[];
+      toPaid: string[];
+      /** How many models each list holds in all: the lists show the first 25. */
+      totals: { hidden: number; served: number; toFree: number; toPaid: number };
+      /** Served both ways on the same route, by another seller. */
+      sellerChanged: number;
+    } | null;
+    freeDailyCap: {
+      from: number;
+      to: number;
+      activeToday: number;
+      atCapNow: number | null;
+      pastProposedCap: number | null;
+    } | null;
+  };
+  previewHash: string;
+}
+
+export type AiApiSellerProblem =
+  | "low_reputation"
+  | "health_unchecked"
+  | "health_stale"
+  | "unhealthy"
+  | "stakers_only"
+  | "low_success_rate"
+  | "invalid_listing";
+
+export interface AiApiSellerStatus {
+  pin: string;
+  seller: string | null;
+  route: "paid" | "free";
+  inputUsdPerMTok: number;
+  outputUsdPerMTok: number;
+  status:
+    | "selected"
+    | "fallback"
+    | "eligible"
+    | "cooldown"
+    | "over_price_cap"
+    | "rejected";
+  inGrace: boolean;
+  problems: AiApiSellerProblem[];
+  lastPassedAt: string | null;
+  graceEndsAt: string | null;
+  cooldownEndsAt: string | null;
+}
+
+export interface AiApiModelStatus {
+  id: string;
+  name: string;
+  source: "table" | "discovered";
+  state: "served" | "hidden" | "off";
+  route: "paid" | "free" | null;
+  seller: string | null;
+  pin: string | null;
+  inputUsdPerMTok: number | null;
+  outputUsdPerMTok: number | null;
+  reason: string | null;
+  inGrace: boolean;
+  graceEndsAt: string | null;
+  fallbacks: number;
+  offers: {
+    listed: number;
+    eligible: number;
+    grace: number;
+    rejected: number;
+    cooldown: number;
+    overPriceCap: number;
+  };
+  routeSince: string | null;
+  previousRoute: string | null;
+  sellers: AiApiSellerStatus[];
+}
+
+type AiApiOfferCounts = { eligible: number; grace: number; rejected: number };
+
+export interface AiApiModelStatusReport {
+  mode: "sellers" | "fixed_prices";
+  checkedAt: string;
+  catalogReadAt: string | null;
+  catalog: {
+    paid: "ok" | "unavailable" | "no_key";
+    free: "ok" | "unavailable" | "no_key";
+  } | null;
+  sellerCounts: { paid: AiApiOfferCounts; free: AiApiOfferCounts } | null;
+  routing: AiApiRoutingSettings;
+  summary: {
+    served: number;
+    free: number;
+    paid: number;
+    hidden: number;
+    off: number;
+    discovered: number;
+  };
+  models: AiApiModelStatus[];
+}
