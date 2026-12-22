@@ -2119,6 +2119,39 @@ export interface YieldBoostRunResult {
   error?: string;
 }
 
+/**
+ * Christmas gift links (Peanut escrow on Base): what the app may send, and the
+ * soFUSE bonus a claim earns once the new user makes their first card purchase.
+ */
+export interface GiftPacketsConfig {
+  /** The feature as a whole. Off hides "Send a gift" in the app. */
+  enabled: boolean;
+  /** Largest gift the app offers, in USD. */
+  maxPacketUsd: number;
+  /** Most one sender may put into gifts in a rolling 24 hours, in USD. */
+  maxDailySendUsd: number;
+  /** Whether claims earn the bonus at all. Bonuses already credited still pay. */
+  bonusEnabled: boolean;
+  /** Who a qualifying claim pays: the new user alone, or the sender as well. */
+  bonusPaidTo: "recipient" | "both";
+  /** The new user's bonus, in USD, paid in soFUSE. */
+  bonusUsd: number;
+  /** The sender's bonus per new user, in USD, when both are paid. */
+  senderBonusUsd: number;
+  /** Ceiling on one bonus payment in soFUSE, whatever the price feed says. */
+  bonusMaxSoFuse: number;
+  /** Everything the bonus may ever pay, in USD. */
+  bonusBudgetUsd: number;
+  /** A gift smaller than this earns no bonus, in USD. */
+  bonusMinPacketUsd: number;
+  /** New users one sender's gifts may earn a bonus for. */
+  bonusMaxPerSender: number;
+  /** Days after signup the claim may come in. */
+  bonusSignupWindowDays: number;
+  /** Days after the claim the first card purchase may come in. */
+  bonusPurchaseWindowDays: number;
+}
+
 export interface FullRewardsConfig {
   tiers: TierThresholds;
   points: PointsEarningConfig;
@@ -2136,6 +2169,11 @@ export interface FullRewardsConfig {
   productFees: ProductFeesConfig;
   tierMembership: TierMembershipConfig;
   yieldBoost: YieldBoostConfig;
+  /**
+   * Christmas gift links. Absent from a backend that predates them, in which
+   * case the section shows as not available yet.
+   */
+  giftPackets?: GiftPacketsConfig;
   /**
    * Points Season 2. Absent from a backend that predates it, in which case its
    * section shows as not available yet.

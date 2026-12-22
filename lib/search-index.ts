@@ -282,6 +282,7 @@ const CONFIG_ENTRIES: SearchEntry[] = [
       ["cashback-bands", "Cashback bands", ["spend bands", "band limit", "base rate", "monthly cap", "cashback cap", "grandfather", "release", "preview"]],
       ["cashback-asset", "Cashback asset", ["cashback in fuse", "btc cashback", "stock cashback", "reward asset", "referral pool", "fuse share", "asset picker", "blocked countries", "claim rewards", "minimum claim", "apy tag", "rewards to claim"]],
       ["yield-boost", "Yield boost", ["apy boost", "bonus yield"]],
+      ["gift-packets", "Gift packets", ["christmas", "red packet", "gift link", "gift bonus", "peanut", "sender bonus", "new user bonus"]],
       ["card-welcome-bonus", "Card welcome bonus", ["signup bonus", "first card"]],
       ["subscription-discounts", "Subscription discounts", ["netflix", "spotify", "mcc", "category"]],
       ["fuse-staking", "FUSE staking for tier unlock", ["stake", "fuse", "unlock"]],
