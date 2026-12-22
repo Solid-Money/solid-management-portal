@@ -28,7 +28,11 @@ import {
   IssueCardResult,
   RelinkCardRequest,
   RelinkCardResult,
+  ClearActivationFailurePreview,
   ClearActivationFailureResult,
+  CardNameRetryConfig,
+  CardNameRetryPreview,
+  UpdateCardNameRetryConfig,
   CardCountryExceptionChange,
   CardCountryExceptionState,
   RainRtfStatus,
@@ -403,11 +407,50 @@ export const changeCardCountryException = (
 export const clearUserCardActivationFailure = (
   userId: string,
   reason: string,
+  previewToken?: string,
 ) =>
   api.post<{ data: ClearActivationFailureResult }>(
     `/admin/v1/users/${userId}/card/activation-failure/clear`,
-    { reason },
+    { reason, ...(previewToken ? { previewToken } : {}) },
   );
+
+/**
+ * What clearing this user's card error would do, read live: the error with
+ * its diagnostics, and for a Wirex name error whether Wirex's profile now
+ * holds the name (presence only). Changes nothing; its `previewToken` goes
+ * with the clear, which is refused (409) if the error changed since.
+ */
+export const previewClearUserCardActivationFailure = (userId: string) =>
+  api.get<{ data: ClearActivationFailurePreview }>(
+    `/admin/v1/users/${userId}/card/activation-failure/clear-preview`,
+  );
+
+/**
+ * What saving an edit to the card name retry settings would do: each setting
+ * now and after, and the stuck applications whose state it changes.
+ */
+export const previewCardNameRetryConfig = (
+  changes: UpdateCardNameRetryConfig,
+) =>
+  api.post<CardNameRetryPreview>(
+    "/admin/v1/general-config/card-name-retry/preview",
+    changes,
+  );
+
+/**
+ * Save a previewed edit. Refused (409) when the stored settings changed since
+ * the preview; audited with the optional note.
+ */
+export const saveCardNameRetryConfig = (
+  changes: UpdateCardNameRetryConfig,
+  previewToken: string,
+  reason?: string,
+) =>
+  api.patch<CardNameRetryConfig>("/admin/v1/general-config/card-name-retry", {
+    ...changes,
+    previewToken,
+    ...(reason ? { reason } : {}),
+  });
 
 /**
  * Freeze or unfreeze a user's card. The admin identity is taken from the

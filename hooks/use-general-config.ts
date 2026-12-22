@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import api from "@/lib/api";
 import { settingsSaveWarning } from "@/lib/wirex-recheck";
 import type {
+  CardNameRetryConfig,
   GeneralConfig,
   SumsubLinkConfig,
   UpdateRainRtfConfig,
@@ -18,6 +19,10 @@ export const SUMSUB_LINK_QUERY_KEY = ["general-config", "sumsub-link"] as const;
 export const WIREX_RECHECK_QUERY_KEY = [
   "general-config",
   "wirex-recheck",
+] as const;
+export const CARD_NAME_RETRY_QUERY_KEY = [
+  "general-config",
+  "card-name-retry",
 ] as const;
 
 /**
@@ -162,6 +167,24 @@ export function useUpdateWirexRecheckConfig() {
       } else {
         toast.success("Wirex re-check settings saved.");
       }
+    },
+  });
+}
+
+/**
+ * Card name errors: when a name refusal from Wirex's card system reopens by
+ * itself, and the applications stuck on one. Its own request, so a failure
+ * here leaves the rest of the page working. Saving goes through a preview
+ * (`previewCardNameRetryConfig` / `saveCardNameRetryConfig` in `lib/api`).
+ */
+export function useCardNameRetryConfig() {
+  return useQuery<CardNameRetryConfig>({
+    queryKey: CARD_NAME_RETRY_QUERY_KEY,
+    queryFn: async () => {
+      const response = await api.get<CardNameRetryConfig>(
+        "/admin/v1/general-config/card-name-retry",
+      );
+      return response.data;
     },
   });
 }

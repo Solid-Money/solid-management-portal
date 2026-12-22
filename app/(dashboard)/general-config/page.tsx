@@ -5,10 +5,12 @@ import {
   CloudRain,
   CreditCard,
   Hourglass,
+  IdCard,
   Link2,
   Loader2,
 } from "lucide-react";
 
+import { CardNameRetrySection } from "@/components/config/card-name-retry-config";
 import { ConfigSection } from "@/components/config/config-fields";
 import { RainRtfConfigSection } from "@/components/config/rain-rtf-config";
 import { RainSunsetConfigSection } from "@/components/config/rain-sunset-config";
@@ -92,6 +94,17 @@ export default function GeneralConfigPage() {
         defaultOpen
       >
         <WirexRecheckSection />
+      </ConfigSection>
+
+      {/* Its own read: a failure here leaves the rest of the page working. */}
+      <ConfigSection
+        id="card-name-retry"
+        title="Card name errors"
+        description="When a card refused for a missing name reopens Activate by itself, and who is stuck on one"
+        icon={<IdCard className="h-5 w-5 text-indigo-600" />}
+        defaultOpen
+      >
+        <CardNameRetrySection />
       </ConfigSection>
 
       {data ? (
