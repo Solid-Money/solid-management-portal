@@ -182,7 +182,6 @@ export default function GiftPacketsConfigSection({
                 }
                 type="number"
                 suffix="$"
-                disabled={!bothPaid}
                 tooltip="What the sender gets for each new user their gifts bring, once that user makes their first card purchase. Only paid with Recipient and sender."
               />
               <InputField
