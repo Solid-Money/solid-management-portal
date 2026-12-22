@@ -221,7 +221,9 @@ function RoutingEditor({
           <button
             type="button"
             onClick={discard}
-            disabled={!edited}
+            // Not `!edited`: a value typed back to what is saved still counts
+            // as an edit, and outranks a later save until discarded.
+            disabled={edits === null}
             className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 cursor-pointer"
           >
             Discard
