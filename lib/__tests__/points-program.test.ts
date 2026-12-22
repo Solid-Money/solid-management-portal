@@ -3,12 +3,15 @@ import { describe, expect, it } from "vitest";
 import {
   POINTS_PROGRAM_DEFAULTS,
   addUtcDays,
+  balancePartLabel,
+  fillBalanceRates,
   fractionToPercent,
   isDayKey,
   isSeasonStarted,
   lastDayBefore,
   pointsProgramPayload,
   pointsProgramRefusal,
+  programBalanceParts,
   seasonRunKey,
   seasonRunRefusal,
   seasonRunRequest,
@@ -236,6 +239,67 @@ describe("pointsProgramPayload", () => {
     expect(Object.keys(payload.bonuses).sort()).toEqual(
       Object.keys(POINTS_PROGRAM_DEFAULTS.bonuses).sort(),
     );
+  });
+});
+
+describe("stocks held rates", () => {
+  const earlier = () => {
+    const rates: Partial<PointsProgramConfig["balanceRates"]> = {
+      ...POINTS_PROGRAM_DEFAULTS.balanceRates,
+    };
+    delete rates.stocksVault;
+    delete rates.stocksWallet;
+    return rates;
+  };
+
+  it("shows, checks and saves both stock rates the backend sent, 0 included", () => {
+    const draft = program({
+      balanceRates: fillBalanceRates({
+        ...earlier(),
+        stocksVault: 1,
+        stocksWallet: 0,
+      }),
+    });
+    expect(programBalanceParts(draft).map(({ key }) => key)).toEqual(
+      expect.arrayContaining(["stocksVault", "stocksWallet"]),
+    );
+    expect(pointsProgramRefusal(draft, null, NOW)).toBeNull();
+    const payload = pointsProgramPayload(draft);
+    expect(payload.balanceRates.stocksVault).toBe(1);
+    expect(payload.balanceRates.stocksWallet).toBe(0);
+
+    expect(
+      pointsProgramRefusal(
+        program({
+          balanceRates: {
+            ...draft.balanceRates,
+            stocksWallet: "" as unknown as number,
+          },
+        }),
+        null,
+        NOW,
+      ),
+    ).toBe("Fill in Stocks in wallet before saving");
+  });
+
+  it("leaves the stock rates out for a backend that has none, rather than sending the defaults", () => {
+    const rates = fillBalanceRates(earlier());
+    expect(rates).not.toHaveProperty("stocksVault");
+    expect(rates.btc).toBe(POINTS_PROGRAM_DEFAULTS.balanceRates.btc);
+
+    const draft = program({ balanceRates: rates });
+    expect(programBalanceParts(draft).map(({ key }) => key)).not.toContain(
+      "stocksWallet",
+    );
+    expect(pointsProgramRefusal(draft, null, NOW)).toBeNull();
+    expect(pointsProgramPayload(draft).balanceRates).not.toHaveProperty(
+      "stocksVault",
+    );
+  });
+
+  it("names the stock parts in a run's split", () => {
+    expect(balancePartLabel("stocksVault")).toBe("Stocks in vaults");
+    expect(balancePartLabel("stocksWallet")).toBe("Stocks in wallet");
   });
 });
 

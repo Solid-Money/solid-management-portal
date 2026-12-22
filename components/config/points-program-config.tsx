@@ -29,7 +29,6 @@ import type { ConfigEditor } from "@/hooks/use-config-editor";
 import { useMinuteClock } from "@/hooks/use-minute-clock";
 import { POINTS_SEASON_KEYS } from "@/hooks/use-points-season";
 import {
-  BALANCE_PARTS,
   BONUSES,
   POINTS_PROGRAM_NUMBER_BOUNDS,
   boundText,
@@ -37,6 +36,7 @@ import {
   isSeasonStarted,
   pointsProgramPayload,
   pointsProgramRefusal,
+  programBalanceParts,
   programNumber,
   seasonState,
   type PointsProgramNumericField,
@@ -359,13 +359,15 @@ export default function PointsProgramConfigSection({
           >
             <p className="mb-3 text-xs text-gray-500">
               Uses the lowest balance of each UTC day, so moving money in and
-              out during the day doesn&apos;t earn extra. 0 switches a part off.
+              out during the day doesn&apos;t earn extra. Stocks count at their
+              own lowest of the day. 0 switches a part off.
             </p>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-              {BALANCE_PARTS.map(({ key, label }) =>
+              {programBalanceParts(program).map(({ key, label, help }) =>
                 field(`balanceRates.${key}`, label, {
                   suffix: "pts / $1 / day",
                   step: "0.1",
+                  help,
                 }),
               )}
             </div>

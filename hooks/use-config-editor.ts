@@ -14,7 +14,10 @@ import {
   TierMembershipConfig,
   YieldBoostConfig,
 } from "@/types";
-import { POINTS_PROGRAM_DEFAULTS } from "@/lib/points-program";
+import {
+  fillBalanceRates,
+  POINTS_PROGRAM_DEFAULTS,
+} from "@/lib/points-program";
 import type { ReferralV4Config } from "@/types/referral-v4";
 
 /** Shipped defaults for the referral cashback program (mirrors the backend). */
@@ -318,10 +321,7 @@ export function withConfigDefaults(
           pointsProgram: {
             ...POINTS_PROGRAM_DEFAULTS,
             ...config.pointsProgram,
-            balanceRates: {
-              ...POINTS_PROGRAM_DEFAULTS.balanceRates,
-              ...config.pointsProgram.balanceRates,
-            },
+            balanceRates: fillBalanceRates(config.pointsProgram.balanceRates),
             bonuses: {
               ...POINTS_PROGRAM_DEFAULTS.bonuses,
               ...config.pointsProgram.bonuses,
