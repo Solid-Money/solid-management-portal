@@ -36,14 +36,18 @@ import {
   BalanceStatus,
   ChainAssetReading,
   forecastOf,
+  forecastWording,
+  ForecastWording,
   formatAmount,
   formatDateTime,
   getAutoRefillOverview,
   groupByRole,
   hoursText,
+  lowGas,
   monitoredAssets,
   percentOf,
   plainDecimal,
+  savedFullApplies,
   setAutoRefillAsset,
   severityOf,
   truncateAddress,
@@ -359,9 +363,9 @@ function WalletCard({
                       </TableCell>
                       <TableCell>{formatAmount(reading.balance)}</TableCell>
                       <TableCell>
-                        {/* With an estimate, the full amount is the larger of
-                            what it needs and the saved one; an admin sets the
-                            saved one. */}
+                        {/* With an estimate, the full amount comes from what
+                            it needs (and, for some, the saved one as a floor);
+                            an admin sets the saved one. */}
                         <ThresholdEditor
                           walletName={wallet.name}
                           chainId={chain.chainId}
@@ -396,6 +400,7 @@ function WalletCard({
                           <ForecastLine
                             forecast={forecast}
                             symbol={reading.label}
+                            chain={chain}
                           />
                         </TableCell>
                       </TableRow>
@@ -489,27 +494,35 @@ function AutoRefillSwitch({
 
 /**
  * A payout token's one number: what to send so it lasts the next hours, or
- * that it already does. The working is one click away.
+ * that it already does, and whether the chain's gas is low too. The working
+ * is one click away.
  */
 function ForecastLine({
   forecast,
   symbol,
+  chain,
 }: {
   forecast: WalletForecastReading;
   symbol: string;
+  chain: ChainBalance;
 }) {
   const [open, setOpen] = useState(false);
+  const gas = lowGas(chain);
 
   if (!forecast.available) {
     return (
-      <p className="text-xs text-gray-500" title={forecast.reason}>
-        Estimate unavailable. Judged by its full amount until it can be worked
-        out.
-      </p>
+      <div className="text-xs">
+        <p className="text-gray-500" title={forecast.reason}>
+          Estimate unavailable. Judged by its full amount until it can be
+          worked out.
+        </p>
+        {gas && <GasFlag gas={gas} />}
+      </div>
     );
   }
 
   const hours = hoursText(forecast.hours);
+  const wording = forecastWording(forecast);
   const shortNow = Number(forecast.balance) < Number(forecast.readyNow);
   return (
     <div className="text-sm">
@@ -521,7 +534,7 @@ function ForecastLine({
             {shortNow && (
               <span className="font-normal text-red-700">
                 {" "}
-                · not enough for what users can claim right now
+                · {wording.shortNow}
               </span>
             )}
           </span>
@@ -537,49 +550,56 @@ function ForecastLine({
           How is this worked out?
         </button>
       </div>
-      {open && <ForecastWorking forecast={forecast} symbol={symbol} />}
+      {gas && <GasFlag gas={gas} />}
+      {open && (
+        <ForecastWorking
+          forecast={forecast}
+          wording={wording}
+          symbol={symbol}
+        />
+      )}
     </div>
   );
 }
 
-const EXPECTED_PARTS: Array<{
-  key: keyof WalletForecastEstimate["expectedParts"];
-  label: string;
-}> = [
-  { key: "cardCashback", label: "Card cashback leaving its waiting period" },
-  { key: "otherRewards", label: "Referral and AI API rewards" },
-  { key: "heldReleased", label: "Rewards released when users pick an asset" },
-  { key: "awaitingPrice", label: "Rewards waiting for a price" },
-];
+/** The chain's gas is yellow or red: nothing is paid out without it. */
+function GasFlag({ gas }: { gas: ChainAssetReading }) {
+  return (
+    <p
+      className={`mt-1 text-xs ${
+        gas.status === "CRITICAL" ? "text-red-700" : "text-yellow-800"
+      }`}
+    >
+      {gas.label} for gas is low too: {formatAmount(gas.balance)} of{" "}
+      {formatAmount(gas.threshold)}. Nothing is paid out without it.
+    </p>
+  );
+}
 
-/** The three lines behind the number, and what is left to send. */
+/** The lines behind the number, and what is left to send. */
 function ForecastWorking({
   forecast,
+  wording,
   symbol,
 }: {
   forecast: WalletForecastEstimate;
+  wording: ForecastWording;
   symbol: string;
 }) {
   const hours = hoursText(forecast.hours);
-  const parts = EXPECTED_PARTS.filter(
-    (part) => Number(forecast.expectedParts[part.key]) > 0
-  );
-  const floorApplies = Number(forecast.savedFull) > Number(forecast.need);
   const amount = (value: string) => `${formatAmount(value)} ${symbol}`;
 
   return (
     <div className="mt-2 max-w-lg rounded-md border bg-gray-50 p-3 text-xs text-gray-700">
       <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1">
-        <dt>Ready to claim now</dt>
+        <dt>{wording.readyNow}</dt>
         <dd className="text-right">{amount(forecast.readyNow)}</dd>
-        <dt>Expected to become claimable in the next {hours}</dt>
+        <dt>{wording.expected}</dt>
         <dd className="text-right">+ {amount(forecast.expected)}</dd>
-        {parts.map((part) => (
+        {wording.parts.map((part) => (
           <Fragment key={part.key}>
             <dt className="pl-3 text-gray-500">{part.label}</dt>
-            <dd className="text-right text-gray-500">
-              {amount(forecast.expectedParts[part.key])}
-            </dd>
+            <dd className="text-right text-gray-500">{amount(part.amount)}</dd>
           </Fragment>
         ))}
         <dt>Already in the wallet</dt>
@@ -589,10 +609,16 @@ function ForecastWorking({
           {Number(forecast.send) > 0 ? amount(forecast.send) : "Nothing"}
         </dd>
       </dl>
-      {floorApplies && (
+      {savedFullApplies(forecast) && (
         <p className="mt-2 text-gray-500">
           The saved full amount ({amount(forecast.savedFull)}) is more than the
           next {hours} need, so a top-up brings it up to that.
+        </p>
+      )}
+      {forecast.savedFullRole === "fallback" && (
+        <p className="mt-2 text-gray-500">
+          The saved full amount ({amount(forecast.savedFull)}) is used only
+          when this estimate can&apos;t be worked out.
         </p>
       )}
     </div>

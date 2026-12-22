@@ -817,17 +817,34 @@ export interface ChainBalance {
   >;
   /**
    * Tokens judged by a payout estimate rather than by their full amount
-   * alone (the Cashback Asset Payout Wallet's USDC and FUSE). Their
-   * `*Threshold` is then the larger of the estimate and the saved full
-   * amount.
+   * alone: the Cashback Asset Payout Wallet's USDC and FUSE, and the Card
+   * Refund Payout Wallet's USDC and EURC. Their `*Threshold` is then what
+   * the estimate needs (see `savedFullRole`).
    */
   forecasts?: Partial<Record<WalletAsset, WalletForecastReading>>;
   needsTopUp: boolean;
   topUpRecommendation?: string;
 }
 
-/** What a payout estimate predicts. One kind today. */
-export type WalletBalanceForecast = "cashback_asset_claims";
+/**
+ * What a payout estimate predicts: cashback asset claims (the Cashback Asset
+ * Payout Wallet), or card refunds (the Card Refund Payout Wallet).
+ */
+export type WalletBalanceForecast = "cashback_asset_claims" | "card_refunds";
+
+/** What a payout estimate expects over the next hours. Only its kind's parts are present. */
+export interface WalletForecastExpectedParts {
+  /** Card cashback leaving escrow for users who picked an asset. */
+  cardCashback?: string;
+  /** Referral and AI API rewards, at the pace of the past `hours`. */
+  otherRewards?: string;
+  /** Held rewards users release by picking an asset, at the past pace. */
+  heldReleased?: string;
+  /** Rewards already recorded, waiting for a price. */
+  awaitingPrice?: string;
+  /** Card refunds paid in the busiest `hours` of the past `lookbackDays`. */
+  busiestRefunds?: string;
+}
 
 /**
  * A token's payout estimate: what its wallet must pay over the next `hours`,
@@ -837,27 +854,28 @@ export interface WalletForecastEstimate {
   available: true;
   kind: WalletBalanceForecast;
   hours: number;
-  /** What users can claim right now. Red below it. */
+  /** What is owed right now: claims users can make, refunds waiting. Red below it. */
   readyNow: string;
-  /** What is expected to become claimable in the next `hours`. */
+  /** How many payouts `readyNow` is, where they are counted (card refunds). */
+  readyNowCount?: number;
+  /** What is expected to be owed over the next `hours`. */
   expected: string;
-  expectedParts: {
-    /** Card cashback leaving escrow for users who picked an asset. */
-    cardCashback: string;
-    /** Referral and AI API rewards, at the pace of the past `hours`. */
-    otherRewards: string;
-    /** Held rewards users release by picking an asset, at the past pace. */
-    heldReleased: string;
-    /** Rewards already recorded, waiting for a price. */
-    awaitingPrice: string;
-  };
+  expectedParts: WalletForecastExpectedParts;
+  /** The days of history the estimate read, where it reads a fixed span. */
+  lookbackDays?: number;
   /** `readyNow + expected`. Yellow below it. */
   need: string;
   balance: string;
-  /** What to send, up to the larger of `need` and `savedFull`. "0" when green. */
+  /** What to send, up to the token's full amount. "0" when green. */
   send: string;
-  /** The saved full amount: the least the token is ever topped up to. */
+  /** The saved full amount, used as `savedFullRole` says. */
   savedFull: string;
+  /**
+   * `floor`: the least the token is ever topped up to, and its colour by the
+   * red and yellow lines still counts. `fallback`: used only while the
+   * estimate can't be worked out. Absent from older servers: `floor`.
+   */
+  savedFullRole?: "floor" | "fallback";
 }
 
 export interface WalletForecastUnavailable {
@@ -1360,6 +1378,97 @@ export const CARD_TRANSACTION_CATEGORIES = [
   { value: "", label: "All Categories" },
   { value: "purchase", label: "Purchase" },
   { value: "refund", label: "Refund" },
+] as const;
+
+/** Where an Apple Pay / Google Pay top-up is, from quote to payout. */
+export type WalletTopupStatus =
+  | "quoted"
+  | "pending"
+  | "confirmed"
+  | "completed"
+  | "failed"
+  | "expired"
+  | "review";
+
+/** Where our payout of a top-up is. Independent of its status. */
+export type WalletTopupPayoutStatus =
+  | "none"
+  | "queued"
+  | "paid"
+  | "failed"
+  | "held";
+
+/**
+ * One Apple Pay / Google Pay top-up through Wirex, as
+ * `GET /admin/v1/wallet-topups` lists it: every quote, including those that
+ * expired unpaid and never reached the activity feed.
+ */
+export interface WalletTopup {
+  id: string;
+  /** Wirex's id for the top-up — what Wirex support asks for. */
+  estimationId: string;
+  userId: string | null;
+  username: string | null;
+  email: string | null;
+  paymentMethod: "apple_pay" | "google_pay" | null;
+  platform: "ios" | "android" | "web" | null;
+  currency: "USD" | "EUR" | null;
+  /** What the user asked to receive, in `currency`. */
+  amount: string;
+  payoutToken: "USDC" | "EURC" | null;
+  /** What the card was charged, fee included, in `sourceCurrency`. */
+  sourceAmount: string | null;
+  sourceCurrency: string | null;
+  feeAmount: string | null;
+  feeCurrency: string | null;
+  provider: string | null;
+  status: WalletTopupStatus;
+  wirexStatus: string | null;
+  wirexStatusReason: string | null;
+  activitySteps: { type?: string; status?: string }[];
+  reviewReason: string | null;
+  reviewDetail: string | null;
+  payoutStatus: WalletTopupPayoutStatus;
+  /** On Base: the confirmed payout, else the one broadcast. */
+  payoutTxHash: string | null;
+  lastError: string | null;
+  walletAddress: string | null;
+  safeAddress: string | null;
+  quoteExpiresAt: string | null;
+  wirexCreatedAt: string | null;
+  paidAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface WalletTopupsResponse {
+  data: WalletTopup[];
+  meta: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
+}
+
+export interface WalletTopupFilters {
+  status: string;
+  /** Part of an estimation id, address, username or email; or a user id. */
+  search: string;
+  order: "asc" | "desc";
+  page: number;
+  limit: number;
+}
+
+export const WALLET_TOPUP_STATUSES = [
+  { value: "", label: "All statuses" },
+  { value: "quoted", label: "Quoted" },
+  { value: "pending", label: "Pending at Wirex" },
+  { value: "confirmed", label: "Confirmed, paying out" },
+  { value: "completed", label: "Completed" },
+  { value: "failed", label: "Failed" },
+  { value: "expired", label: "Expired unpaid" },
+  { value: "review", label: "In review" },
 ] as const;
 
 /**
