@@ -13,6 +13,7 @@ import {
   BarChart3,
   BookOpen,
   Bot,
+  Briefcase,
   CircleAlert,
   Coins,
   CreditCard,
@@ -380,6 +381,13 @@ export const NAV_GROUPS: NavGroup[] = [
         label: "Campaigns",
         description: "Merchant cashback campaigns and their spend",
         icon: Megaphone,
+      },
+      {
+        href: "/business-preorders",
+        label: "Business pre-orders",
+        description:
+          "Who reserved a Solid Business account: company details, refunds and the offer's price and settings",
+        icon: Briefcase,
       },
       {
         href: "/cohorts",
