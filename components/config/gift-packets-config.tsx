@@ -36,6 +36,7 @@ const usd = new Intl.NumberFormat("en-US", {
 
 /** The numeric fields, in the order they are checked and sent. */
 const NUMBER_FIELDS = [
+  "minPacketUsd",
   "maxPacketUsd",
   "maxDailySendUsd",
   "bonusUsd",
@@ -266,7 +267,17 @@ export default function GiftPacketsConfigSection({
             title="Send Limits"
             tooltip="A gift link is a bearer secret: whoever has it can claim it. These keep what one leaked link, or one sender, can put at risk small."
           >
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <InputField
+                label="Min Per Gift"
+                value={gift.minPacketUsd}
+                onChange={(v) =>
+                  handleNumericUpdate("giftPackets", "minPacketUsd", v)
+                }
+                type="number"
+                suffix="$"
+                tooltip="Smallest gift the app offers."
+              />
               <InputField
                 label="Max Per Gift"
                 value={gift.maxPacketUsd}

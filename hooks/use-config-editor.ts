@@ -217,6 +217,7 @@ export const YIELD_BOOST_DEFAULTS: YieldBoostConfig = {
 /** Shipped gift packet settings (mirror the backend's GIFT_PACKETS_DEFAULTS). */
 export const GIFT_PACKETS_DEFAULTS: GiftPacketsConfig = {
   enabled: true,
+  minPacketUsd: 5,
   maxPacketUsd: 100,
   maxDailySendUsd: 300,
   bonusEnabled: true,
