@@ -5658,13 +5658,19 @@ export type RainSunsetSetting = RainRtfSetting;
 
 export interface RainSunsetConfig {
   settings: RainSunsetSetting[];
-  /** What the four settings resolve to right now. */
+  /** What the settings resolve to right now. */
   resolved: {
     onboardingClosed: boolean;
     migrationEnabled: boolean;
     noticeEnabled: boolean;
     /** YYYY-MM-DD, or null while no closing date is announced. */
     closesAt: string | null;
+    /**
+     * The Rain card programme has closed: no Rain card takes deposits and the
+     * app shows Rain cards as closed. Absent from a backend that predates the
+     * switch (solid-backend #2462).
+     */
+    cardsClosed?: boolean;
   };
   /** How far the sunset has got, across every user. */
   summary: {
@@ -5696,6 +5702,7 @@ export interface UpdateRainSunsetConfig {
   noticeEnabled?: boolean | null;
   /** YYYY-MM-DD, or "" to clear. */
   closesAt?: string | null;
+  cardsClosed?: boolean | null;
 }
 
 /**
