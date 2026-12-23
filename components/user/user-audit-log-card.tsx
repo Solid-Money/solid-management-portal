@@ -116,6 +116,10 @@ const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
       label: "Cashback asset config changed",
       variant: "warning",
     },
+    cashback_asset_rewards_converted: {
+      label: "Cashback asset rewards converted",
+      variant: "warning",
+    },
     wirex_questionnaire_config_updated: {
       label: "Wirex questionnaire settings changed",
       variant: "warning",

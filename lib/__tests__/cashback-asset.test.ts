@@ -7,6 +7,7 @@ import {
   cashbackAssetPatch,
   cashbackAssetPoolBuyFuse,
   cashbackAssetRewardsByAsset,
+  cashbackAssetTopUpToken,
   cashbackAssetWalletNeeds,
   describeCashbackAssetField,
   fillCashbackAssetCopy,
@@ -1303,6 +1304,48 @@ describe("cashback asset FUSE-only rewards and FUSE paid from the balance", () =
           owed: "1500.5",
           holds: "1000",
           short: true,
+          topUpWith: "FUSE",
+        },
+      ]);
+    });
+
+    it("counts soFUSE the wallet can pay, held or minted, and tops it up with FUSE", () => {
+      const view = owed();
+      Object.assign(view.assets[0], {
+        payoutToken: "soFUSE",
+        tokenAmount: "1200",
+        walletHolds: "1100.25",
+        walletUnderlying: { symbol: "FUSE", balance: "1200", asShares: "1090.25" },
+      });
+      // Still in FUSE: it waits to be converted, and is in no need.
+      view.assets.push({
+        ...view.assets[0],
+        payoutToken: "FUSE",
+        payFromBalance: false,
+        walletHolds: null,
+        walletUnderlying: undefined,
+        paidNowAs: "soFUSE",
+      });
+      // Nor when its asset pays from the balance: it is still not payable.
+      view.assets.push({
+        ...view.assets[0],
+        payoutToken: "FUSE",
+        tokenAmount: "300",
+        payFromBalance: true,
+        walletHolds: "0",
+        walletUnderlying: undefined,
+        paidNowAs: "soFUSE",
+      });
+      const needs = cashbackAssetWalletNeeds(view);
+      expect(needs.balances).toEqual([
+        {
+          asset: "FUSE",
+          label: "FUSE",
+          payoutToken: "soFUSE",
+          owed: "1200",
+          holds: "1100.25",
+          short: true,
+          topUpWith: "FUSE",
         },
       ]);
     });
@@ -1339,5 +1382,37 @@ describe("cashback asset FUSE-only rewards and FUSE paid from the balance", () =
       expect(needs.usdcCostUsdNow).toBe(18.9);
       expect(needs.balances).toEqual([]);
     });
+  });
+});
+
+describe("cashbackAssetTopUpToken", () => {
+  it("is the payout token itself with no vault", () => {
+    expect(
+      cashbackAssetTopUpToken({
+        key: "FUSE",
+        payoutToken: "FUSE",
+        route: { vault: "" },
+      }),
+    ).toBe("FUSE");
+  });
+
+  it("is FUSE for soFUSE minted from it", () => {
+    expect(
+      cashbackAssetTopUpToken({
+        key: "FUSE",
+        payoutToken: "soFUSE",
+        route: { vault: "0x3fcd0406ea6996d7218aA1301313Cc16E4747835" },
+      }),
+    ).toBe("FUSE");
+  });
+
+  it("names the token a vault mints from when it is not known here", () => {
+    expect(
+      cashbackAssetTopUpToken({
+        key: "AAPL",
+        payoutToken: "soAAPL",
+        route: { vault: "0xvault" },
+      }),
+    ).toBe("soAAPL or the token it is minted from");
   });
 });
