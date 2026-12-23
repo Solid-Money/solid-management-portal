@@ -53,7 +53,13 @@ export const BUSINESS_PREORDER_SETTING_FIELDS: Array<{
     field: "priceUsd",
     label: "Pre-order price",
     kind: "usd",
-    help: "What a user pays now, in USD. A payment already sent is credited at the price it was quoted.",
+    help: "What a user pays now, in USD. A payment sent before a change is still credited at the price it was sent at, however late it is confirmed.",
+  },
+  {
+    field: "priceChangeGraceMinutes",
+    label: "Old price accepted after a change (minutes)",
+    kind: "integer",
+    help: "For this many minutes after the price changes, a payment of the old price is still accepted, so someone shown it just before the change is not asked to pay again. 0 to 1440; 0 accepts none sent after the change.",
   },
   {
     field: "regularPriceUsd",

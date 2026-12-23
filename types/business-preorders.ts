@@ -95,6 +95,8 @@ export interface BusinessPreorderRefundPreview {
 export interface BusinessPreorderSettings {
   enabled: boolean;
   priceUsd: number;
+  /** Minutes after a price change that a payment of the old price is still accepted. */
+  priceChangeGraceMinutes: number;
   regularPriceUsd: number;
   launchLabel: string;
   refundDeadline: string;

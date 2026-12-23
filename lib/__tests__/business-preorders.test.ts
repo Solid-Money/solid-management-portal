@@ -10,6 +10,7 @@ import type { BusinessPreorderSettings } from "@/types/business-preorders";
 const current: BusinessPreorderSettings = {
   enabled: false,
   priceUsd: 50,
+  priceChangeGraceMinutes: 60,
   regularPriceUsd: 100,
   launchLabel: "Q1 2027",
   refundDeadline: "2027-06-30",
@@ -43,6 +44,16 @@ describe("business pre-order settings drafts", () => {
       testerUsernames: ["alice", "bob", "carol"],
       confirmationTemplateId: 412,
     });
+  });
+
+  it("reads the minutes the old price is accepted for as a whole number", () => {
+    expect(
+      settingsFromDraft(current, { priceChangeGraceMinutes: " 15 " }).settings
+        .priceChangeGraceMinutes,
+    ).toBe(15);
+    expect(
+      settingsFromDraft(current, { priceChangeGraceMinutes: "7.5" }).errors,
+    ).toEqual({ priceChangeGraceMinutes: "Whole numbers only" });
   });
 
   it("keeps commas inside a volume choice", () => {
