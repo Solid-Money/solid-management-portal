@@ -30,8 +30,11 @@ export default function WalletTopupsPayoutWallet() {
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["wallet-topups", "payout-wallet"],
     queryFn: async () => {
+      // Polled every minute: a failure shows in the card, not as a global
+      // toast per poll (before the backend endpoint is deployed, say).
       const response = await api.get<WalletTopupPayoutWallet>(
-        "/admin/v1/wallet-topups/payout-wallet"
+        "/admin/v1/wallet-topups/payout-wallet",
+        { quietErrors: true }
       );
       return response.data;
     },
