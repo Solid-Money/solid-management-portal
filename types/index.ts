@@ -413,6 +413,13 @@ export enum TransactionType {
   TIER_SUBSCRIPTION = "tier_subscription",
   /** A paid membership refunded by Solid: USDC back to the Safe on Fuse. */
   TIER_REFUND = "tier_refund",
+  /**
+   * A one-time fee paid from the Wallet to Solid's treasury: the card setup
+   * fee, the bank account setup fee, or a Solid Business pre-order.
+   */
+  FEE_PAYMENT = "fee_payment",
+  /** A fee paid back, e.g. a refunded Solid Business pre-order. */
+  FEE_REFUND = "fee_refund",
 }
 
 /** Mirrors `ActivityStatus` in accounts-service. */
@@ -458,6 +465,7 @@ export enum TransactionCategory {
   GOODDOLLAR_UBI = "GoodDollar UBI",
   TIER_MEMBERSHIP = "Tier membership",
   RECEIVE = "Receive",
+  FEE = "One-time fee",
 }
 
 export interface TransactionDetails {
@@ -654,6 +662,15 @@ export const TRANSACTION_DETAILS: Record<TransactionType, TransactionDetails> =
       sign: TransactionDirection.IN,
       category: TransactionCategory.TIER_MEMBERSHIP,
     },
+    // A setup fee or a Solid Business pre-order, and its refund.
+    [TransactionType.FEE_PAYMENT]: {
+      sign: TransactionDirection.OUT,
+      category: TransactionCategory.FEE,
+    },
+    [TransactionType.FEE_REFUND]: {
+      sign: TransactionDirection.IN,
+      category: TransactionCategory.FEE,
+    },
   };
 
 /**
@@ -753,6 +770,8 @@ export const ACTIVITY_TYPES = [
   { value: TransactionType.TIER_LOCK, label: "Tier Lock" },
   { value: TransactionType.TIER_SUBSCRIPTION, label: "Tier Membership" },
   { value: TransactionType.TIER_REFUND, label: "Tier Refund" },
+  { value: TransactionType.FEE_PAYMENT, label: "One-time Fee" },
+  { value: TransactionType.FEE_REFUND, label: "Fee Refund" },
 ] as const;
 
 export const DEPOSIT_TYPES = [

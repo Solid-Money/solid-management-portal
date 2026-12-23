@@ -7,6 +7,7 @@ import {
   BarChart3,
   Bell,
   BookOpen,
+  Briefcase,
   Building2,
   CircleAlert,
   ClipboardList,
@@ -254,6 +255,14 @@ const TREASURY_ENTRIES: SearchEntry[] = [
   action("/wallets#refill-wallets", "Refill wallets", "Treasury › Wallets", Wallet, {
     description: "Red tokens to refill by hand, one at a time",
     keywords: ["top up", "fund", "gas", "empty", "admin wallet", "fuse"],
+  }),
+  section("/business-preorders#business-preorders", "Business pre-orders", "Growth › Business pre-orders", Briefcase, {
+    description: "Who paid to reserve a business account, their company details and refunds",
+    keywords: ["business", "pre-order", "preorder", "kyb", "company", "reserve", "refund"],
+  }),
+  section("/business-preorders#business-preorder-settings", "Business pre-order settings", "Growth › Business pre-orders", Briefcase, {
+    description: "Offer on or off, price, launch, refund deadline, email template, testers",
+    keywords: ["business", "pre-order", "price", "launch", "testers", "brevo"],
   }),
   section("/tier-refunds#open-refunds", "Refunds waiting for approval", "Treasury › Tier refunds", Undo2, {
     description: "Approve, send or reject refunds of paid memberships",
