@@ -70,12 +70,19 @@ export default function WalletTopupsPayoutWallet() {
         <div className="p-6 flex justify-center">
           <Loader2 className="h-5 w-5 animate-spin text-gray-400" />
         </div>
-      ) : error || !data ? (
+      ) : !data ? (
         <div className="p-4 text-sm text-red-600">
           Could not load the payout wallet.
         </div>
       ) : (
         <div className="p-4 space-y-4">
+          {/* A failed refresh keeps the last reading on screen, marked as such. */}
+          {error && (
+            <div className="text-sm text-red-600">
+              Could not refresh the payout wallet. Showing the reading from{" "}
+              {formatDate(data.readAt)}.
+            </div>
+          )}
           {data.address ? (
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-gray-500">Address</span>
