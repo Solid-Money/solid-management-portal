@@ -98,6 +98,11 @@ export default function WalletTopupsPayoutWallet() {
                 <ExternalLink className="h-3 w-3" />
               </a>
               {!data.payoutsEnabled && <Badge variant="warning">Payouts off</Badge>}
+              {/* Shown with the address, warnings or not: admins send to it either way. */}
+              <div className="basis-full text-xs text-gray-500">
+                Copy the address from here, not from the wallet&apos;s history:
+                it receives look-alike spam transfers.
+              </div>
             </div>
           ) : null}
 
@@ -112,10 +117,6 @@ export default function WalletTopupsPayoutWallet() {
                   <span>{warning}</span>
                 </div>
               ))}
-              <div className="text-xs text-amber-700 pl-6">
-                Copy the address from here, not from the wallet&apos;s
-                history: it receives look-alike spam transfers.
-              </div>
             </div>
           )}
 
