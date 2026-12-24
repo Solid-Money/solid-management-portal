@@ -28,7 +28,10 @@ export function useUpdateAppVersionConfig() {
       );
       return response.data;
     },
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
+      // A read that started before the save would land after it and put the
+      // old minimums back on screen.
+      await queryClient.cancelQueries({ queryKey: APP_VERSION_QUERY_KEY });
       queryClient.setQueryData(APP_VERSION_QUERY_KEY, data);
     },
   });

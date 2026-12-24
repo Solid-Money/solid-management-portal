@@ -94,6 +94,24 @@ export function planMinimumChange(
   return { ok: true, changes, update };
 }
 
+/**
+ * Where reviewed `changes` stand against the minimums stored now: still
+ * planned against them (`holds`), already in place (`saved`), or planned
+ * against values that have since changed (`moved`). Another admin's save,
+ * read while a confirmation is open, can make the reviewed change a
+ * different one (lowering a minimum into raising it), so a moved plan is
+ * reviewed again rather than saved.
+ */
+export function planStatus(
+  current: AppVersionConfig,
+  changes: MinimumChange[],
+): "holds" | "saved" | "moved" {
+  const stored = (change: MinimumChange) => current.minimum[change.platform];
+  if (changes.every((change) => stored(change) === change.from)) return "holds";
+  if (changes.every((change) => stored(change) === change.to)) return "saved";
+  return "moved";
+}
+
 /** One line for the confirmation: what the change does to which builds. */
 export function describeMinimumChange(change: MinimumChange): string {
   const label = PLATFORM_LABEL[change.platform];

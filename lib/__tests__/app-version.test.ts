@@ -5,6 +5,7 @@ import {
   isOlderVersion,
   parseMinimumInput,
   planMinimumChange,
+  planStatus,
 } from "@/lib/app-version";
 
 const none = { minimum: { ios: null, android: null } };
@@ -92,5 +93,34 @@ describe("describeMinimumChange", () => {
     expect(
       describeMinimumChange({ platform: "ios", from: "2.2.2", to: null, blocksMore: false }),
     ).toBe("iOS: no minimum (was 2.2.2). No build is blocked.");
+  });
+});
+
+describe("planStatus", () => {
+  const lowering = [{ platform: "ios" as const, from: "2.3.0", to: "2.2.2", blocksMore: false }];
+
+  it("holds while the minimums are what the plan was made against", () => {
+    const stored = { minimum: { ios: "2.3.0", android: "2.1.0" } };
+    expect(planStatus(stored, lowering)).toBe("holds");
+  });
+
+  it("is saved once every change is in place", () => {
+    const stored = { minimum: { ios: "2.2.2", android: "2.1.0" } };
+    expect(planStatus(stored, lowering)).toBe("saved");
+  });
+
+  it("has moved when another save changed a minimum it was planned against", () => {
+    // Cleared meanwhile: saving 2.2.2 would now raise it, which needs the store check.
+    expect(planStatus(none, lowering)).toBe("moved");
+    expect(planStatus({ minimum: { ios: "2.4.0", android: null } }, lowering)).toBe("moved");
+  });
+
+  it("has moved when only one of two planned platforms still matches", () => {
+    const both = [
+      { platform: "ios" as const, from: null, to: "2.2.2", blocksMore: true },
+      { platform: "android" as const, from: null, to: "2.2.2", blocksMore: true },
+    ];
+    expect(planStatus({ minimum: { ios: null, android: "2.2.0" } }, both)).toBe("moved");
+    expect(planStatus({ minimum: { ios: "2.2.2", android: null } }, both)).toBe("moved");
   });
 });

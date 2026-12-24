@@ -16,6 +16,7 @@ import {
   parseMinimumInput,
   PLATFORM_LABEL,
   planMinimumChange,
+  planStatus,
   STORE_NAME,
   type UpdateAppVersion,
 } from "@/lib/app-version";
@@ -83,8 +84,14 @@ function MinAppVersionForm({ config }: { config: AppVersionConfig }) {
     setPending({ changes: plan.changes, update: plan.update });
   };
 
+  // Another admin's save, read while the confirmation is open, can make it a
+  // different change from the one reviewed (a lowering into a raise that
+  // needs the store check). It only stays open while its plan holds; once
+  // moved, Save plans again against what is stored now.
+  const status = pending ? planStatus(config, pending.changes) : "holds";
+
   const save = () => {
-    if (!pending) return;
+    if (!pending || status !== "holds") return;
     update.mutate(pending.update, {
       onSuccess: () => {
         setDrafts({});
@@ -139,7 +146,13 @@ function MinAppVersionForm({ config }: { config: AppVersionConfig }) {
         })}
       </div>
 
-      <div className="flex justify-end">
+      <div className="flex items-center justify-end gap-3">
+        {status === "moved" ? (
+          <p className="text-xs text-amber-700" role="status">
+            The minimum was changed while you were reviewing. Check &ldquo;Now&rdquo; and save
+            again.
+          </p>
+        ) : null}
         <button
           type="button"
           onClick={review}
@@ -156,11 +169,13 @@ function MinAppVersionForm({ config }: { config: AppVersionConfig }) {
       </div>
 
       <ConfirmationModal
-        isOpen={pending !== null}
+        isOpen={pending !== null && status === "holds"}
         title="Change the minimum app version?"
         isDestructive={raising.length > 0}
         confirmText={saving ? "Saving…" : "Save"}
-        confirmDisabled={saving || (raising.length > 0 && !checkedStores)}
+        confirmDisabled={
+          saving || status !== "holds" || (raising.length > 0 && !checkedStores)
+        }
         onCancel={() => setPending(null)}
         onConfirm={save}
         message={
