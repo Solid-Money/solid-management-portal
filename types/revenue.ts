@@ -32,6 +32,7 @@ export type FeeRevenueType =
   | 'fx_fee'
   | 'bank_withdrawal_fee'
   | 'bank_deposit_fee'
+  | 'wallet_topup_fee'
   | 'stocks_fee'
   | 'transfi_fee'
   | 'card_deposit_bridge_fee'
@@ -489,6 +490,7 @@ export const FEE_REVENUE_COLORS: Record<FeeRevenueType, string> = {
   fx_fee: '#f59e0b', // amber-500
   bank_withdrawal_fee: '#e11d48', // rose-600
   bank_deposit_fee: '#0d9488', // teal-600
+  wallet_topup_fee: '#0891b2', // cyan-600
   transfi_fee: '#7c3aed', // violet-600
   stocks_fee: '#0284c7', // sky-600
   card_deposit_bridge_fee: '#65a30d', // lime-600
@@ -509,6 +511,7 @@ export const FEE_REVENUE_COLORS: Record<FeeRevenueType, string> = {
  */
 export const FEE_REVENUE_TYPES: FeeRevenueType[] = [
   'bank_deposit_fee',
+  'wallet_topup_fee',
   'swap_fee',
   'fx_fee',
   'bank_withdrawal_fee',

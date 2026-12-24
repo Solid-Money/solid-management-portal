@@ -34,6 +34,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
+  Smartphone,
   Snowflake,
   Sparkles,
   Terminal,
@@ -318,6 +319,10 @@ const CONFIG_ENTRIES: SearchEntry[] = [
   section("/fees-config#fee-fx-pricing", "Wirex card FX pricing", "Config › Fees", BadgeDollarSign, {
     description: "Each tier's FX fee on Wirex card purchases, mode and guards",
     keywords: ["fx", "foreign exchange", "currency", "wirex", "tier", "core", "prime", "ultra", "fx_pricing", "conversion", "guard"],
+  }),
+  section("/fees-config#fee-wallet-topup", "Apple Pay / Google Pay top-up fee", "Config › Fees", Smartphone, {
+    description: "Solid's own fee on each tier's Apple Pay and Google Pay top-ups",
+    keywords: ["apple pay", "google pay", "wallet", "top-up", "topup", "wirex", "tier", "core", "prime", "ultra", "wallet_topup"],
   }),
   section("/fees-config#minimum-charge", "Minimum fee charge", "Config › Fees", Scale, {
     keywords: ["floor", "waived", "minimum"],

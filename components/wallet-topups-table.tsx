@@ -22,6 +22,7 @@ import {
   walletTopupPayoutUrl,
   walletTopupPayoutVariant,
   walletTopupReceives,
+  walletTopupSolidFee,
   walletTopupStatusLabel,
   walletTopupStatusVariant,
   walletTopupWirexOutcome,
@@ -303,6 +304,7 @@ export default function WalletTopupsTable() {
             ) : (
               data?.data.map((topup) => {
                 const charge = walletTopupCardCharge(topup);
+                const solidFee = walletTopupSolidFee(topup);
                 const wirex = walletTopupWirexOutcome(topup);
                 return (
                   <tr key={topup.id} className="hover:bg-gray-50 align-top">
@@ -328,6 +330,9 @@ export default function WalletTopupsTable() {
                         <div className="text-xs text-gray-500">
                           Card {charge}
                         </div>
+                      )}
+                      {solidFee && (
+                        <div className="text-xs text-gray-500">{solidFee}</div>
                       )}
                     </td>
                     <td className="px-4 py-3 text-sm">{renderStatus(topup)}</td>

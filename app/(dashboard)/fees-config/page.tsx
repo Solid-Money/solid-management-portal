@@ -1,6 +1,13 @@
 "use client";
 
-import { BadgeDollarSign, Globe, Percent, RefreshCw, Save } from "lucide-react";
+import {
+  BadgeDollarSign,
+  Globe,
+  Percent,
+  RefreshCw,
+  Save,
+  Smartphone,
+} from "lucide-react";
 
 import {
   ConfigSection,
@@ -18,6 +25,7 @@ import {
   type OnboardingFeeDefinition,
 } from "@/components/config/onboarding-fee-charge";
 import CardFxPricingSection from "@/components/config/card-fx-pricing";
+import WalletTopupFeeSection from "@/components/config/wallet-topup-fee";
 import { useConfigEditor } from "@/hooks/use-config-editor";
 import { FeeFlatCharge, FeeRates, ProductFeesConfig } from "@/types";
 
@@ -264,6 +272,17 @@ export default function FeesConfigPage() {
         icon={<Globe className="h-5 w-5 text-amber-600" />}
       >
         <CardFxPricingSection />
+      </ConfigSection>
+
+      {/* Its own endpoint, preview and history too: saved only through the
+          Preview and Confirm there. */}
+      <ConfigSection
+        id="fee-wallet-topup"
+        title="Apple Pay / Google Pay Top-up Fee"
+        description="Solid's own fee on each tier's Apple Pay and Google Pay top-ups, on top of Wirex's checkout fee"
+        icon={<Smartphone className="h-5 w-5 text-amber-600" />}
+      >
+        <WalletTopupFeeSection />
       </ConfigSection>
 
       {ONBOARDING_FEES.map((fee) => (
