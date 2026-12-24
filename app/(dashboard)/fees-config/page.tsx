@@ -1,6 +1,6 @@
 "use client";
 
-import { BadgeDollarSign, Percent, RefreshCw, Save } from "lucide-react";
+import { BadgeDollarSign, Globe, Percent, RefreshCw, Save } from "lucide-react";
 
 import {
   ConfigSection,
@@ -17,6 +17,7 @@ import {
   OnboardingFeeCharge,
   type OnboardingFeeDefinition,
 } from "@/components/config/onboarding-fee-charge";
+import CardFxPricingSection from "@/components/config/card-fx-pricing";
 import { useConfigEditor } from "@/hooks/use-config-editor";
 import { FeeFlatCharge, FeeRates, ProductFeesConfig } from "@/types";
 
@@ -210,8 +211,9 @@ export default function FeesConfigPage() {
           what happens when a user is short: an on-chain fee cannot fail, a
           withheld fee never touches a balance, and a billed fee can push one
           negative. Fees apply only at the edges, so holding a card and spending
-          in USD is free on every tier, Core included. Rates taper to zero at
-          Ultra, so staking FUSE genuinely drops every fee to zero.
+          in USD is free on every tier, Core included. Rates taper down the
+          tiers, so at Ultra every fee drops to zero, however the tier was
+          reached.
         </p>
       </div>
 
@@ -251,6 +253,18 @@ export default function FeesConfigPage() {
           </button>
         </ConfigSection>
       ))}
+
+      {/* Its own endpoint, preview and history: these keys are not part of the
+          product fee document, and a save here never touches the sections
+          above. */}
+      <ConfigSection
+        id="fee-fx-pricing"
+        title="Wirex Card FX Pricing"
+        description="Each tier's FX fee on Wirex card purchases in another currency, with its mode and guards"
+        icon={<Globe className="h-5 w-5 text-amber-600" />}
+      >
+        <CardFxPricingSection />
+      </ConfigSection>
 
       {ONBOARDING_FEES.map((fee) => (
         <ConfigSection

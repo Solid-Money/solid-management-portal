@@ -32,6 +32,7 @@ export interface TransferContext {
 interface TransferActivity {
   type: string;
   title?: string;
+  symbol?: string;
   status: string;
   fromAddress?: string;
   toAddress?: string;
@@ -94,16 +95,52 @@ const isTransfer = (type: string) =>
 /** "Send USDC.e", "Receive EURC", "Send 10 USDC" — a title nobody chose. */
 const BARE_TRANSFER_TITLE = /^(send|receive)(\s+[\d.,]+)?\s+\S+$/i;
 
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
+/** As the app shows a token in a title: USDC.e, soUSD, otherwise as stored. */
+const displayMintSymbol = (symbol?: string) => {
+  const trimmed = symbol?.trim();
+  if (!trimmed) return "";
+  if (trimmed.toLowerCase() === "usdc.e") return "USDC.e";
+  if (trimmed.toLowerCase() === "sousd") return "soUSD";
+  return trimmed;
+};
+
 const shortAddress = (address: string) =>
   `${address.slice(0, 6)}...${address.slice(-4)}`;
 
 /**
+ * The names the user's app gives counterparties, by lowercased address: their
+ * contacts over their own wallets ("your wallet") and Solid's ("Solid
+ * Cashback"). Mirrors the app's `ContactNames`.
+ */
+export type CounterpartyNames = ReadonlyMap<string, string>;
+
+/** Builds `CounterpartyNames` from `GET /admin/v1/users/:id/counterparty-names`, skipping anything malformed. */
+export function buildCounterpartyNames(
+  entries: unknown,
+): CounterpartyNames {
+  const names = new Map<string, string>();
+  if (!Array.isArray(entries)) return names;
+  for (const entry of entries) {
+    if (!entry || typeof entry !== "object") continue;
+    const { address, name } = entry as { address?: unknown; name?: unknown };
+    if (typeof address !== "string" || !address) continue;
+    if (typeof name !== "string" || !name.trim()) continue;
+    names.set(address.toLowerCase(), name.trim());
+  }
+  return names;
+}
+
+/**
  * The title a send or receive shows: the backend's own name for one it
- * recognised ("Refund from UBER"), "Sent to 0x…" / "Received from 0x…" for a
- * plain transfer, and the stored title for anything else.
+ * recognised ("Refund from UBER"), "Sent to Alice" / "Received from 0x…" for a
+ * plain transfer — named as the user's app names it when `names` is given —
+ * and the stored title for anything else.
  */
 export function getTransferTitle(
   activity: TransferActivity,
+  names?: CounterpartyNames,
 ): string | undefined {
   const title = activity.title;
   if (!isTransfer(activity.type)) return title;
@@ -117,8 +154,17 @@ export function getTransferTitle(
       : activity.fromAddress
   )?.trim();
   if (!counterparty) return title;
+  // Minted rather than sent (a bridge's or cross-chain swap's output): an
+  // address of zeroes names nobody. Mirrors the app.
+  if (
+    activity.type === TransactionType.RECEIVE &&
+    counterparty.toLowerCase() === ZERO_ADDRESS
+  ) {
+    const symbol = displayMintSymbol(activity.symbol);
+    return symbol ? `Received ${symbol}` : "Received";
+  }
 
-  const who = shortAddress(counterparty);
+  const who = names?.get(counterparty.toLowerCase()) || shortAddress(counterparty);
   if (activity.type === TransactionType.RECEIVE) return `Received from ${who}`;
   if (
     activity.status === TransactionStatus.PENDING ||

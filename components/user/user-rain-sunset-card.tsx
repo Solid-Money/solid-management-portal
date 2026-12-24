@@ -8,6 +8,7 @@ import { formatDateTime } from "@/lib/utils";
 import { UserRainSunsetState } from "@/types";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import LinkSumsubCheckDialog from "@/components/user/link-sumsub-check-dialog";
 
 interface UserRainSunsetCardProps {
   userId: string;
@@ -81,8 +82,18 @@ export default function UserRainSunsetCard({ userId }: UserRainSunsetCardProps) 
     queryFn: async () => (await getUserRainSunset(userId)).data.data,
   });
 
-  // Nothing to say about a user the sunset never touched.
-  if (!isLoading && data && !data.affected && !data.migration && !data.retired) {
+  // Nothing to say about a user the sunset never touched. A Rain card the
+  // sunset's bulk cancel closed counts as touched, whatever else the state says:
+  // support needs to see why the card closed.
+  const closedBySunset = data?.rainCards?.some((card) => card.bulkCancelRunId);
+  if (
+    !isLoading &&
+    data &&
+    !data.affected &&
+    !data.migration &&
+    !data.retired &&
+    !closedBySunset
+  ) {
     return null;
   }
 
@@ -95,7 +106,16 @@ export default function UserRainSunsetCard({ userId }: UserRainSunsetCardProps) 
           <ArrowRightLeft className="h-4 w-4 text-gray-500" />
           Rain sunset
         </CardTitle>
-        {stage && <Badge variant={stage.variant}>{stage.label}</Badge>}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {/*
+            A move with no Wirex user yet may be waiting on a Sumsub check the
+            user already had; the dialog previews it and says if not.
+          */}
+          {data?.migration && !data.migration.wirexUserId ? (
+            <LinkSumsubCheckDialog userId={userId} />
+          ) : null}
+          {stage && <Badge variant={stage.variant}>{stage.label}</Badge>}
+        </div>
       </CardHeader>
 
       <CardContent>
@@ -212,7 +232,17 @@ export default function UserRainSunsetCard({ userId }: UserRainSunsetCardProps) 
                         </td>
                         <td className="px-3 py-2 text-xs">
                           {card.cancelledAt ? (
-                            formatDateTime(card.cancelledAt)
+                            <>
+                              {formatDateTime(card.cancelledAt)}
+                              {card.bulkCancelRunId && !card.retiredAt ? (
+                                <span
+                                  className="ml-1 text-gray-400"
+                                  title={`Bulk cancel run ${card.bulkCancelRunId}`}
+                                >
+                                  (closed by the sunset)
+                                </span>
+                              ) : null}
+                            </>
                           ) : card.retiredAt ? (
                             <span
                               className="text-amber-700"

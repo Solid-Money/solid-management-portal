@@ -2,6 +2,7 @@ import { dayLabel } from "@/lib/overview-range";
 import type {
   GoodCustomersCohort,
   GoodCustomersResponse,
+  GoodCustomersRouteCounts,
   GoodCustomersTiers,
 } from "@/types/overview";
 
@@ -77,12 +78,36 @@ export function isGoodCustomersResponse(value: unknown): value is GoodCustomersR
   );
 }
 
+/** Route counts every backend sends. */
 const ROUTE_KEYS = ["paid", "lock", "trial", "legacy"];
+/**
+ * Route counts added later (`balance`, held in Earn): a backend that predates
+ * one omits it, which reads as 0 rather than failing the section.
+ */
+const OPTIONAL_ROUTE_KEYS = ["balance"] as const;
+
+const hasRouteCounts = (value: unknown): boolean =>
+  hasNumbers(value, ROUTE_KEYS) &&
+  isObject(value) &&
+  OPTIONAL_ROUTE_KEYS.every(
+    (key) => value[key] === undefined || value[key] === null || isNumber(value[key]),
+  );
+
+type ReadRouteCounts = Omit<GoodCustomersRouteCounts, "balance"> & {
+  balance?: number | null;
+};
+
+/** Route counts with the later routes filled in as 0 when missing. */
+const withRouteDefaults = (counts: ReadRouteCounts): GoodCustomersRouteCounts => ({
+  ...counts,
+  balance: counts.balance ?? 0,
+});
 
 /**
  * The Tiers section's block, when it has everything the section reads. Checked
  * apart from the rest, so a backend without it (or a bad one) costs the
- * section only, never the tab.
+ * section only, never the tab. Route counts a backend may not send yet come
+ * back as 0.
  */
 export function tiersOf(data: GoodCustomersResponse): GoodCustomersTiers | null {
   const t: unknown = data.tiers;
@@ -94,7 +119,7 @@ export function tiersOf(data: GoodCustomersResponse): GoodCustomersTiers | null 
     (t.source === "snapshot" || t.source === "records") &&
     hasNumbers(members, ["prime", "ultra", "withCard"]) &&
     isObject(members) &&
-    hasNumbers(members.byRoute, ROUTE_KEYS) &&
+    hasRouteCounts(members.byRoute) &&
     hasNumbers(t.bought, ["total", "paid", "lockPrime", "lockUltra", "lastWeek", "primeAnnualUsd"]) &&
     Array.isArray(t.table) &&
     t.table.length === 3 &&
@@ -103,7 +128,7 @@ export function tiersOf(data: GoodCustomersResponse): GoodCustomersTiers | null 
         isObject(row) &&
         typeof row.tier === "string" &&
         hasNumbers(row, ["cardholders", "spenders", "qualified", "spendUsd"]) &&
-        hasNumbers(row.byRoute, ROUTE_KEYS),
+        hasRouteCounts(row.byRoute),
     ) &&
     Array.isArray(t.routes) &&
     t.routes.every(
@@ -122,7 +147,13 @@ export function tiersOf(data: GoodCustomersResponse): GoodCustomersTiers | null 
     hasNumbers(legacy, ["members", "spenders", "spendUsd"]) &&
     isObject(legacy) &&
     (legacy.endsOn === null || typeof legacy.endsOn === "string");
-  return ok ? (t as unknown as GoodCustomersTiers) : null;
+  if (!ok) return null;
+  const tiers = t as unknown as GoodCustomersTiers;
+  return {
+    ...tiers,
+    members: { ...tiers.members, byRoute: withRouteDefaults(tiers.members.byRoute) },
+    table: tiers.table.map((row) => ({ ...row, byRoute: withRouteDefaults(row.byRoute) })),
+  };
 }
 
 /** Spend per spender for a row, or null with no spenders. */
@@ -175,20 +206,20 @@ export function share(part: number, whole: number): number | null {
   return whole > 0 ? part / whole : null;
 }
 
-/** Fees and Prime minus cashback, per qualified customer, over the economics window. */
+/** Fees and memberships minus cashback, per qualified customer, over the economics window. */
 export function netPerQualified(data: GoodCustomersResponse): number | null {
   const { economics, ladder } = data;
   if (ladder.qualified === 0) return null;
   return (economics.feesUsd + economics.primeUsd - economics.cashbackUsd) / ladder.qualified;
 }
 
-/** Qualified people's cashback over what they paid in fees and Prime. */
+/** Qualified people's cashback over what they paid in fees and memberships. */
 export function qualifiedCashbackMultiple(data: GoodCustomersResponse): number | null {
   const paid = data.economics.feesUsd + data.economics.primeUsd;
   return paid > 0 ? data.economics.cashbackUsd / paid : null;
 }
 
-/** Everyone's cashback over tracked revenue (fees + Prime), 90 days. */
+/** Everyone's cashback over tracked revenue (fees + memberships), 90 days. */
 export function cashbackToRevenue(data: GoodCustomersResponse): number | null {
   if (data.feeRevenueUsd90 === null) return null;
   const revenue = data.feeRevenueUsd90 + data.allCustomers90.primeUsd;
@@ -252,7 +283,7 @@ export function guardrails(data: GoodCustomersResponse): Guardrail[] {
           ? `${usd(allCustomers90.cashbackUsd)} of cashback; fee revenue could not be read`
           : `${usd(allCustomers90.cashbackUsd)} of cashback against ${usd(
               data.feeRevenueUsd90 + allCustomers90.primeUsd,
-            )} of fees and Prime`,
+            )} of fees and memberships`,
       value: ratio === null ? "—" : `${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)}×`,
       status:
         ratio === null ? "unknown" : ratio > GUARDRAIL_LIMITS.cashbackToRevenue ? "off" : "ok",
@@ -260,7 +291,7 @@ export function guardrails(data: GoodCustomersResponse): Guardrail[] {
     {
       key: "covering",
       title: "Qualified customers who cover their cashback",
-      detail: "Fees and Prime they paid, against the cashback they earned",
+      detail: "Fees and memberships they paid, against the cashback they earned",
       value: `${count.format(economics.coveringOwnCashback)} of ${count.format(ladder.qualified)}`,
       status:
         covering === null ? "unknown" : covering < GUARDRAIL_LIMITS.coveringShare ? "off" : "ok",

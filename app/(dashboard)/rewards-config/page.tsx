@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Calendar,
   Coins,
   CreditCard,
+  History,
   Eye,
   Gift,
   KeyRound,
@@ -29,7 +31,16 @@ import {
   TierGrid,
   ToggleField,
 } from "@/components/config/config-fields";
+import CashbackAssetConfigSection from "@/components/config/cashback-asset-config";
+import CashbackBandsConfigSection, {
+  CASHBACK_BANDS_OVERVIEW_KEY,
+  CashbackBandsCapsNote,
+} from "@/components/config/cashback-bands-config";
+import GiftPacketsConfigSection from "@/components/config/gift-packets-config";
+import PointsProgramConfigSection from "@/components/config/points-program-config";
 import ReferralV4ConfigSection from "@/components/config/referral-v4-config";
+import TierBalanceConfigSection from "@/components/config/tier-balance-config";
+import { HoldingPointsCorrectionSection } from "@/components/config/holding-points-correction";
 import TierEmailModal from "@/components/tier-email-modal";
 import TierUsersModal from "@/components/tier-users-modal";
 import {
@@ -37,8 +48,27 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import ConfirmationModal from "@/components/ui/confirmation-modal";
 import { useConfigEditor } from "@/hooks/use-config-editor";
 import api from "@/lib/api";
+import { formatUtc, isoToUtcInput, utcInputToIso } from "@/lib/referral-v4";
+import {
+  HOLDING_POINTS_VAULTS,
+  pointsConfigChanges,
+  pointsConfigError,
+  toggleVault,
+} from "@/lib/holding-points";
+import {
+  type TierPricing,
+  type TierSaleStatus,
+  tierPricingError,
+  tierSaleOffersLabel,
+  tierSaleStatus,
+  tierSaleStatusLabel,
+} from "@/lib/tier-sale";
 import {
   SubscriptionCategoryRatesMigrationResult,
   SubscriptionDiscountCategory,
@@ -103,8 +133,62 @@ function describeAccrualRun(result: YieldBoostRunResult): string {
       : ".");
 
   return outcome === "partial"
-    ? `${earned} ${stats.incomplete} Safes could not be read and are retried hourly.`
+    ? // A balance that couldn't be read, or soBTC held while its price couldn't be.
+      `${earned} ${stats.incomplete} Safes could not be fully valued and are retried hourly.`
     : earned;
+}
+
+const SALE_STATUS_VARIANT: Record<
+  TierSaleStatus["kind"],
+  "muted" | "info" | "success"
+> = {
+  none: "muted",
+  scheduled: "info",
+  live: "success",
+  ended: "muted",
+};
+
+/**
+ * Where the tier sale stands, read from the form as it is now — so the admin
+ * sees what a save would publish, not only what is already live.
+ *
+ * Keeps its own clock so a page left open moves from Scheduled to Live to
+ * Ended on time.
+ */
+function TierSaleStatusLine({
+  pricing,
+  subscriptionEnabled,
+  unsaved,
+}: {
+  pricing: TierPricing;
+  subscriptionEnabled: boolean;
+  unsaved: boolean;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const status = tierSaleStatus(pricing, now);
+
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-600">
+      <Badge variant={SALE_STATUS_VARIANT[status.kind]}>
+        {tierSaleStatusLabel(status)}
+      </Badge>
+      {status.kind !== "none" && (
+        <span>{tierSaleOffersLabel(status.offers)}</span>
+      )}
+      {unsaved && <span className="text-amber-700">Not saved yet.</span>}
+      {!subscriptionEnabled &&
+        (status.kind === "scheduled" || status.kind === "live") && (
+          <span className="text-amber-700">
+            Annual Charge is switched off, so nobody can buy at any price.
+          </span>
+        )}
+    </div>
+  );
 }
 
 export default function RewardsConfigPage() {
@@ -121,17 +205,33 @@ export default function RewardsConfigPage() {
     clearCache,
     refetch,
   } = useConfigEditor();
+  const queryClient = useQueryClient();
   const [tierUsersModal, setTierUsersModal] = useState<number | null>(null);
   const [tierEmailModal, setTierEmailModal] = useState<number | null>(null);
   const [accrualDay, setAccrualDay] = useState<"yesterday" | "today">(
     "yesterday",
   );
   const [runningAccrual, setRunningAccrual] = useState(false);
+  const [reviewingPoints, setReviewingPoints] = useState(false);
   const [migratingRates, setMigratingRates] = useState(false);
+  // From the Apply click until the refresh that follows it has landed: the
+  // page takes no input for the whole span, not only while the refetch runs.
+  const [applyingMigration, setApplyingMigration] = useState(false);
   const [migrationResult, setMigrationResult] =
     useState<SubscriptionCategoryRatesMigrationResult | null>(null);
   const [accrualResult, setAccrualResult] =
     useState<YieldBoostRunResult | null>(null);
+
+  // Whether any section of the shared config has edits the server has not
+  // confirmed. Applying the category-rates migration reloads the whole
+  // document, which would replace them, so Apply waits until there are none.
+  const hasUnsavedConfig = useMemo(
+    () =>
+      !!config &&
+      !!savedConfig &&
+      JSON.stringify(config) !== JSON.stringify(savedConfig),
+    [config, savedConfig],
+  );
 
   const updateCategory = (
     index: number,
@@ -266,6 +366,11 @@ export default function RewardsConfigPage() {
       },
       "cashback",
     );
+    // The bands read their own settings, but the caps note under this
+    // section reads the bands' overview: refresh it with the caps.
+    void queryClient.invalidateQueries({
+      queryKey: CASHBACK_BANDS_OVERVIEW_KEY,
+    });
   };
 
   const saveSubscriptionDiscountConfig = async () => {
@@ -376,6 +481,14 @@ export default function RewardsConfigPage() {
       toast.error("Bridge Fee Cover must be between 0 and 20%");
       return;
     }
+    // The prices and the sale, checked by the backend's rules: a blank list
+    // price would go out as 0 and quietly stop selling the tier, and a sale
+    // price must sit below its list price inside a well-formed window.
+    const pricingError = tierPricingError(config.tierMembership);
+    if (pricingError) {
+      toast.error(pricingError);
+      return;
+    }
 
     if (hasChanges("fuseStaking")) await saveFuseStakingConfig();
 
@@ -394,6 +507,10 @@ export default function RewardsConfigPage() {
         subscriptionEnabled: config.tierMembership.subscriptionEnabled,
         primeAnnualUsd: Number(config.tierMembership.primeAnnualUsd),
         ultraAnnualUsd: Number(config.tierMembership.ultraAnnualUsd),
+        primeSaleUsd: Number(config.tierMembership.primeSaleUsd),
+        ultraSaleUsd: Number(config.tierMembership.ultraSaleUsd),
+        saleStartsAt: config.tierMembership.saleStartsAt || null,
+        saleEndsAt: config.tierMembership.saleEndsAt || null,
         graceDays: Number(config.tierMembership.graceDays),
         renewalNoticeDays: Number(config.tierMembership.renewalNoticeDays),
         bridgeFeeCoverPct,
@@ -460,10 +577,27 @@ export default function RewardsConfigPage() {
         cardBalancePointsPerDollarPerHour: Number(
           config.points.cardBalancePointsPerDollarPerHour,
         ),
+        holdingFundsCountedVaults: config.points.holdingFundsCountedVaults,
+        holdingFundsMaxBalanceAgeHours: Number(
+          config.points.holdingFundsMaxBalanceAgeHours,
+        ),
+        holdingCorrectionFailedReadTolerancePercent: Number(
+          config.points.holdingCorrectionFailedReadTolerancePercent,
+        ),
+        holdingCorrectionPreviewTtlHours: Number(
+          config.points.holdingCorrectionPreviewTtlHours,
+        ),
+        holdingCorrectionEarnsReferralRewards:
+          config.points.holdingCorrectionEarnsReferralRewards,
       },
       "points",
     );
   };
+
+  const pointsChanges = config
+    ? pointsConfigChanges(savedConfig?.points, config.points)
+    : [];
+  const pointsProblem = config ? pointsConfigError(config.points) : null;
 
   const saveYieldBoostConfig = async () => {
     if (!config) return;
@@ -535,13 +669,21 @@ export default function RewardsConfigPage() {
    * nothing and comes back `alreadyApplied`.
    */
   const runCategoryRatesMigration = async (apply: boolean) => {
+    if (apply && hasUnsavedConfig) {
+      // The button is disabled in this case too; this covers a stale click.
+      toast.error("Save your unsaved changes first", {
+        description:
+          "Applying reloads the whole config, which would replace them.",
+      });
+      return;
+    }
     try {
       setMigratingRates(true);
-      const response =
-        await api.post<SubscriptionCategoryRatesMigrationResult>(
-          "/admin/v1/rewards-config/subscription-discount/migrate-category-rates",
-          { apply },
-        );
+      if (apply) setApplyingMigration(true);
+      const response = await api.post<SubscriptionCategoryRatesMigrationResult>(
+        "/admin/v1/rewards-config/subscription-discount/migrate-category-rates",
+        { apply },
+      );
       setMigrationResult(response.data);
 
       if (response.data.applied) {
@@ -564,6 +706,7 @@ export default function RewardsConfigPage() {
       );
     } finally {
       setMigratingRates(false);
+      setApplyingMigration(false);
     }
   };
 
@@ -582,8 +725,11 @@ export default function RewardsConfigPage() {
     );
   };
 
-
-  if (loading) {
+  // The full-page spinner is for the first load only. A refresh (after the
+  // category-rates migration) keeps the page mounted: the sections render from
+  // `config` and pick up the new values when it lands, and sections with their
+  // own state (the Hold in Earn route's unsaved edits and run result) keep it.
+  if (loading && !config) {
     return (
       <div className="flex justify-center py-12">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
@@ -606,7 +752,14 @@ export default function RewardsConfigPage() {
   }
 
   return (
-    <div className="space-y-6">
+    // While a migration is applied and the config refreshed after it, the page
+    // stays mounted but takes no input: the refresh replaces the shared config,
+    // so anything typed from the Apply click on would be lost.
+    <div
+      className="space-y-6"
+      inert={loading || applyingMigration}
+      aria-busy={loading || applyingMigration}
+    >
       <div className="flex justify-between items-center">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">
@@ -748,11 +901,18 @@ export default function RewardsConfigPage() {
           </button>
         </ConfigSection>
 
-        {/* Points Earning */}
+        {/* Points Earning — Season 1 rules, in force until Season 2 starts */}
         <ConfigSection
           id="points-earning"
-          title="Points Earning"
-          description="Configure how users earn loyalty points through various activities"
+          title="Points Earning — Season 1"
+          description={
+            savedConfig?.pointsProgram?.enabled &&
+            savedConfig.pointsProgram.startAt
+              ? `Season 1 rules: they apply to everything before the Points Season 2 start (${formatUtc(
+                  savedConfig.pointsProgram.startAt,
+                )}). The hourly holding and card-balance points stop there, and card spend and swaps earn at the Season 2 rates from then.`
+              : "Season 1 rules: how users earn points today, and until a Points Season 2 start is set and switched on below."
+          }
           icon={<Coins className="h-5 w-5 text-yellow-600" />}
         >
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -861,15 +1021,186 @@ export default function RewardsConfigPage() {
               </div>
             </div>
           </div>
+
+          <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
+            <div
+              className={`p-4 rounded-lg border-2 transition-all ${config.points.holdingFundsEnabled ? "border-indigo-100 bg-white shadow-sm" : "border-gray-200 bg-gray-50 opacity-75"}`}
+            >
+              <div className="text-sm font-medium text-gray-700">
+                Vaults that earn holding points
+                <InfoTooltip text="Savings in these vaults earn holding points, each valued at its vault rate on Ethereum, Fuse and Base." />
+              </div>
+              <div className="mt-3 flex flex-wrap gap-4">
+                {HOLDING_POINTS_VAULTS.map((vault) => (
+                  <div key={vault.key} className="flex items-center gap-2">
+                    <Checkbox
+                      id={`holding-vault-${vault.key}`}
+                      checked={config.points.holdingFundsCountedVaults.includes(
+                        vault.key,
+                      )}
+                      disabled={!config.points.holdingFundsEnabled}
+                      onCheckedChange={(checked) =>
+                        updateConfig(
+                          "points",
+                          "holdingFundsCountedVaults",
+                          toggleVault(
+                            config.points.holdingFundsCountedVaults,
+                            vault.key,
+                            checked === true,
+                          ),
+                        )
+                      }
+                    />
+                    <Label
+                      htmlFor={`holding-vault-${vault.key}`}
+                      className="text-sm"
+                    >
+                      {vault.label}
+                    </Label>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-4">
+                <InputField
+                  label="Balance measurement good for"
+                  value={config.points.holdingFundsMaxBalanceAgeHours}
+                  onChange={(v) =>
+                    handleNumericUpdate(
+                      "points",
+                      "holdingFundsMaxBalanceAgeHours",
+                      v,
+                    )
+                  }
+                  type="number"
+                  suffix="hours"
+                  step="1"
+                  min={1}
+                  max={168}
+                  disabled={!config.points.holdingFundsEnabled}
+                  tooltip="Holding points are paid on the last complete savings measurement. One older than this, or one with a vault read that failed, defers the award to the next run instead of paying on a wrong balance; the deferred hours are paid then."
+                />
+              </div>
+            </div>
+
+            <div className="p-4 rounded-lg border-2 border-indigo-100 bg-white shadow-sm">
+              <div className="text-sm font-medium text-gray-700">
+                Holding points corrections
+                <InfoTooltip text="Settings for the correction below, which makes up past holding awards that paid short." />
+              </div>
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <InputField
+                  label="Failed-read tolerance"
+                  value={
+                    config.points.holdingCorrectionFailedReadTolerancePercent
+                  }
+                  onChange={(v) =>
+                    handleNumericUpdate(
+                      "points",
+                      "holdingCorrectionFailedReadTolerancePercent",
+                      v,
+                    )
+                  }
+                  type="number"
+                  suffix="%"
+                  step="1"
+                  min={0}
+                  max={100}
+                  tooltip="A past award paid on a balance this far or more under what the old snapshot should have read is treated as a failed read, and corrected up to the full balance. Smaller gaps get only the vault-rate difference."
+                />
+                <InputField
+                  label="Preview can be confirmed for"
+                  value={config.points.holdingCorrectionPreviewTtlHours}
+                  onChange={(v) =>
+                    handleNumericUpdate(
+                      "points",
+                      "holdingCorrectionPreviewTtlHours",
+                      v,
+                    )
+                  }
+                  type="number"
+                  suffix="hours"
+                  step="1"
+                  min={1}
+                  max={168}
+                  tooltip="After this a preview expires and must be run again before anything is credited."
+                />
+              </div>
+              <div className="mt-4">
+                <ToggleField
+                  label="Corrections count toward referral rewards"
+                  value={config.points.holdingCorrectionEarnsReferralRewards}
+                  onChange={(v) =>
+                    updateConfig(
+                      "points",
+                      "holdingCorrectionEarnsReferralRewards",
+                      v,
+                    )
+                  }
+                  tooltip="When on, a referrer earns their share and boosts on the points a correction credits, as on any other points the friend earns."
+                />
+              </div>
+            </div>
+          </div>
+
+          {pointsProblem && hasChanges("points") ? (
+            <p className="mt-3 text-sm text-red-700">{pointsProblem}</p>
+          ) : null}
           <button
-            onClick={savePointsConfig}
-            disabled={saving || !hasChanges("points")}
+            onClick={() => setReviewingPoints(true)}
+            disabled={saving || !hasChanges("points") || !!pointsProblem}
             className="mt-4 inline-flex items-center px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <Save className="h-4 w-4 mr-2" />
-            Save Points Config
+            <Eye className="h-4 w-4 mr-2" />
+            Review Points Changes
           </button>
+          <ConfirmationModal
+            isOpen={reviewingPoints}
+            title="Save points changes?"
+            confirmText="Save"
+            confirmDisabled={saving || pointsChanges.length === 0}
+            onCancel={() => setReviewingPoints(false)}
+            onConfirm={() => {
+              setReviewingPoints(false);
+              void savePointsConfig();
+            }}
+            message={
+              <div className="space-y-3 text-sm">
+                <p>These take effect at the next points run.</p>
+                <ul className="space-y-1">
+                  {pointsChanges.map((change) => (
+                    <li key={change.label}>
+                      <span className="font-medium text-gray-900">
+                        {change.label}
+                      </span>
+                      : {change.from} → {change.to}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            }
+          />
         </ConfigSection>
+
+        {/* Holding points correction */}
+        <ConfigSection
+          id="holding-points-correction"
+          title="Holding points correction"
+          description="Preview and credit holding points that past awards paid short"
+          icon={<History className="h-5 w-5 text-indigo-600" />}
+        >
+          <HoldingPointsCorrectionSection />
+        </ConfigSection>
+
+        {/* Points Season 2 — scheduled from its cut-off, with its admin jobs */}
+        <PointsProgramConfigSection
+          config={config}
+          savedConfig={savedConfig}
+          saving={saving}
+          hasChanges={hasChanges}
+          updateConfig={updateConfig}
+          handleNumericUpdate={handleNumericUpdate}
+          saveSection={saveSection}
+        />
 
         {/* Referral System */}
         <ConfigSection
@@ -1153,7 +1484,7 @@ export default function RewardsConfigPage() {
         <ConfigSection
           id="card-cashback"
           title="Cashback on Card Transactions"
-          description="Users earn cashback on card purchases based on their tier, in their card's currency: USD cardholders are paid in soUSD (from Base first, Fuse as the fallback) and held to the USD monthly caps; euro cardholders (Wirex main currency EUR) earn on the euro amount, are held to the euro monthly caps and are paid in soEUR on Base. The two are never converted or added together."
+          description="Users earn cashback on card purchases based on their tier, in their card's currency: USD cardholders are paid in soUSD (from Base first, Fuse as the fallback); euro cardholders (Wirex main currency EUR) earn on the euro amount and are paid in soEUR on Base. The two are never converted or added together. These tier rates and monthly caps (USD caps for USD cardholders, euro caps for euro cardholders) apply only to purchases that stay on capped terms; purchases on Cashback bands earn the bands' own rates, with no cap."
           icon={<Percent className="h-5 w-5 text-green-600" />}
         >
           <div className="flex items-center justify-between mb-4">
@@ -1287,6 +1618,10 @@ export default function RewardsConfigPage() {
               />
             </TierCard>
           </TierGrid>
+          {/* The caps stay: cardholders the bands do not cover are still
+              held to them. The tier percentages above price only capped
+              purchases; the bands have their own rates. */}
+          <CashbackBandsCapsNote />
           <button
             onClick={saveCashbackConfig}
             disabled={saving || !hasChanges("cashback")}
@@ -1297,11 +1632,19 @@ export default function RewardsConfigPage() {
           </button>
         </ConfigSection>
 
+        {/* Spend bands in place of the caps above (T-284). Their own
+            endpoints, with a server preview before every save. */}
+        <CashbackBandsConfigSection />
+
+        {/* The asset cashback and referral rewards are paid in (T-505): its
+            own endpoints, previewed by the server before every save. */}
+        <CashbackAssetConfigSection />
+
         {/* Yield Boost */}
         <ConfigSection
           id="yield-boost"
           title="Yield Boost"
-          description="Extra APY on each user's total savings across soUSD, soETH, soFUSE and soEURC (valued in USD at the EUR/USD rate), earned daily and claimed in soFUSE from the payout wallet"
+          description="Extra APY on each user's total savings across soUSD, soETH, soFUSE, soEURC and soBTC (valued in USD at the EUR/USD and BTC/USD rates), earned daily and claimed in soFUSE from the payout wallet"
           icon={<TrendingUp className="h-5 w-5 text-emerald-600" />}
         >
           <div className="flex flex-wrap items-center gap-6">
@@ -1348,7 +1691,7 @@ export default function RewardsConfigPage() {
                     }
                     type="number"
                     suffix="$"
-                    tooltip="Savings in USD across all four vaults together (soEURC at the EUR/USD rate) that the boost applies to. Anything above earns the base yield only."
+                    tooltip="Savings in USD across all five vaults together (soEURC at the EUR/USD rate, soBTC at BTC/USD) that the boost applies to. Anything above earns the base yield only."
                   />
                   <p className="text-xs text-gray-500">
                     {Number.isFinite(yearly) && yearly > 0
@@ -1439,6 +1782,17 @@ export default function RewardsConfigPage() {
           </div>
         </ConfigSection>
 
+        {/* Gift Packets — Christmas gift links and their bonus */}
+        <GiftPacketsConfigSection
+          config={config}
+          savedConfig={savedConfig}
+          saving={saving}
+          hasChanges={hasChanges}
+          updateConfig={updateConfig}
+          handleNumericUpdate={handleNumericUpdate}
+          saveSection={saveSection}
+        />
+
         {/* Card Welcome Bonus */}
         <ConfigSection
           id="card-welcome-bonus"
@@ -1492,7 +1846,6 @@ export default function RewardsConfigPage() {
             Save Card Welcome Bonus Config
           </button>
         </ConfigSection>
-
 
         {/* Subscription Discount */}
         <ConfigSection
@@ -1841,9 +2194,8 @@ export default function RewardsConfigPage() {
                   {new Date(
                     config.subscriptionDiscount.legacy.cutoverAt,
                   ).toLocaleString()}{" "}
-                  at Prime{" "}
-                  {config.subscriptionDiscount.legacy.tier2 * 100}%, Ultra{" "}
-                  {config.subscriptionDiscount.legacy.tier3 * 100}%.
+                  at Prime {config.subscriptionDiscount.legacy.tier2 * 100}%,
+                  Ultra {config.subscriptionDiscount.legacy.tier3 * 100}%.
                 </>
               ) : (
                 <> Nothing pinned yet.</>
@@ -1862,6 +2214,9 @@ export default function RewardsConfigPage() {
                 onClick={() => runCategoryRatesMigration(true)}
                 disabled={
                   migratingRates ||
+                  // Applying reloads the whole config: unsaved edits on this
+                  // page would be replaced.
+                  hasUnsavedConfig ||
                   // Nothing to apply until a preview has shown changes. This is
                   // belt-and-braces: the backend no-ops an unnecessary apply.
                   !migrationResult ||
@@ -1871,6 +2226,14 @@ export default function RewardsConfigPage() {
               >
                 {migratingRates ? "Working…" : "Apply migration"}
               </button>
+              {hasUnsavedConfig &&
+                migrationResult &&
+                !migrationResult.alreadyApplied && (
+                  <span className="text-sm text-amber-700">
+                    Save the unsaved changes on this page first (or reload it
+                    to discard them): applying reloads the whole config.
+                  </span>
+                )}
               {migrationResult?.alreadyApplied && (
                 <span className="text-sm font-medium text-green-700">
                   ✓ Already migrated — nothing to change
@@ -1964,7 +2327,9 @@ export default function RewardsConfigPage() {
           icon={<KeyRound className="h-5 w-5 text-emerald-600" />}
         >
           <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-            <strong>Both purchase routes need their contract deployed first.</strong>{" "}
+            <strong>
+              Both purchase routes need their contract deployed first.
+            </strong>{" "}
             A route with no address configured stays hidden in the app whatever
             its switch says, so turning one on before its deployment is safe but
             does nothing.
@@ -1972,9 +2337,7 @@ export default function RewardsConfigPage() {
 
           {/* 1 — the v2 ladder */}
           <div className="mb-6 rounded-lg border border-gray-200 p-4">
-            <h4 className="mb-1 text-sm font-semibold text-gray-900">
-              Points
-            </h4>
+            <h4 className="mb-1 text-sm font-semibold text-gray-900">Points</h4>
             <p className="mb-3 text-xs text-gray-500">
               The v2 route, and the rollback switch for the whole of v3.
             </p>
@@ -1996,9 +2359,9 @@ export default function RewardsConfigPage() {
             <p className="mb-3 text-xs text-gray-500">
               Lock soFUSE for a term to hold a tier. These amounts are the
               lock&rsquo;s own, separate from &ldquo;FUSE Staking for Tier
-              Unlock&rdquo; above: editing one pair does not change the other.
-              A lock is graded against the amounts in force when it was opened,
-              so a change here prices new locks only.
+              Unlock&rdquo; above: editing one pair does not change the other. A
+              lock is graded against the amounts in force when it was opened, so
+              a change here prices new locks only.
             </p>
             <div className="mb-4">
               <ToggleField
@@ -2053,13 +2416,13 @@ export default function RewardsConfigPage() {
               Holding FUSE in Savings, and the points ladder, keep granting a
               tier only to users who held one through them on the launch date —
               up to the tier they had then — and only for the window below.
-              Everyone else gets v3 only, however old their account, and the
-              app shows them only the v3 routes. The list records what each
-              route would grant whatever its toggle says, so a toggle only
-              ever hides a route — for everyone on the list too — and never
-              erases the list. Both dates are read-only
-              here except the window: the launch date is stamped the first time
-              the backend needs it, so it records when v3 actually went live.
+              Everyone else gets v3 only, however old their account, and the app
+              shows them only the v3 routes. The list records what each route
+              would grant whatever its toggle says, so a toggle only ever hides
+              a route — for everyone on the list too — and never erases the
+              list. Both dates are read-only here except the window: the launch
+              date is stamped the first time the backend needs it, so it records
+              when v3 actually went live.
             </p>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               <InputField
@@ -2122,7 +2485,7 @@ export default function RewardsConfigPage() {
                 }
                 type="number"
                 suffix="USD"
-                tooltip="Set -1 (or any value at or below 0) to stop selling Prime for cash, leaving the FUSE lock as its only route. A price change does not re-price anyone already subscribed: their mandate is signed at the price they agreed to, and a higher one asks them to sign again."
+                tooltip="The list price: what the user signs the mandate for and what every renewal charges, sale or not. Set -1 (or any value at or below 0) to stop selling Prime for cash, leaving the FUSE lock as its only route. A price change does not re-price anyone already subscribed: their mandate is signed at the price they agreed to, and a higher one asks them to sign again."
               />
               <InputField
                 label="Ultra Annual Charge"
@@ -2132,7 +2495,7 @@ export default function RewardsConfigPage() {
                 }
                 type="number"
                 suffix="USD"
-                tooltip="-1 by default, meaning not for sale: Ultra is held by locking FUSE, not by paying. Enter a positive price to sell it for cash too, and the app shows both routes. Anything at or below 0 means not sold, and the app hides the cash route entirely rather than showing a $0 offer."
+                tooltip="The list price: what the user signs the mandate for and what every renewal charges, sale or not. -1 means Ultra is not sold for cash, and the FUSE lock is its only route. A positive price sells it for cash alongside the FUSE lock, and the app shows both routes. Anything at or below 0 means not sold, and the app hides the cash route entirely rather than showing a $0 offer. A price change does not re-price anyone already subscribed."
               />
               <InputField
                 label="Grace Period"
@@ -2164,7 +2527,101 @@ export default function RewardsConfigPage() {
                 min={0}
                 max={20}
                 suffix="%"
-                tooltip="When a user pays from another chain (USDC on Base, ETH on Ethereum…), the bridge and swap take a cut on the way to Fuse. The first charge absorbs that cut, up to this share of the price, so sending $199 still buys a $199 tier. Only what the transfer actually lost is covered — never money the user did not send — and renewals always charge the full price. 0 turns it off. Capped at 20."
+                tooltip="When a user pays from another chain (USDC on Base, ETH on Ethereum…), the bridge and swap take a cut on the way to Fuse. The first charge absorbs that cut, up to this share of the price, so a user who sends a tier's price still gets that tier. Only what the transfer actually lost is covered — never money the user did not send — and renewals always charge the full price. 0 turns it off. Capped at 20."
+              />
+            </div>
+
+            {/* The time-boxed first-year price, e.g. Black Friday. */}
+            <div className="mt-4 rounded-md border border-gray-200 bg-gray-50 p-3">
+              <h5 className="mb-1 text-sm font-semibold text-gray-900">
+                Sale (first year only)
+              </h5>
+              <p className="mb-3 text-xs text-gray-500">
+                A lower price for the first year of a new membership, while the
+                window below is open. The user still signs the mandate at the
+                annual charge above and renews at it. A sale price has to be
+                below its tier&rsquo;s annual charge; -1 turns the sale off for
+                that tier.
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <InputField
+                  label="Prime Sale Price"
+                  value={config.tierMembership.primeSaleUsd}
+                  onChange={(v) =>
+                    handleNumericUpdate("tierMembership", "primeSaleUsd", v)
+                  }
+                  type="number"
+                  suffix="USD"
+                  tooltip="What a new Prime membership is charged for its first year while the sale is open. First year only: the user signs the mandate at the Prime Annual Charge and renews at it. Must be below the Prime Annual Charge. Set -1 to turn the sale off for Prime."
+                />
+                <InputField
+                  label="Ultra Sale Price"
+                  value={config.tierMembership.ultraSaleUsd}
+                  onChange={(v) =>
+                    handleNumericUpdate("tierMembership", "ultraSaleUsd", v)
+                  }
+                  type="number"
+                  suffix="USD"
+                  tooltip="What a new Ultra membership is charged for its first year while the sale is open. First year only: the user signs the mandate at the Ultra Annual Charge and renews at it. Must be below the Ultra Annual Charge, so Ultra has to be on sale for cash. Set -1 to turn the sale off for Ultra."
+                />
+                <div className="flex flex-col">
+                  <label
+                    htmlFor="tier-sale-starts-at"
+                    className="mb-1 text-sm font-medium text-gray-700"
+                  >
+                    Sale Starts (UTC)
+                    <InfoTooltip text="Typed and shown in UTC, not your local time. The sale price is offered from this minute. Required while either sale price is above 0." />
+                  </label>
+                  <input
+                    id="tier-sale-starts-at"
+                    type="datetime-local"
+                    value={isoToUtcInput(config.tierMembership.saleStartsAt)}
+                    onChange={(event) =>
+                      updateConfig(
+                        "tierMembership",
+                        "saleStartsAt",
+                        utcInputToIso(event.target.value),
+                      )
+                    }
+                    className="w-full rounded-md border border-gray-300 px-3 py-2 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500 focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100"
+                  />
+                </div>
+                <div className="flex flex-col">
+                  <label
+                    htmlFor="tier-sale-ends-at"
+                    className="mb-1 text-sm font-medium text-gray-700"
+                  >
+                    Sale Ends (UTC)
+                    <InfoTooltip text="Typed and shown in UTC, not your local time. Exclusive: the sale stops at this minute, so a sale meant to run through Nov 30 ends at Dec 1, 00:00. Must be after Sale Starts." />
+                  </label>
+                  <input
+                    id="tier-sale-ends-at"
+                    type="datetime-local"
+                    value={isoToUtcInput(config.tierMembership.saleEndsAt)}
+                    onChange={(event) =>
+                      updateConfig(
+                        "tierMembership",
+                        "saleEndsAt",
+                        utcInputToIso(event.target.value),
+                      )
+                    }
+                    className="w-full rounded-md border border-gray-300 px-3 py-2 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500 focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100"
+                  />
+                </div>
+              </div>
+              <TierSaleStatusLine
+                pricing={config.tierMembership}
+                subscriptionEnabled={config.tierMembership.subscriptionEnabled}
+                unsaved={(
+                  [
+                    "primeAnnualUsd",
+                    "ultraAnnualUsd",
+                    "primeSaleUsd",
+                    "ultraSaleUsd",
+                    "saleStartsAt",
+                    "saleEndsAt",
+                  ] as const
+                ).some((field) => hasChanges("tierMembership", field))}
               />
             </div>
           </div>
@@ -2181,6 +2638,10 @@ export default function RewardsConfigPage() {
             Save Tier Membership Config
           </button>
         </ConfigSection>
+
+        {/* The third tier route, next to the paid membership and the lock.
+            Its own endpoints, with a server preview before every save. */}
+        <TierBalanceConfigSection />
       </div>
 
       <TierUsersModal

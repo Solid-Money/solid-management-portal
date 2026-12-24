@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ChevronDown, ChevronUp, HelpCircle } from "lucide-react";
 
 import { useHashTarget } from "@/hooks/use-hash-target";
@@ -157,13 +157,20 @@ export function ToggleField({
   disabled = false,
   tooltip,
 }: ToggleFieldProps) {
+  // Named by its label for assistive tech, and announced as a switch with its
+  // state. `aria-labelledby` rather than `htmlFor`, so a click on the label's
+  // info icon opens the tooltip instead of flipping the switch.
+  const labelId = useId();
   return (
     <div className="flex items-center gap-3">
       <label className="text-sm font-medium text-gray-700">
-        {label}
+        <span id={labelId}>{label}</span>
         {tooltip && <InfoTooltip text={tooltip} />}
       </label>
       <button
+        role="switch"
+        aria-checked={value}
+        aria-labelledby={labelId}
         onClick={() => !disabled && onChange(!value)}
         disabled={disabled}
         className={`relative inline-flex h-6 w-11 cursor-pointer items-center rounded-full transition-colors ${
@@ -177,6 +184,48 @@ export function ToggleField({
         />
       </button>
     </div>
+  );
+}
+
+/** A titled block of related fields inside a section. */
+export function ConfigGroup({
+  title,
+  tooltip,
+  children,
+}: {
+  title: string;
+  tooltip?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="rounded-lg border-2 border-gray-200 bg-white p-4 shadow-sm">
+      <h4 className="mb-3 font-semibold text-gray-800">
+        {title}
+        {tooltip && <InfoTooltip text={tooltip} />}
+      </h4>
+      {children}
+    </div>
+  );
+}
+
+/** The one-line explanation under a field, or its error in red. */
+export function FieldHelp({
+  children,
+  error = false,
+  id,
+}: {
+  children: React.ReactNode;
+  error?: boolean;
+  /** For a field's `aria-describedby`, so its help or error is read with it. */
+  id?: string;
+}) {
+  return (
+    <p
+      id={id}
+      className={`mt-1 text-xs ${error ? "text-red-600" : "text-gray-500"}`}
+    >
+      {children}
+    </p>
   );
 }
 

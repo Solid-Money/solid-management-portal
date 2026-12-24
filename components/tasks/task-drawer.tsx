@@ -1,14 +1,16 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowRightLeft,
   Bell,
   CalendarDays,
   CircleDot,
   Flag,
   Headphones,
+  Hourglass,
   LayoutGrid,
   Link2,
   Loader2,
@@ -30,6 +32,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Dialog,
   DialogContent,
@@ -45,6 +49,7 @@ import {
   useRefreshTask,
   TASK_KEYS,
   useMarketing,
+  useClaudeJobs,
   useTask,
   useTaskBoards,
   useTaskPeople,
@@ -54,11 +59,14 @@ import {
   deleteChecklistItem,
   deleteTask,
   followTask,
+  moveTaskChat,
   patchChecklistItem,
   postTaskUpdate,
 } from "@/lib/tasks-api";
 import { cn } from "@/lib/utils";
 import TaskComposer from "@/components/tasks/task-composer";
+import ClaudeJobs from "@/components/tasks/claude-jobs";
+import TaskSummaryCard from "@/components/tasks/task-summary-card";
 import TaskUpdateCard, {
   Attachments,
   TaskText,
@@ -183,6 +191,81 @@ function LinkChip({ link }: { link: TaskLink }) {
     <Link href={href} className={className}>
       {body}
     </Link>
+  );
+}
+
+/**
+ * Moves a support chat that landed on the wrong task to another open one:
+ * the chat's next escalation and its return to the inbox go with it.
+ */
+function MoveChatButton({
+  task,
+  link,
+  onMoved,
+}: {
+  task: TaskDetail;
+  link: TaskLink;
+  onMoved: (next: TaskDetail) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [to, setTo] = useState("");
+  const [saving, setSaving] = useState(false);
+  const target = to.trim();
+  const valid = /^(?:[Tt]-?)?\d{1,9}$/.test(target);
+  const move = async () => {
+    if (!valid || saving) return;
+    setSaving(true);
+    try {
+      const next = await moveTaskChat(task.id, { conversationId: link.ref, to: target });
+      onMoved(next);
+      setOpen(false);
+      setTo("");
+      const number = target.replace(/^[Tt]-?/, "");
+      toast.success(`Moved to T-${number}. Its next escalations go there.`);
+    } catch {
+      // The API layer already shows the backend's reason.
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          title="Move this chat to another task"
+          aria-label="Move this chat to another task"
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-gray-200 text-gray-400 hover:bg-gray-50 hover:text-gray-700"
+        >
+          <ArrowRightLeft className="size-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-72 space-y-2 p-3">
+        <p className="text-sm font-medium text-gray-900">Move this chat to another task</p>
+        <p className="text-xs text-gray-500">
+          Its link, its customer and its open case move. Its next escalations go there.
+        </p>
+        <form
+          className="flex gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void move();
+          }}
+        >
+          <Input
+            autoFocus
+            value={to}
+            onChange={(event) => setTo(event.target.value)}
+            placeholder="T-473"
+            aria-label="Task number"
+            className="h-8"
+          />
+          <Button type="submit" size="sm" disabled={!valid || saving}>
+            {saving ? <Loader2 className="size-3.5 animate-spin" /> : "Move"}
+          </Button>
+        </form>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -518,24 +601,48 @@ function DeleteTask({ task, onDeleted }: { task: TaskDetail; onDeleted: () => vo
   );
 }
 
+/** How long an update opened from a link stays lit up. */
+const FOCUS_MS = 4000;
+
 function TaskBody({
   task,
   people,
   me,
+  focusUpdate,
   onDeleted,
 }: {
   task: TaskDetail;
   people: TaskPerson[];
   me: string;
+  focusUpdate: string | null;
   onDeleted: () => void;
 }) {
   const patch = usePatchTask(task.id);
   const refresh = useRefreshTask();
+  const claude = useClaudeJobs(task.id);
+  // When the backend queues @Claude for the hourly run, the composer says so.
+  const claudeQueued = claude.data?.queue === true;
   const { data: boardList } = useTaskBoards();
   const boards = boardList?.boards ?? [];
   const boardName = task.board ? (boards.find((b) => b.key === task.board)?.name ?? task.board) : null;
   const [following, setFollowing] = useState<boolean | null>(null);
   const [scrolled, setScrolled] = useState(false);
+  const scroller = useRef<HTMLDivElement>(null);
+  const header = useRef<HTMLDivElement>(null);
+  // The linked update stays lit until FOCUS_MS after it was scrolled to.
+  // Every new link starts lit, even back to one that has faded already.
+  const [faded, setFaded] = useState(false);
+  const [focusFor, setFocusFor] = useState(focusUpdate);
+  if (focusFor !== focusUpdate) {
+    setFocusFor(focusUpdate);
+    setFaded(false);
+  }
+  const lit = faded ? null : focusUpdate;
+  // A link to an update written since the task loaded waits for the refresh
+  // that brings it, then scrolls (and only then: not on every refresh).
+  const focusLoaded =
+    !!focusUpdate &&
+    task.updates.some((u) => u.id === focusUpdate || u.replies.some((reply) => reply.id === focusUpdate));
   const isFollowing = following ?? task.following;
   const closed = task.status === "done" || task.status === "cancelled";
 
@@ -560,15 +667,43 @@ function TaskBody({
     }
   };
 
+  // Opened from an email or the bell (`&update=`): like monday, straight to
+  // that update, under the title, and lit up for a moment. Placed again a
+  // little later, once the images above it have taken their space. An update
+  // that was deleted, or is older than the ones loaded, just opens the task.
+  useEffect(() => {
+    if (!focusUpdate || !focusLoaded) return;
+    const box = scroller.current;
+    const target = document.getElementById(`update-${focusUpdate}`);
+    if (!box || !target) return;
+    const place = () => {
+      const top = header.current?.offsetHeight ?? 0;
+      const room = box.clientHeight - top;
+      const at = target.getBoundingClientRect();
+      // Centred in the space under the title; a long one from its top.
+      const gap = at.height < room - 24 ? (room - at.height) / 2 : 12;
+      box.scrollTop += at.top - box.getBoundingClientRect().top - top - gap;
+    };
+    place();
+    const again = window.setTimeout(place, 400);
+    const fade = window.setTimeout(() => setFaded(true), FOCUS_MS);
+    return () => {
+      window.clearTimeout(again);
+      window.clearTimeout(fade);
+    };
+  }, [focusUpdate, focusLoaded]);
+
   // One scroll for the whole task: the fields go up with the description and
   // updates instead of staying pinned and leaving a small window below. Only
   // the title (and who opened it, and its actions) stays at the top.
   return (
     <div
+      ref={scroller}
       className="min-h-0 flex-1 overflow-y-auto"
       onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 4)}
     >
       <div
+        ref={header}
         className={cn(
           "sticky top-0 z-10 border-b bg-white px-6 pb-2 pt-5",
           scrolled ? "border-gray-200 shadow-[0_4px_12px_-8px_rgba(0,0,0,0.15)]" : "border-transparent",
@@ -628,6 +763,12 @@ function TaskBody({
         </div>
 
         <TitleEditor task={task} onSave={(title) => patch.mutate({ title })} />
+        {/* Where Claude's jobs on this task stand; Ship to production lives here. */}
+        <ClaudeJobs
+          className="mt-2"
+          jobs={claude.data?.jobs}
+          onChanged={() => refresh(task.id)}
+        />
       </div>
       <div className="border-b border-gray-200 px-6 pb-4">
         <SheetDescription className="sr-only">Task T-{task.number}</SheetDescription>
@@ -788,6 +929,43 @@ function TaskBody({
               </button>
             </PeoplePicker>
           </Field>
+          {/* Who the task waits on: Solid AI's pick from the summary, or a
+              person's, which stays until the next summary. */}
+          {task.waitingOn !== undefined && (
+            <Field icon={Hourglass} label="Waiting on">
+              <PersonPicker
+                people={people}
+                value={task.waitingOn?.email ?? null}
+                onChange={(email) => patch.mutate({ waitingOn: email ? { email } : null })}
+              >
+                <button type="button" className={fieldButton} title={task.waitingOn?.reason ?? undefined}>
+                  {task.waitingOn ? (
+                    <>
+                      <Avatar email={task.waitingOn.email} people={people} size={20} />
+                      <span className="truncate">{personName(task.waitingOn.email, people)}</span>
+                    </>
+                  ) : (
+                    <span className="text-gray-400">Nobody</span>
+                  )}
+                </button>
+              </PersonPicker>
+            </Field>
+          )}
+          {task.followerEmails.length > 0 && (
+            <Field icon={Bell} label="Followers">
+              <span
+                className="flex -space-x-1.5 px-1.5"
+                title={task.followerEmails.map((email) => personName(email, people)).join(", ")}
+              >
+                {task.followerEmails.slice(0, 8).map((email) => (
+                  <Avatar key={email} email={email} people={people} size={20} ring />
+                ))}
+              </span>
+              {task.followerEmails.length > 8 && (
+                <span className="text-xs text-gray-500">+{task.followerEmails.length - 8}</span>
+              )}
+            </Field>
+          )}
           <Field icon={Tag} label="Labels">
             <Labels labels={task.labels} onChange={(labels) => patch.mutate({ labels })} />
           </Field>
@@ -814,9 +992,16 @@ function TaskBody({
           )}
           {task.links.length > 0 && (
             <Field icon={Link2} label="Linked" wide>
-              {task.links.map((link, index) => (
-                <LinkChip key={`${link.kind}:${link.ref}:${index}`} link={link} />
-              ))}
+              {task.links.map((link, index) =>
+                link.kind === "conversation" ? (
+                  <span key={`${link.kind}:${link.ref}:${index}`} className="inline-flex max-w-full items-center gap-1">
+                    <LinkChip link={link} />
+                    <MoveChatButton task={task} link={link} onMoved={(next) => refresh(task.id, next)} />
+                  </span>
+                ) : (
+                  <LinkChip key={`${link.kind}:${link.ref}:${index}`} link={link} />
+                ),
+              )}
             </Field>
           )}
         </div>
@@ -846,25 +1031,40 @@ function TaskBody({
           {/* Like monday: oldest first, the newest at the bottom, and the box
               to write the next one under it. */}
           <div className="space-y-3">
+            {/* Pinned above the updates; nothing until a summary exists. */}
+            <TaskSummaryCard task={task} people={people} onSave={(input) => patch.mutateAsync(input)} />
             <p className="pb-1 text-center text-xs text-gray-400">
               Opened by {authorName(task.createdBy, people)} · {formatWhen(task.createdAt)}
             </p>
             {oldestFirst(task.updates).map((update) => (
-              <TaskUpdateCard
+              <div
                 key={update.id}
-                api={taskUpdateApi(task.id)}
-                update={update}
-                me={me}
-                people={people}
-                onChanged={() => refresh(task.id)}
-              />
+                id={`update-${update.id}`}
+                className={cn(
+                  "rounded-lg ring-offset-2 transition-shadow duration-700",
+                  lit === update.id ? "ring-2 ring-indigo-400" : "ring-0 ring-transparent",
+                )}
+              >
+                <TaskUpdateCard
+                  api={taskUpdateApi(task.id)}
+                  update={update}
+                  me={me}
+                  people={people}
+                  onChanged={() => refresh(task.id)}
+                />
+              </div>
             ))}
           </div>
           <TaskComposer
             className="mt-4"
             people={people}
-            placeholder="Write an update… @ to mention, @Claude to ask AI to look into it"
+            placeholder={
+              claudeQueued
+                ? "Write an update… @ to mention, @Claude to hand it to AI (done on the next hourly run)"
+                : "Write an update… @ to mention, @Claude to ask AI to look into it"
+            }
             askClaude
+            claudeQueued={claudeQueued}
             onSubmit={async (input) => {
               await postTaskUpdate(task.id, input);
               refresh(task.id);
@@ -877,21 +1077,79 @@ function TaskBody({
 }
 
 /**
+ * The field being typed in (an input, a text box or the update editor), if
+ * any. Escape there never closes the task, so a half-written update or title
+ * is never thrown away with it.
+ */
+function typingIn(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return null;
+  if (target.isContentEditable || target.matches("input, textarea, select")) return target;
+  return null;
+}
+
+/**
  * A task, over the list: its fields at the top, then the description,
  * checklist and the updates feed. Opened by `?task=<id>`, so the URL is the
- * link to share.
+ * link to share; `&update=<id>` goes to one update in it. Closing it (Escape,
+ * the X or a click outside) shows a toast to open it again.
  */
-export default function TaskDrawer({ taskId, onClose }: { taskId: string | null; onClose: () => void }) {
+export default function TaskDrawer({
+  taskId,
+  focusUpdate = null,
+  onClose,
+  onReopen,
+}: {
+  taskId: string | null;
+  /** An update to scroll to and light up (`&update=` in the URL). */
+  focusUpdate?: string | null;
+  onClose: () => void;
+  /** Opens a task again, from the toast shown after closing it. */
+  onReopen?: (id: string) => void;
+}) {
   const { user } = useAuth();
   const { data: task, isLoading, isError } = useTask(taskId);
   const { data: people = [] } = useTaskPeople();
   const me = user?.email?.toLowerCase() ?? "";
 
+  // The toast's Reopen can be clicked after the board or filters changed, so
+  // it calls the latest onReopen (which keeps them), not the one from closing.
+  const reopenRef = useRef(onReopen);
+  useEffect(() => {
+    reopenRef.current = onReopen;
+  }, [onReopen]);
+
+  const close = () => {
+    onClose();
+    // Closed before it loaded: still offer it back, by the id in the URL
+    // (not for a link to a task that doesn't exist).
+    const id = task?.id ?? (taskId && isTaskId(taskId) && !isError ? taskId : null);
+    if (!id || !onReopen) return;
+    toast(task ? `Closed T-${task.number}` : "Closed the task", {
+      description: task?.title,
+      duration: 8000,
+      action: { label: "Reopen", onClick: () => reopenRef.current?.(id) },
+    });
+  };
+
   return (
-    <Sheet open={!!taskId} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="gap-0 p-0 sm:max-w-2xl">
+    <Sheet open={!!taskId} onOpenChange={(open) => !open && close()}>
+      <SheetContent
+        className="gap-0 p-0 sm:max-w-2xl"
+        onEscapeKeyDown={(event) => {
+          const field = typingIn(document.activeElement);
+          if (!field) return;
+          // Keep the task open. A plain field is left (after its own Escape
+          // handling, like the title's cancel, has run), so the next Escape
+          // closes the task; the update editor keeps its text and focus.
+          event.preventDefault();
+          if (field.isContentEditable) return;
+          setTimeout(() => {
+            if (document.activeElement === field) field.blur();
+          });
+        }}
+      >
         {task ? (
-          <TaskBody key={task.id} task={task} people={people} me={me} onDeleted={onClose} />
+          <TaskBody key={task.id} task={task} people={people} me={me} focusUpdate={focusUpdate} onDeleted={onClose} />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 text-sm text-gray-500">
             <SheetTitle className="sr-only">Task</SheetTitle>

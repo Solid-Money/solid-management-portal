@@ -49,7 +49,12 @@ export interface AiApiAdminOverview {
     failingCount: number;
   };
   cashback: { bookedUsd: number; paidUsd: number; pendingUsd: number };
-  keys: { active: number; users: number };
+  keys: {
+    active: number;
+    users: number;
+    /** Keys created in the selected range, including any later revoked. */
+    activation12h?: { created: number; activated: number; pending: number };
+  };
   pausedAccounts: number;
   byModel: {
     model: string;
@@ -204,6 +209,12 @@ export interface AiApiAdminUser {
      * request: the proxy refuses requests until funds arrive (no pause).
      */
     walletShort: boolean;
+    /**
+     * How much the Wallet must receive for requests to be served again, USD,
+     * rounded up to the cent: 0 when not short, null when the balance can't be
+     * read. Absent from a backend that predates it.
+     */
+    walletShortfallUsd?: number | null;
   };
   account: {
     paused: boolean;
@@ -242,6 +253,56 @@ export interface AiApiModelConfig {
   officialInputUsdPerMTok?: number;
   officialOutputUsdPerMTok?: number;
   enabled: boolean;
+  /**
+   * Price it from AntSeed's rates instead: the fixed prices above then apply
+   * only until AntSeed's rates are first read for it.
+   */
+  autoPricing?: AiApiAutoPricing;
+}
+
+/** A model priced as a multiple of what AntSeed's sellers typically charge. */
+export interface AiApiAutoPricing {
+  enabled: boolean;
+  /**
+   * Our price over AntSeed's typical seller rate: 4 is 4×. Unset, the model
+   * follows the default markup (`AiApiSettings.defaultMarkup`).
+   */
+  markup?: number;
+  /** Never below these, USD per million tokens. */
+  minInputUsdPerMTok?: number;
+  minOutputUsdPerMTok?: number;
+  /** Never above these. Unset, the official price is the ceiling. */
+  maxInputUsdPerMTok?: number;
+  maxOutputUsdPerMTok?: number;
+}
+
+/** USD per million tokens, one rate per kind of token AntSeed prices. */
+export interface AiApiTokenRates {
+  inputUsdPerMTok: number;
+  outputUsdPerMTok: number;
+  cachedInputUsdPerMTok: number;
+}
+
+/** What the pricing pass last read of a model on AntSeed, and the prices it set. */
+export interface AiApiModelPriceState {
+  upstreamModel: string;
+  /** Whether AntSeed listed it at the last read. */
+  listed: boolean;
+  unlistedSince?: string;
+  /** The median seller's rates; zero when every seller gives it away. */
+  reference: (AiApiTokenRates & { sellers: number }) | null;
+  moved?: { at: string; from: AiApiTokenRates; to: AiApiTokenRates };
+  /** The prices set from it, for a model priced from AntSeed. */
+  prices?: AiApiTokenRates;
+  pricedAt?: string;
+}
+
+/** How the last pricing pass went; null until one has run since the service started. */
+export interface AiApiPricingRun {
+  at: string;
+  ok: boolean;
+  error: string | null;
+  repriced: string[];
 }
 
 /** One seller's offer of a model on AntSeed, USD per million tokens. */
@@ -293,10 +354,27 @@ export interface AiApiSettings {
   chargeThresholdUsd: number;
   maxUnpaidUsd: number;
   balanceHeadroomUsd: number;
+  /**
+   * The markup over AntSeed's rate (2 is 2×) for every model priced from
+   * AntSeed without a markup of its own. Absent from an older API, which needs
+   * a markup on every such model.
+   */
+  defaultMarkup?: number;
+  /** As saved, with their fixed prices; what users pay now is in `autoPrices`. */
   models: AiApiModelConfig[];
+  /** What the pricing pass last read from AntSeed, by model id. Absent from an older API. */
+  autoPrices?: Record<string, AiApiModelPriceState>;
+  pricingRun?: AiApiPricingRun | null;
   /** From the environment; read-only here. */
   cohortOnly: boolean;
+  /** The paid AntSeed key, which every model priced above 0 goes under. */
   upstreamConfigured: boolean;
+  /**
+   * The free-only AntSeed key (spend limits 0), which free models alone go
+   * under. Without it free models are refused; they never fall back to the
+   * paid key. Absent from older backends.
+   */
+  freeUpstreamConfigured?: boolean;
   upstreamBaseUrl: string;
   publicBaseUrl: string | null;
 }
@@ -309,8 +387,181 @@ export interface AiApiSettingsPatch {
   chargeThresholdUsd?: number;
   maxUnpaidUsd?: number;
   balanceHeadroomUsd?: number;
+  defaultMarkup?: number;
   models?: AiApiModelConfig[];
 }
 
 export type AiApiKeyAction = "disable" | "enable" | "revoke";
 export type AiApiAccountAction = "pause" | "resume" | "retry-charge";
+
+/**
+ * How sellers are chosen and keys limited (`ai_api.routing`), saved only
+ * through Preview and Confirm. Mirrors AiApiRoutingSettings in solid-backend.
+ */
+export interface AiApiRoutingSettings {
+  /** Free-model requests per account per UTC day. 0 means no daily cap. */
+  freeRequestsPerDay: number;
+  maxConcurrentRequestsPerKey: number;
+  requestTimeoutSeconds: number;
+  discoverNewModels: boolean;
+  /** 0 to 100. */
+  minReputation: number;
+  healthMaxAgeMinutes: number;
+  /** 0 to 1: 0.95 is 95%. */
+  minSuccessRate: number;
+  minRequestsForSuccessRate: number;
+  graceMinutes: number;
+  failureCooldownSeconds: number;
+  catalogCacheSeconds: number;
+  maxFallbackSellers: number;
+}
+
+export type AiApiRoutingField = keyof AiApiRoutingSettings;
+
+export interface AiApiRoutingFieldSpec {
+  field: AiApiRoutingField;
+  label: string;
+  group: "limits" | "sellers";
+  kind: "integer" | "number" | "boolean";
+  min?: number;
+  max?: number;
+  unit?: string;
+  hint: string;
+  /** As saved; null when nothing is saved and the default applies. */
+  stored: number | boolean | null;
+  /** Saved as something the field doesn't take, so the default is used. */
+  unreadable: boolean;
+}
+
+export interface AiApiRoutingView {
+  settings: AiApiRoutingSettings;
+  defaults: AiApiRoutingSettings;
+  fields: AiApiRoutingFieldSpec[];
+  updatedAt: string | null;
+  propagationMinutes: number;
+}
+
+export interface AiApiRoutingChange {
+  field: AiApiRoutingField;
+  label: string;
+  unit?: string;
+  from: number | boolean;
+  to: number | boolean;
+  repair?: boolean;
+}
+
+export interface AiApiRouteCounts {
+  served: number;
+  free: number;
+  paid: number;
+  hidden: number;
+}
+
+export interface AiApiRoutingPreview {
+  current: AiApiRoutingSettings;
+  proposed: AiApiRoutingSettings;
+  changes: AiApiRoutingChange[];
+  warnings: string[];
+  impact: {
+    models: {
+      checkedAt: string;
+      now: AiApiRouteCounts;
+      after: AiApiRouteCounts;
+      hidden: string[];
+      served: string[];
+      toFree: string[];
+      toPaid: string[];
+      /** How many models each list holds in all: the lists show the first 25. */
+      totals: { hidden: number; served: number; toFree: number; toPaid: number };
+      /** Served both ways on the same route, by another seller. */
+      sellerChanged: number;
+    } | null;
+    freeDailyCap: {
+      from: number;
+      to: number;
+      activeToday: number;
+      atCapNow: number | null;
+      pastProposedCap: number | null;
+    } | null;
+  };
+  previewHash: string;
+}
+
+export type AiApiSellerProblem =
+  | "low_reputation"
+  | "health_unchecked"
+  | "health_stale"
+  | "unhealthy"
+  | "stakers_only"
+  | "low_success_rate"
+  | "invalid_listing";
+
+export interface AiApiSellerStatus {
+  pin: string;
+  seller: string | null;
+  route: "paid" | "free";
+  inputUsdPerMTok: number;
+  outputUsdPerMTok: number;
+  status:
+    | "selected"
+    | "fallback"
+    | "eligible"
+    | "cooldown"
+    | "over_price_cap"
+    | "rejected";
+  inGrace: boolean;
+  problems: AiApiSellerProblem[];
+  lastPassedAt: string | null;
+  graceEndsAt: string | null;
+  cooldownEndsAt: string | null;
+}
+
+export interface AiApiModelStatus {
+  id: string;
+  name: string;
+  source: "table" | "discovered";
+  state: "served" | "hidden" | "off";
+  route: "paid" | "free" | null;
+  seller: string | null;
+  pin: string | null;
+  inputUsdPerMTok: number | null;
+  outputUsdPerMTok: number | null;
+  reason: string | null;
+  inGrace: boolean;
+  graceEndsAt: string | null;
+  fallbacks: number;
+  offers: {
+    listed: number;
+    eligible: number;
+    grace: number;
+    rejected: number;
+    cooldown: number;
+    overPriceCap: number;
+  };
+  routeSince: string | null;
+  previousRoute: string | null;
+  sellers: AiApiSellerStatus[];
+}
+
+type AiApiOfferCounts = { eligible: number; grace: number; rejected: number };
+
+export interface AiApiModelStatusReport {
+  mode: "sellers" | "fixed_prices";
+  checkedAt: string;
+  catalogReadAt: string | null;
+  catalog: {
+    paid: "ok" | "unavailable" | "no_key";
+    free: "ok" | "unavailable" | "no_key";
+  } | null;
+  sellerCounts: { paid: AiApiOfferCounts; free: AiApiOfferCounts } | null;
+  routing: AiApiRoutingSettings;
+  summary: {
+    served: number;
+    free: number;
+    paid: number;
+    hidden: number;
+    off: number;
+    discovered: number;
+  };
+  models: AiApiModelStatus[];
+}

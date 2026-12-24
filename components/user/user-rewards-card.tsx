@@ -8,6 +8,14 @@ import {
   formatCashbackMoney,
   formatCashbackTotals,
 } from "@/lib/card-transactions";
+import {
+  bandProgressPct,
+  describeRewardsBand,
+  formatBandsMonth,
+  formatRatePoints,
+} from "@/lib/cashback-bands";
+import { formatBandUsd } from "@/lib/cashback-percentage";
+import { formatUtcDay } from "@/lib/referral-v4";
 import { lifetimeCashbackValue } from "@/lib/lifetime-cashback";
 import { tierTrialRemaining } from "@/lib/tier-trial";
 import { CashbackCurrency, UserRewardsData } from "@/types";
@@ -101,6 +109,9 @@ function monthCashbackValue(
  * tier — a trial that has since ended keeps its cap on what was bought during
  * it — which is exactly what a cardholder asks support about, so both are
  * shown then.
+ *
+ * A cardholder on the cashback bands has no cap: their band (spend against
+ * the tier's limit, and the rate after it) is shown in its place.
  */
 function monthCashbackHint(
   rewards: UserRewardsData,
@@ -116,6 +127,13 @@ function monthCashbackHint(
     month.currency === "EUR" ? (rewards.cashbackPendingThisMonth ?? 0) : 0;
   if (usdPending > 0) {
     parts.push(`+${formatCashbackMoney(usdPending, "USD")} pending`);
+  }
+
+  // On the cashback bands there is no cap: the band takes its place (the cap
+  // fields are not meant to be shown then).
+  if (rewards.cashbackBands) {
+    parts.push(describeRewardsBand(rewards.cashbackBands));
+    return parts.join(" · ");
   }
 
   const tierCap = month.tierCap;
@@ -196,7 +214,7 @@ export default function UserRewardsCard({ userId }: { userId: string }) {
                 <Stat
                   label="Lifetime cashback"
                   value={lifetime}
-                  hint="Paid on every card, plus pending — as the app shows it"
+                  hint="Paid on every card, plus pending — the app's lifetime figure"
                 />
               )}
               <Stat
@@ -236,6 +254,39 @@ export default function UserRewardsCard({ userId }: { userId: string }) {
                     className="h-full rounded-full bg-indigo-500"
                     style={{
                       width: `${Math.min(100, Math.max(0, rewards.progressToNextTierPct))}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* On the cashback bands, the month's progress through the band
+                takes the place of the cap. USD, euro spend included. */}
+            {rewards.cashbackBands && (
+              <div>
+                <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-gray-500">
+                  <span>
+                    Cashback band, {formatBandsMonth(rewards.cashbackBands.month)}:{" "}
+                    {formatBandUsd(rewards.cashbackBands.spentUsd)} of{" "}
+                    {formatBandUsd(rewards.cashbackBands.limitUsd)} spent ·{" "}
+                    {formatRatePoints(rewards.cashbackBands.currentRate)} now
+                  </span>
+                  <span className="whitespace-nowrap">
+                    Resets {formatUtcDay(rewards.cashbackBands.resetsAt)}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-100">
+                  <div
+                    className={`h-full rounded-full ${
+                      rewards.cashbackBands.state === "after"
+                        ? "bg-amber-500"
+                        : "bg-indigo-500"
+                    }`}
+                    style={{
+                      width: `${bandProgressPct(
+                        rewards.cashbackBands.spentUsd,
+                        rewards.cashbackBands.limitUsd,
+                      )}%`,
                     }}
                   />
                 </div>

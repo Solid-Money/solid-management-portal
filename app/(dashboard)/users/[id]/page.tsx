@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect } from "react";
+import { use, useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import {
@@ -13,7 +13,8 @@ import {
   Snowflake,
 } from "lucide-react";
 
-import api, { getUserCard } from "@/lib/api";
+import api, { getUserCard, getUserCounterpartyNames } from "@/lib/api";
+import { buildCounterpartyNames } from "@/lib/transfer-presentation";
 import { Activity, Balance, User, UserCardOverview } from "@/types";
 import ActivityList from "@/components/activity-list";
 import ResyncActivityDialog from "@/components/user/resync-activity-dialog";
@@ -24,15 +25,20 @@ import DepositSummaryCard from "@/components/deposit-summary-card";
 import UserErrors from "@/components/errors/user-errors";
 import UserCardPanel from "@/components/user/user-card-panel";
 import UserCardCreditCard from "@/components/user/user-card-credit-card";
+import UserCashbackAssetCard from "@/components/user/user-cashback-asset-card";
+import UserCashbackBandsCard from "@/components/user/user-cashback-bands-card";
 import UserCashbackCard from "@/components/user/user-cashback-card";
 import UserRtfCard from "@/components/user/user-rtf-card";
+import UserSafeRecoveryCard from "@/components/user/user-safe-recovery-card";
 import UserAuditLogCard from "@/components/user/user-audit-log-card";
+import UserAppPerformanceCard from "@/components/user/user-app-performance-card";
 import UserErrorsCard from "@/components/user/user-errors-card";
 import UserCashbackRateCard from "@/components/user/user-cashback-rate-card";
 import UserSupportCard from "@/components/user/user-support-card";
 import UserKycCard from "@/components/user/user-kyc-card";
 import UserRainSunsetCard from "@/components/user/user-rain-sunset-card";
 import UserVirtualAccountOnboardingCard from "@/components/user/user-virtual-account-onboarding-card";
+import UserWirexBankAccountsCard from "@/components/user/user-wirex-bank-accounts-card";
 import UserProfileCard from "@/components/user/user-profile-card";
 import UserRecoveryCard from "@/components/user/user-recovery-card";
 import UserReferralCard from "@/components/user/user-referral-card";
@@ -40,6 +46,7 @@ import UserReferralV4Card from "@/components/user/user-referral-v4-card";
 import UserRewardsCard from "@/components/user/user-rewards-card";
 import UserSavingsCard from "@/components/user/user-savings-card";
 import UserTierMembershipCard from "@/components/user/user-tier-membership-card";
+import UserTierBalanceCard from "@/components/user/user-tier-balance-card";
 import UserTierTrialCard from "@/components/user/user-tier-trial-card";
 import { Badge } from "@/components/ui/badge";
 import { CopyButton } from "@/components/ui/copy-button";
@@ -113,6 +120,20 @@ export default function UserDetailPage({
         })
       ).data,
   });
+
+  // How the user's app names transfer counterparties (contacts, their own
+  // wallets, Solid's), so the activity tab reads "Sent to Alice" where they do.
+  // Best-effort: without it the titles fall back to short addresses.
+  const { data: counterpartyNameList } = useQuery({
+    queryKey: ["user-counterparty-names", id],
+    queryFn: async () => (await getUserCounterpartyNames(id)).data.data,
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  });
+  const counterpartyNames = useMemo(
+    () => buildCounterpartyNames(counterpartyNameList),
+    [counterpartyNameList],
+  );
 
   // Every profile opened goes on the admin's recent list, however it was
   // reached — search, a referral link, the activity feed, a pasted URL.
@@ -293,14 +314,23 @@ export default function UserDetailPage({
             </div>
           ) : (
             <div id="user-activity" className="h-[calc(100vh-25rem)] min-h-96">
-              <ActivityList activities={activity?.docs ?? []} />
+              <ActivityList
+                activities={activity?.docs ?? []}
+                counterpartyNames={counterpartyNames}
+              />
             </div>
           )}
         </TabsContent>
 
-        <TabsContent value="deposits">
+        <TabsContent value="deposits" className="space-y-4">
           <SectionAnchor id="user-deposits">
             <DepositSummaryCard userId={id} />
+          </SectionAnchor>
+          {/* "I sent it on Plasma and it never arrived": funds in the user's
+              own Safe on a network the app does not run on. Read live from
+              the chain; the user moves them back from the app. */}
+          <SectionAnchor id="user-safe-recovery">
+            <UserSafeRecoveryCard userId={id} />
           </SectionAnchor>
         </TabsContent>
 
@@ -325,6 +355,12 @@ export default function UserDetailPage({
               userId={id}
               username={displayName}
             />
+          </SectionAnchor>
+          {/* Wirex no longer tells us when a bank account fails, is blocked
+              or is closed: this is what we last read from Wirex, and the
+              button that reads it again for a ticket. */}
+          <SectionAnchor id="user-wirex-bank-accounts">
+            <UserWirexBankAccountsCard userId={id} />
           </SectionAnchor>
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <SectionAnchor id="user-card">
@@ -375,6 +411,21 @@ export default function UserDetailPage({
               the tier above may not match the points next to it. */}
           <SectionAnchor id="user-tier">
             <UserTierMembershipCard userId={id} />
+          </SectionAnchor>
+          {/* The third tier route, beside the lock and the paid membership:
+              "I hold enough in Earn, why am I not Prime?" is answered here. */}
+          <SectionAnchor id="user-tier-balance">
+            <UserTierBalanceCard userId={id} />
+          </SectionAnchor>
+          {/* The month's cashback band beside the tier that sets it: "why did
+              this purchase only earn 1%?" is answered here. */}
+          <SectionAnchor id="user-cashback-bands">
+            <UserCashbackBandsCard userId={id} />
+          </SectionAnchor>
+          {/* What their cashback and referral rewards are paid in, and their
+              picks: "why am I not getting BTC?" is answered here. */}
+          <SectionAnchor id="user-cashback-asset">
+            <UserCashbackAssetCard userId={id} />
           </SectionAnchor>
 
           <SectionAnchor id="user-tier-trial">
@@ -433,6 +484,11 @@ export default function UserDetailPage({
           {/* Above the chats: a Ref quoted in one resolves here without a lookup. */}
           <SectionAnchor id="user-errors">
             <UserErrorsCard userId={id} />
+          </SectionAnchor>
+          {/* Beside the errors: "the app is stuck loading" is the other half
+              of "the app is broken", and this says how long and on what. */}
+          <SectionAnchor id="user-app-performance">
+            <UserAppPerformanceCard userId={id} />
           </SectionAnchor>
           <SectionAnchor id="user-support">
             <UserSupportCard userId={id} userLabel={user?.username || undefined} email={user?.email} />

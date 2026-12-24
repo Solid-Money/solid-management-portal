@@ -148,6 +148,8 @@ function TasksScreen() {
     ...(params.get("q") ? { q: params.get("q")! } : {}),
   };
   const open = params.get("task");
+  // `&update=<id>` (from an email or the bell): that update, scrolled to and lit up.
+  const focusUpdate = params.get("update");
   // A sprint in the URL is a day (`YYYY-MM-DD`); anything else means this week.
   const rawSprint = params.get("sprint");
   const sprint =
@@ -164,7 +166,7 @@ function TasksScreen() {
   const rawArea = params.get("area");
 
   const update = useCallback(
-    (changes: Record<string, string | null | undefined>) => {
+    (changes: Record<string, string | null | undefined>, { push = false }: { push?: boolean } = {}) => {
       const next = new URLSearchParams(params.toString());
       // An old ?view=support|radar link moves onto ?board= on the first change.
       if (legacyBoard) {
@@ -180,10 +182,19 @@ function TasksScreen() {
       if (next.get("view") === "open") next.delete("view");
       if (next.get("tab") === "sprint") next.delete("tab");
       const query = next.toString();
-      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+      const url = query ? `${pathname}?${query}` : pathname;
+      if (push) router.push(url, { scroll: false });
+      else router.replace(url, { scroll: false });
     },
     [params, pathname, router, legacyBoard, tab],
   );
+
+  /**
+   * Opens a task (or closes it, with null); a link's update to scroll to goes
+   * with it. Each open and close is its own step in the browser's history, so
+   * Back after closing a task opens it again.
+   */
+  const openTask = (id: string | null) => update({ task: id, update: null }, { push: true });
 
   /** A top tab: its own board, view and filters start fresh. */
   const goTo = (next: Tab) =>
@@ -230,7 +241,7 @@ function TasksScreen() {
           </p>
         </div>
         <div className="flex w-full items-center gap-2 sm:w-auto">
-          <TaskSearch className="min-w-0 flex-1 sm:w-96 sm:flex-none" onOpen={(id) => update({ task: id })} />
+          <TaskSearch className="min-w-0 flex-1 sm:w-96 sm:flex-none" onOpen={(id) => openTask(id)} />
           <Button className="shrink-0 bg-indigo-600 text-white hover:bg-indigo-700" onClick={newTask}>
             <Plus /> {tab === "marketing" ? "New piece" : "New task"}
           </Button>
@@ -271,7 +282,7 @@ function TasksScreen() {
           start={sprint}
           onStart={(start) => update({ sprint: start })}
           selected={open}
-          onOpen={(id) => update({ task: id })}
+          onOpen={(id) => openTask(id)}
         />
       ) : tab === "team" ? (
         <TeamBoard
@@ -283,7 +294,7 @@ function TasksScreen() {
           }}
           onFilters={(next) => update(next)}
           selected={open}
-          onOpen={(id) => update({ task: id })}
+          onOpen={(id) => openTask(id)}
         />
       ) : tab === "marketing" ? (
         <MarketingBoard
@@ -299,7 +310,7 @@ function TasksScreen() {
           }}
           onFilters={(next) => update(next)}
           selected={open}
-          onOpen={(id) => update({ task: id })}
+          onOpen={(id) => openTask(id)}
           onNewPiece={setPiece}
         />
       ) : (
@@ -321,26 +332,31 @@ function TasksScreen() {
               filters={filters}
               onFilters={(next) => update(next)}
               selected={open}
-              onOpen={(id) => update({ task: id })}
+              onOpen={(id) => openTask(id)}
               counts={counts}
             />
           )}
         </>
       )}
 
-      <TaskDrawer taskId={open} onClose={() => update({ task: null })} />
+      <TaskDrawer
+        taskId={open}
+        focusUpdate={focusUpdate}
+        onClose={() => openTask(null)}
+        onReopen={(id) => openTask(id)}
+      />
       <NewTaskDialog
         open={creating !== null}
         defaultBoard={tab === "support" ? supportBoard : productBoard && productBoard !== "none" ? productBoard : null}
         defaultSprint={creating?.sprint ?? null}
         onOpenChange={(next) => !next && setCreating(null)}
-        onCreated={(id) => update({ task: id })}
+        onCreated={(id) => openTask(id)}
       />
       <NewPieceDialog
         open={piece !== null}
         defaults={piece}
         onOpenChange={(next) => !next && setPiece(null)}
-        onCreated={(id) => update({ task: id })}
+        onCreated={(id) => openTask(id)}
       />
     </div>
   );

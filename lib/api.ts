@@ -2,6 +2,17 @@ import axios from "axios";
 import { auth } from "./firebase";
 import { toast } from "sonner";
 import { formatErrorRef, requestIdOf } from "@/lib/error-ref";
+import type {
+  TierRefundActionResult,
+  TierRefundConfig,
+  TierRefundConfigPreview,
+  TierRefundConfigUpdate,
+  TierRefundOverview,
+  TierRefundPreview,
+  TierRefundRequest,
+  TierRefundSettleOutcome,
+  TierRefundView,
+} from "@/types/tier-refunds";
 import {
   AdminAuditEntry,
   AdminUserReferrals,
@@ -17,7 +28,15 @@ import {
   IssueCardResult,
   RelinkCardRequest,
   RelinkCardResult,
+  ClearActivationFailurePreview,
+  ClearActivationFailureResult,
+  CardNameRetryConfig,
+  CardNameRetryPreview,
+  UpdateCardNameRetryConfig,
+  CardCountryExceptionChange,
+  CardCountryExceptionState,
   RainRtfStatus,
+  SafeRecoveryAdminUser,
   IssueTierTrialRequest,
   IssueTierTrialResult,
   InternalTeamFeatureKey,
@@ -30,12 +49,18 @@ import {
   TokenLookup,
   KycResetEligibility,
   UserRainSunsetState,
+  SumsubLinkPreview,
+  SumsubLinkResult,
+  WirexRecheckPreview,
+  WirexRecheckResult,
   KycResetResult,
   VirtualAccountOnboardingRetryResult,
   VirtualAccountOnboardingState,
   VirtualAccountProvider,
   VirtualAccountRemovalResult,
   VirtualAccountRemovalState,
+  WirexBankAccountsAdminRefresh,
+  WirexBankAccountsAdminState,
   RecoverAccountResult,
   SuspendAccountResult,
   UnsuspendAccountResult,
@@ -46,6 +71,7 @@ import {
   TwoFactorStatus,
   ReferralReevaluationResult,
   SetTransactionCashbackPercentageResult,
+  TransactionCashbackPercentagePreview,
   SetUserCashbackPercentageResult,
   ReevaluateFailedCashbackResult,
   ActivityResyncResult,
@@ -53,6 +79,10 @@ import {
   PartialRefundRestoreResult,
   PartialRefundVoidedList,
   StuckCashbackList,
+  StuckSendAction,
+  StuckSendList,
+  StuckSendPreview,
+  StuckSendResolveResult,
   WithholdCashbackResult,
   TrialCashbackCorrectionPlan,
   ApplyTrialCashbackTermsResult,
@@ -62,6 +92,34 @@ import {
   TierLockThresholds,
   TierMembershipView,
   TierTrialView,
+  TierBalanceAdminOverview,
+  TierBalanceConfig,
+  TierBalanceConfigPreview,
+  TierBalanceConfigUpdate,
+  TierBalanceReevaluationPreview,
+  TierBalanceRunRequest,
+  TierBalanceRunResult,
+  TierBalanceUserView,
+  CashbackAssetConfigUpdate,
+  CashbackAssetConfigPatch,
+  CashbackAssetOverview,
+  CashbackAssetSaveResult,
+  CashbackAssetPreview,
+  CashbackAssetPoolBuy,
+  CashbackAssetPoolBuyPreview,
+  CashbackAssetConversionPreview,
+  CashbackAssetConversionRequest,
+  CashbackAssetConversionResult,
+  CashbackAssetPoolBuyRequest,
+  CashbackAssetUserView,
+  CashbackBandsConfigUpdate,
+  CashbackBandsOverview,
+  CashbackBandsPreview,
+  CashbackBandsPreviewRequest,
+  CashbackBandsUserView,
+  HoldingCorrectionItemPage,
+  HoldingCorrectionRun,
+  StartHoldingCorrection,
 } from "@/types";
 
 declare module "axios" {
@@ -109,6 +167,17 @@ import type {
   BulkRevokeResult,
   BulkSessionPreview,
 } from "@/types/bulk-session";
+import type {
+  PointsSeasonRunRequest,
+  PointsSeasonRunResult,
+  PointsSeasonStatus,
+} from "@/types/points-program";
+import type {
+  CardSpendBlockList,
+  CardSpendBlockListQuery,
+  ClosureBlockLiftPreview,
+  LiftClosureBlockResult,
+} from "@/types/card-spend-blocks";
 
 const api = axios.create({
   baseURL:
@@ -206,6 +275,13 @@ api.interceptors.response.use(
 export const getUserCard = (userId: string) =>
   api.get(`/admin/v1/users/${userId}/card`);
 
+/**
+ * The names the user's app gives transfer counterparties (their contacts, their
+ * own wallets, Solid's), so the activity tab reads like the user's feed.
+ */
+export const getUserCounterpartyNames = (userId: string) =>
+  api.get<{ data: unknown }>(`/admin/v1/users/${userId}/counterparty-names`);
+
 export const getUserSavings = (userId: string) =>
   api.get(`/admin/v1/users/${userId}/savings`);
 
@@ -242,6 +318,16 @@ export const getCardAuditHistory = (userId: string) =>
  */
 export const getUserRtf = (userId: string) =>
   api.get<{ data: RainRtfStatus }>(`/admin/v1/users/${userId}/rtf`);
+
+/**
+ * Funds in this user's Safe on networks the app does not run on (Plasma), read
+ * live from the chain, with the recoveries the user started from the app.
+ * Read-only: only the user's passkey can move these funds.
+ */
+export const getUserSafeRecovery = (userId: string) =>
+  api.get<{ data: SafeRecoveryAdminUser }>(
+    `/admin/v1/users/${userId}/safe-recovery`,
+  );
 
 /**
  * What the issue-card dialog opens with: the card this user holds today, and
@@ -300,6 +386,75 @@ export const relinkUserCard = (userId: string, request: RelinkCardRequest) =>
     request,
   );
 
+export const getCardCountryException = (userId: string) =>
+  api.get<{ data: CardCountryExceptionState }>(
+    `/admin/v1/users/${userId}/card/country-exception`,
+    { quietErrors: true },
+  );
+
+export const changeCardCountryException = (
+  userId: string,
+  { action, ...input }: CardCountryExceptionChange,
+) =>
+  api.post<{ data: { success: boolean } }>(
+    `/admin/v1/users/${userId}/card/country-exception/${action}`,
+    input,
+  );
+
+/**
+ * Clear the card error a failed issuance left on this user's account, so
+ * their app offers Activate again — for when the issuer has fixed the cause.
+ * Nothing is issued. The admin identity comes from the Firebase token
+ * server-side, never from here.
+ */
+export const clearUserCardActivationFailure = (
+  userId: string,
+  reason: string,
+  previewToken?: string,
+) =>
+  api.post<{ data: ClearActivationFailureResult }>(
+    `/admin/v1/users/${userId}/card/activation-failure/clear`,
+    { reason, ...(previewToken ? { previewToken } : {}) },
+  );
+
+/**
+ * What clearing this user's card error would do, read live: the error with
+ * its diagnostics, and for a Wirex name error whether Wirex's profile now
+ * holds the name (presence only). Changes nothing; its `previewToken` goes
+ * with the clear, which is refused (409) if the error changed since.
+ */
+export const previewClearUserCardActivationFailure = (userId: string) =>
+  api.get<{ data: ClearActivationFailurePreview }>(
+    `/admin/v1/users/${userId}/card/activation-failure/clear-preview`,
+  );
+
+/**
+ * What saving an edit to the card name retry settings would do: each setting
+ * now and after, and the stuck applications whose state it changes.
+ */
+export const previewCardNameRetryConfig = (
+  changes: UpdateCardNameRetryConfig,
+) =>
+  api.post<CardNameRetryPreview>(
+    "/admin/v1/general-config/card-name-retry/preview",
+    changes,
+  );
+
+/**
+ * Save a previewed edit. Refused (409) when the stored settings changed since
+ * the preview; audited with the optional note.
+ */
+export const saveCardNameRetryConfig = (
+  changes: UpdateCardNameRetryConfig,
+  previewToken: string,
+  reason?: string,
+) =>
+  api.patch<CardNameRetryConfig>("/admin/v1/general-config/card-name-retry", {
+    ...changes,
+    previewToken,
+    ...(reason ? { reason } : {}),
+  });
+
 /**
  * Freeze or unfreeze a user's card. The admin identity is taken from the
  * Firebase token server-side — never sent from here — so the audit row and the
@@ -326,6 +481,42 @@ export const setUserCardFreeze = (
 export const unblockCardSpend = (safeAddress: string) =>
   api.post<{ unblocked: boolean }>(
     `/admin/v1/cash-ops/safes/${safeAddress}/unblock`,
+  );
+
+/**
+ * Every card blocked from spending, the ones that need support first. Closed
+ * accounts, whose closure block is expected, only when `includeClosed` is set.
+ */
+export const getCardSpendBlocks = (query: CardSpendBlockListQuery) =>
+  api.get<{ data: CardSpendBlockList }>(`/admin/v1/users/card-spend-blocks`, {
+    params: {
+      ...(query.includeClosed ? { includeClosed: true } : {}),
+      ...(query.windowDays ? { windowDays: query.windowDays } : {}),
+    },
+    // The page shows its own error and a retry, so no second toast.
+    quietErrors: true,
+  });
+
+/**
+ * What lifting this user's leftover closure block would do, and whether it
+ * may. Read-only; the lift re-checks everything.
+ */
+export const getClosureBlockPreview = (userId: string, windowDays?: number) =>
+  api.get<{ data: ClosureBlockLiftPreview }>(
+    `/admin/v1/users/${userId}/card/closure-block`,
+    // The dialog shows its own error and a retry, so no second toast.
+    { params: windowDays ? { windowDays } : {}, quietErrors: true },
+  );
+
+/**
+ * Lift the card-spend block a closure left on an account that is open again.
+ * The admin identity comes from the Firebase token server-side, and the lift
+ * is written to the audit trail and posted to Slack with the reason.
+ */
+export const liftClosureBlock = (userId: string, reason: string) =>
+  api.post<{ data: LiftClosureBlockResult }>(
+    `/admin/v1/users/${userId}/card/closure-block/lift`,
+    { reason },
   );
 
 /**
@@ -433,6 +624,46 @@ export const getTierLockReevaluationPreview = (userId: string) =>
   api.get<{ data: TierLockReevaluationPreview }>(
     `/admin/v1/users/${userId}/tier-lock/reevaluate`,
     { quietErrors: true },
+  );
+
+/** Days of readings the user page asks for: the contract's default window. */
+export const TIER_BALANCE_USER_DAYS = 45;
+
+/**
+ * This user's Hold in Earn route: whether they have access and why, the route
+ * as the app computes it (even without access), their daily readings and
+ * event log, newest first, and the periods the route granted a tier.
+ *
+ * Quiet: a side card on the user page and in the support inbox, which shows
+ * its own state when the read fails (or the backend predates the route).
+ */
+export const getUserTierBalance = (
+  userId: string,
+  days = TIER_BALANCE_USER_DAYS,
+) =>
+  api.get<{ data: TierBalanceUserView }>(
+    `/admin/v1/users/${userId}/tier-balance`,
+    { params: { days }, quietErrors: true },
+  );
+
+/**
+ * What re-evaluating this user's route would do, without doing it: a fresh
+ * chain read of their qualifying Earn balance, and the route before and after.
+ */
+export const getTierBalanceReevaluationPreview = (userId: string) =>
+  api.get<{ data: TierBalanceReevaluationPreview }>(
+    `/admin/v1/users/${userId}/tier-balance/reevaluate`,
+  );
+
+/**
+ * Re-read this user's Earn balance from the chain and apply the route's rules
+ * to it now. The reason is required and lands on the user's audit trail with
+ * the admin's name, which the backend takes from the Firebase token.
+ */
+export const reevaluateTierBalance = (userId: string, reason: string) =>
+  api.post<{ data: TierBalanceReevaluationPreview }>(
+    `/admin/v1/users/${userId}/tier-balance/reevaluate`,
+    { reason },
   );
 
 /**
@@ -561,6 +792,39 @@ export const restorePartialRefundVoidedCashback = (
   );
 
 /**
+ * Cashback a payout marked as sending and stopped on before recording its
+ * transfer, across every user. Read-only.
+ */
+export const getStuckCashbackSends = () =>
+  api.get<{ data: StuckSendList }>("/admin/v1/cashback/stuck-sends");
+
+/**
+ * Check one on chain: the payout wallet's transfers to the user since the
+ * mark, and what Confirm would do. Writes nothing. Its refusals are shown in
+ * the dialog, so they are not also toasted.
+ */
+export const previewStuckCashbackSend = (cashbackId: string) =>
+  api.post<{ data: StuckSendPreview }>(
+    `/admin/v1/cashback/stuck-sends/${cashbackId}/preview`,
+    {},
+    { quietErrors: true },
+  );
+
+/**
+ * Close it as paid, or release it to be paid again, as its check decided. The
+ * server runs the check again and writes only if it still matches
+ * `confirmation`.
+ */
+export const resolveStuckCashbackSend = (
+  cashbackId: string,
+  body: { action: StuckSendAction; confirmation: string; reason?: string },
+) =>
+  api.post<{ data: StuckSendResolveResult }>(
+    `/admin/v1/cashback/stuck-sends/${cashbackId}/resolve`,
+    { ...body, reason: body.reason || undefined },
+  );
+
+/**
  * What putting this user's tier-trial cashback terms back on the purchases made
  * during their trials would change. Read-only.
  */
@@ -636,6 +900,21 @@ export const setTransactionCashbackPercentage = (
   );
 
 /**
+ * What saving a rate on this purchase, or clearing the one it has, would do
+ * under the per-purchase cashback limit: whether it earns on the part the
+ * limit leaves or on all of the purchase. Writes nothing.
+ *
+ * Quiet: the rate dialog works without it, and says so when it fails.
+ */
+export const previewTransactionCashbackPercentage = (transactionId: string) =>
+  api.get<TransactionCashbackPercentagePreview>(
+    `/admin/v1/card-transactions/${encodeURIComponent(
+      transactionId,
+    )}/cashback-percentage/preview`,
+    { quietErrors: true },
+  );
+
+/**
  * Reopen an account its owner closed with the in-app "Delete account".
  *
  * Closure never removed what the account is made of — the passkeys, the Safe
@@ -686,6 +965,55 @@ export const unsuspendUserAccount = (userId: string, reason: string) =>
 export const getUserRainSunset = (userId: string) =>
   api.get<{ data: UserRainSunsetState }>(
     `/admin/v1/users/${userId}/rain-sunset`,
+  );
+
+/**
+ * Preview linking the user's existing Sumsub check to their move to Wirex:
+ * what Sumsub says (read live), what confirming would do, and what blocks it.
+ * Read-only.
+ */
+export const previewSumsubLink = (userId: string) =>
+  api.get<{ data: SumsubLinkPreview }>(
+    `/admin/v1/users/${userId}/sumsub-link`,
+  );
+
+/**
+ * Confirm a preview: link the check, and send an approval to Wirex. Refused
+ * (409) if anything changed since the preview; audited with the reason either
+ * way.
+ */
+export const linkSumsubCheck = (
+  userId: string,
+  previewToken: string,
+  reason: string,
+) =>
+  api.post<{ data: SumsubLinkResult }>(
+    `/admin/v1/users/${userId}/sumsub-link`,
+    { previewToken, reason },
+  );
+
+/**
+ * Preview re-checking the user's Wirex status: what Wirex says now (read
+ * live), what our record says, and what confirming would change. Read-only.
+ */
+export const previewWirexRecheck = (userId: string) =>
+  api.get<{ data: WirexRecheckPreview }>(
+    `/admin/v1/users/${userId}/wirex-recheck`,
+  );
+
+/**
+ * Confirm a Wirex re-check preview: record what Wirex says and tell the user
+ * about a decision. Refused (409) if anything changed since the preview;
+ * audited with the reason either way.
+ */
+export const recheckWirexStatus = (
+  userId: string,
+  previewToken: string,
+  reason: string,
+) =>
+  api.post<{ data: WirexRecheckResult }>(
+    `/admin/v1/users/${userId}/wirex-recheck`,
+    { previewToken, reason },
   );
 
 /**
@@ -760,6 +1088,26 @@ export const removeVirtualAccountData = (
     { provider, reason },
   );
 
+/**
+ * The user's Wirex bank accounts as last read from Wirex, and any rail still
+ * being watched. Read-only; asks Wirex nothing.
+ */
+export const getWirexBankAccounts = (userId: string) =>
+  api.get<{ data: WirexBankAccountsAdminState }>(
+    `/admin/v1/users/${userId}/wirex-bank-accounts`,
+  );
+
+/**
+ * Read the user's Wirex bank accounts from Wirex now. Wirex sends nothing when
+ * an account fails, is blocked or is closed, so this is how a ticket checks.
+ * Changes nothing at Wirex: it never re-opens an account.
+ */
+export const refreshWirexBankAccounts = (userId: string) =>
+  api.post<{ data: WirexBankAccountsAdminRefresh }>(
+    `/admin/v1/users/${userId}/wirex-bank-accounts/refresh`,
+    {},
+  );
+
 /** Every admin action taken on this user, newest first. */
 export const getUserAuditLog = (userId: string) =>
   api.get<{ data: AdminAuditEntry[] }>(`/admin/v1/users/${userId}/audit-log`);
@@ -828,9 +1176,12 @@ export const resetTwoFactor = (userId: string, reason: string) =>
  * out by this call.
  */
 export const bulkSessionPreview = (userIds: string[]) =>
-  api.post<{ data: BulkSessionPreview }>("/admin/v1/security/sessions/preview", {
-    userIds,
-  });
+  api.post<{ data: BulkSessionPreview }>(
+    "/admin/v1/security/sessions/preview",
+    {
+      userIds,
+    },
+  );
 
 /**
  * Revoke every login session for each listed account: their refresh tokens are
@@ -949,8 +1300,7 @@ export const removeUserCardCredit = async (
   body: CardCreditAdjustment,
 ) =>
   unwrapData<AdminCardCredit>(
-    (await api.post(`/admin/v1/users/${userId}/card-credit/remove`, body))
-      .data,
+    (await api.post(`/admin/v1/users/${userId}/card-credit/remove`, body)).data,
   );
 
 /**
@@ -970,7 +1320,10 @@ export const getUserReferralsV4 = async (userId: string) =>
  * Cancel a v4 reward that has not been credited yet (on hold, over the bonus
  * limit, or under review). The reason is required.
  */
-export const cancelReferralV4Reward = async (rewardId: string, reason: string) =>
+export const cancelReferralV4Reward = async (
+  rewardId: string,
+  reason: string,
+) =>
   unwrapData<AdminReferralV4Reward>(
     (
       await api.post(
@@ -1144,24 +1497,25 @@ export const removeInternalTeamMember = (userId: string, reason: string) =>
 
 /**
  * Give an internal team member a feature — the Wirex EUR account, the Credit &
- * Smart spend modes, the new deposit tokens, the AI API, referral v4. Assigning
- * one they already have is a no-op. Audited on the member's profile.
+ * Smart spend modes, the new deposit tokens, the AI API, referral v4, the Hold
+ * in Earn tier route. Assigning one they already have is a no-op. Audited on
+ * the member's profile.
  */
 export const assignInternalTeamFeature = (
   userId: string,
-  feature: InternalTeamFeatureKey
+  feature: InternalTeamFeatureKey,
 ) =>
   api.post<{ data: InternalTeamMember }>(
-    `/admin/v1/internal-team/${userId}/features/${feature}`
+    `/admin/v1/internal-team/${userId}/features/${feature}`,
   );
 
 /** Take a feature off an internal team member. They stay on the team. */
 export const removeInternalTeamFeature = (
   userId: string,
-  feature: InternalTeamFeatureKey
+  feature: InternalTeamFeatureKey,
 ) =>
   api.delete<{ data: InternalTeamMember }>(
-    `/admin/v1/internal-team/${userId}/features/${feature}`
+    `/admin/v1/internal-team/${userId}/features/${feature}`,
   );
 
 /** Put a removed member back on the internal team. */
@@ -1169,6 +1523,189 @@ export const restoreInternalTeamMember = (userId: string, note?: string) =>
   api.post<{ data: InternalTeamMember }>(
     `/admin/v1/internal-team/${userId}/restore`,
     note ? { note } : {},
+  );
+
+// --- Config → Rewards: Hold in Earn route ----------------------------------
+
+/**
+ * The Hold in Earn route's config and where it stands: the last runs, the next
+ * intraday sample, how much history is collected, and how many users each
+ * state holds — everyone measured, and members who actually hold the tier.
+ *
+ * Quiet: the section says so itself when the backend does not serve it yet.
+ */
+export const getTierBalanceOverview = () =>
+  api.get<{ data: TierBalanceAdminOverview }>("/admin/v1/tier-balance", {
+    quietErrors: true,
+  });
+
+/**
+ * What saving these changes would do — the changes, state counts before and
+ * after, the users whose route tier moves, and warnings — without saving.
+ */
+export const previewTierBalanceConfig = (changes: Partial<TierBalanceConfig>) =>
+  api.post<{ data: TierBalanceConfigPreview }>(
+    "/admin/v1/tier-balance/preview",
+    changes,
+  );
+
+/**
+ * Save config changes. Only send what was previewed, with the preview's
+ * `revision` as `expectedRevision`: the server answers 409 when the settings
+ * changed since. The admin identity comes from the Firebase token server-side.
+ */
+export const updateTierBalanceConfig = (body: TierBalanceConfigUpdate) =>
+  api.patch<{ data: TierBalanceAdminOverview }>("/admin/v1/tier-balance", body);
+
+/**
+ * Run a measurement (`sample`, every user for `scope: "full"`) or the daily
+ * evaluation (`evaluate`) now, instead of waiting for the schedule.
+ */
+export const runTierBalance = (body: TierBalanceRunRequest) =>
+  api.post<{ data: TierBalanceRunResult }>("/admin/v1/tier-balance/run", body);
+
+// --- Config → Rewards: Cashback bands (T-284) --------------------------------
+
+/**
+ * The cashback bands' config (with the bands' own tier rates) and where they
+ * stand this month: users and spend counted, users past their band, tagged
+ * team members, grandfathered paid Prime subscriptions. A count the server
+ * could not read is null.
+ *
+ * Quiet: the section says so itself when the backend does not serve it yet.
+ */
+export const getCashbackBandsOverview = () =>
+  api.get<{ data: CashbackBandsOverview }>("/admin/v1/cashback-bands", {
+    quietErrors: true,
+  });
+
+/**
+ * What saving these changes would do — the changes, warnings, and a month of
+ * purchases priced on the caps and on the proposed bands — without saving.
+ * `month` ('YYYY-MM') picks the simulated month; omit it for the server's
+ * default (the last full month).
+ */
+export const previewCashbackBandsConfig = (body: CashbackBandsPreviewRequest) =>
+  api.post<{ data: CashbackBandsPreview }>(
+    "/admin/v1/cashback-bands/preview",
+    body,
+  );
+
+/**
+ * Save config changes. Only send what was previewed, with the preview's
+ * `revision` as `expectedRevision` and its `confirmation`. 409: the settings
+ * changed since, what is sent is not the change that was previewed, or
+ * another save is in progress. 403: the admin account is not active. 503: the
+ * account check failed. The admin identity comes from the Firebase token
+ * server-side.
+ */
+export const updateCashbackBandsConfig = (body: CashbackBandsConfigUpdate) =>
+  api.patch<{ data: CashbackBandsOverview }>("/admin/v1/cashback-bands", body);
+
+/**
+ * This user's band this month: whether they are on the bands and why, their
+ * spend against the tier's limit, the rate they earn now, and the purchases
+ * counted, newest first.
+ *
+ * Quiet: a side card on the user page, which shows its own state when the read
+ * fails (or the backend predates the bands).
+ */
+export const getUserCashbackBands = (userId: string) =>
+  api.get<{ data: CashbackBandsUserView }>(
+    `/admin/v1/cashback-bands/users/${encodeURIComponent(userId)}`,
+    { quietErrors: true },
+  );
+
+// --- Config → Rewards: Cashback asset (T-505) -------------------------------
+
+/**
+ * The cashback asset settings and where they stand: picks per asset, this
+ * month's changes, tagged team members. A count the server could not read is
+ * null.
+ *
+ * Quiet: the section says so itself when the backend does not serve it yet.
+ */
+export const getCashbackAssetOverview = () =>
+  api.get<{ data: CashbackAssetOverview }>("/admin/v1/cashback-asset", {
+    quietErrors: true,
+  });
+
+/**
+ * What saving these changes would do — the field diff, warnings, a $10 split
+ * per asset and the users whose pick is switched off — without saving.
+ */
+export const previewCashbackAssetConfig = (body: CashbackAssetConfigPatch) =>
+  api.post<{ data: CashbackAssetPreview }>(
+    "/admin/v1/cashback-asset/preview",
+    body,
+  );
+
+/**
+ * Save what was previewed, with the preview's `revision` as
+ * `expectedRevision` and its `confirmation`. 409: the settings changed since,
+ * or what is sent is not the change that was previewed. `auditMissing`: saved,
+ * but the audit log row could not be marked applied yet (a periodic server
+ * check settles it from the save's write id).
+ */
+export const updateCashbackAssetConfig = (body: CashbackAssetConfigUpdate) =>
+  api.patch<{ data: CashbackAssetSaveResult }>(
+    "/admin/v1/cashback-asset",
+    body,
+  );
+
+/**
+ * What buying the referral pool's FUSE now would do: the rewards it takes,
+ * the USDC it swaps, the FUSE quoted and anything blocking it. Read-only.
+ */
+export const previewCashbackAssetPoolBuy = () =>
+  api.post<{ data: CashbackAssetPoolBuyPreview }>(
+    "/admin/v1/cashback-asset/pool-buys/preview",
+    {},
+  );
+
+/**
+ * Buy what the preview showed. 409: what the pool is owed or the payout
+ * wallet holds changed since, or a buy is already running. Answers with the
+ * buy as started; the swap goes on server-side and the overview follows it.
+ */
+export const buyCashbackAssetPoolFuse = (body: CashbackAssetPoolBuyRequest) =>
+  api.post<{ data: CashbackAssetPoolBuy }>(
+    "/admin/v1/cashback-asset/pool-buys",
+    body,
+  );
+
+/**
+ * What converting rewards owed in a token their asset no longer pays to the
+ * one it pays now (FUSE to soFUSE) would do. Read-only.
+ */
+export const previewCashbackAssetConversion = () =>
+  api.post<{ data: CashbackAssetConversionPreview }>(
+    "/admin/v1/cashback-asset/conversions/preview",
+    {},
+  );
+
+/**
+ * Convert what the preview showed. 409: a reward was claimed, priced or
+ * added since, or the vault's rate moved: preview again.
+ */
+export const convertCashbackAssetRewards = (
+  body: CashbackAssetConversionRequest,
+) =>
+  api.post<{ data: CashbackAssetConversionResult }>(
+    "/admin/v1/cashback-asset/conversions",
+    body,
+  );
+
+/**
+ * One user's cashback asset: whether they have the picker and why, what they
+ * are paid in, their picks and the month's change allowance.
+ *
+ * Quiet: a side card on the user page, which shows its own state.
+ */
+export const getUserCashbackAsset = (userId: string) =>
+  api.get<{ data: CashbackAssetUserView }>(
+    `/admin/v1/cashback-asset/users/${encodeURIComponent(userId)}`,
+    { quietErrors: true },
   );
 
 // --- Config → Countries ----------------------------------------------------
@@ -1232,6 +1769,28 @@ export const getTierRecipients = (tier: number) =>
 export const sendTierEmail = (tier: number, templateId: number) =>
   api.post(`/admin/v1/points/send-tier-email`, { tier, templateId });
 
+/**
+ * Where Points Season 2 stands: live or scheduled, the first balance day,
+ * points awarded so far and the known open items. Read quietly — the panel
+ * shows its own state when it fails, including on a backend without it.
+ */
+export const getPointsSeasonStatus = async () =>
+  unwrapData<PointsSeasonStatus>(
+    (
+      await api.get("/admin/v1/points/season/status", { quietErrors: true })
+    ).data,
+  );
+
+/**
+ * Preview (`dryRun: true`) or run one Season 2 job: a day of balance points,
+ * an activity catch-up, or Season 1 missed holding points. A refusal is shown
+ * by the global error toast with the backend's reason.
+ */
+export const runPointsSeasonJob = async (request: PointsSeasonRunRequest) =>
+  unwrapData<PointsSeasonRunResult>(
+    (await api.post("/admin/v1/points/season/run", request)).data,
+  );
+
 export const getLatestCohortSnapshots = () =>
   api.get("/admin/v1/cohort-snapshots/latest");
 
@@ -1241,4 +1800,161 @@ export const getCohortEmails = (cohortId: string) =>
 export const triggerCohortSnapshots = () =>
   api.post("/admin/v1/cohort-snapshots/trigger");
 
+// --- Tier refunds (T-453) ---------------------------------------------------
+//
+// Refund a paid Prime/Ultra membership in USDC from the Tier Refund Payout
+// Wallet. The admin named on every refund comes from the Firebase token,
+// verified again by accounts-service, never from these bodies.
+
+/** Settings, the payout wallet, and the refunds open and recent. */
+export const getTierRefundsOverview = () =>
+  api.get<{ data: TierRefundOverview }>("/admin/v1/tier-refunds");
+
+/** What saving these settings would do, without saving. */
+export const previewTierRefundConfig = (changes: Partial<TierRefundConfig>) =>
+  api.post<{ data: TierRefundConfigPreview }>(
+    "/admin/v1/tier-refunds/config/preview",
+    changes,
+  );
+
+/**
+ * Save settings after their preview was confirmed. Only send what was
+ * previewed, with the preview's `revision` as `expectedRevision`: the server
+ * answers 409 when the settings changed since.
+ */
+export const updateTierRefundConfig = (body: TierRefundConfigUpdate) =>
+  api.patch<{ data: TierRefundOverview }>(
+    "/admin/v1/tier-refunds/config",
+    body,
+  );
+
+/**
+ * A second team member applies a settings change waiting for approval (one
+ * that loosens the rules). Refused to the admin who asked for it.
+ */
+export const approveTierRefundConfig = (requestId: string) =>
+  api.post<{ data: TierRefundOverview }>(
+    `/admin/v1/tier-refunds/config/requests/${requestId}/approve`,
+  );
+
+/** Reject, or withdraw, a settings change waiting for approval. */
+export const rejectTierRefundConfig = (requestId: string, reason?: string) =>
+  api.post<{ data: TierRefundOverview }>(
+    `/admin/v1/tier-refunds/config/requests/${requestId}/reject`,
+    reason ? { reason } : {},
+  );
+
+/** What refunding this user's paid membership would mean. Read-only. */
+export const getTierRefundPreview = (userId: string) =>
+  api.get<{ data: TierRefundPreview }>(
+    `/admin/v1/tier-refunds/users/${userId}/preview`,
+  );
+
+/** Every refund this user has had. */
+export const getUserTierRefunds = (userId: string) =>
+  api.get<{ data: TierRefundView[] }>(`/admin/v1/tier-refunds/users/${userId}`);
+
+/**
+ * Ask for a refund, confirmed from the preview (its `revision`). Sent at once
+ * unless a second team member must approve it.
+ */
+export const requestTierRefund = (userId: string, body: TierRefundRequest) =>
+  api.post<{ data: TierRefundActionResult }>(
+    `/admin/v1/tier-refunds/users/${userId}`,
+    body,
+  );
+
+/**
+ * A second team member approves a refund waiting for one; it is sent. Names
+ * the approval round they were shown: a refund that came back for approval
+ * since is refused, so it is checked again as it is now.
+ */
+export const approveTierRefund = (
+  refundId: string,
+  expectedApprovalRound: number,
+) =>
+  api.post<{ data: TierRefundActionResult }>(
+    `/admin/v1/tier-refunds/${refundId}/approve`,
+    { expectedApprovalRound },
+  );
+
+/** Reject (or withdraw) a refund not yet sent. */
+export const rejectTierRefund = (refundId: string, reason: string) =>
+  api.post<{ data: TierRefundActionResult }>(
+    `/admin/v1/tier-refunds/${refundId}/reject`,
+    { reason },
+  );
+
+/**
+ * Send an approved refund still waiting, or a failed one again.
+ * `checkedTxHashes`: for one whose transfer failed on readings alone, the
+ * transfers the team member checked on the explorer and found did not pay
+ * the user. The server refuses it if the refund's transfers are others.
+ */
+export const retryTierRefund = (refundId: string, checkedTxHashes?: string[]) =>
+  api.post<{ data: TierRefundActionResult }>(
+    `/admin/v1/tier-refunds/${refundId}/retry`,
+    checkedTxHashes
+      ? { confirmNotPaid: true, checkedTxHashes }
+      : { confirmNotPaid: false },
+  );
+
+/**
+ * Settle as paid a refund whose transfer went out but whose membership could
+ * not be ended for it: end the membership for it, or keep it. Nothing is sent.
+ */
+export const settleTierRefundPaid = (
+  refundId: string,
+  outcome: TierRefundSettleOutcome,
+  note: string,
+  /** Ending the membership: the period start the team member checked. */
+  expectedPeriodStart?: string,
+) =>
+  api.post<{ data: TierRefundActionResult }>(
+    `/admin/v1/tier-refunds/${refundId}/settle-paid`,
+    outcome === "ended_membership"
+      ? { outcome, note, expectedPeriodStart }
+      : { outcome, note },
+  );
+
 export default api;
+
+// --- Config → Rewards: Holding points correction ---------------------------
+
+const HOLDING_CORRECTIONS = "/admin/v1/points/holding-corrections";
+
+/** Recent holding points corrections, newest first. */
+export const listHoldingCorrections = () =>
+  api.get<{ data: HoldingCorrectionRun[] }>(HOLDING_CORRECTIONS);
+
+export const getHoldingCorrection = (runId: string) =>
+  api.get<{ data: HoldingCorrectionRun }>(`${HOLDING_CORRECTIONS}/${runId}`);
+
+/** The awards a correction found short, most points first. */
+export const getHoldingCorrectionItems = (
+  runId: string,
+  params: { page: number; pageSize: number },
+) =>
+  api.get<{ data: HoldingCorrectionItemPage }>(
+    `${HOLDING_CORRECTIONS}/${runId}/items`,
+    { params },
+  );
+
+/**
+ * Start a preview: what holding awards paid in the window fell short. Runs in
+ * the background and credits nothing; poll the run.
+ */
+export const startHoldingCorrection = (body: StartHoldingCorrection) =>
+  api.post<{ data: HoldingCorrectionRun }>(
+    `${HOLDING_CORRECTIONS}/preview`,
+    body,
+  );
+
+/**
+ * Credit a ready preview, each award at most once. The admin identity comes
+ * from the Firebase token server-side.
+ */
+export const confirmHoldingCorrection = (runId: string) =>
+  api.post<{ data: HoldingCorrectionRun }>(
+    `${HOLDING_CORRECTIONS}/${runId}/confirm`,
+  );

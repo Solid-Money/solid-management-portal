@@ -1,7 +1,15 @@
 "use client";
 
+import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, KeyRound, Loader2, Lock, RefreshCw } from "lucide-react";
+import {
+  ExternalLink,
+  KeyRound,
+  Loader2,
+  Lock,
+  RefreshCw,
+  RotateCcw,
+} from "lucide-react";
 
 import { getUserTierMembership } from "@/lib/api";
 import { formatDateTime } from "@/lib/utils";
@@ -12,8 +20,18 @@ import {
   TierSubscriptionView,
 } from "@/types";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import ReevaluateTierLockDialog from "@/components/user/reevaluate-tier-lock-dialog";
+import RefundTierMembershipDialog from "@/components/user/refund-tier-membership-dialog";
+import UserTierRefunds from "@/components/tier-refunds/user-tier-refunds";
+
+/** Memberships a refund can end: open ones, whose tier may still be running. */
+const REFUNDABLE_STATUSES: TierSubscriptionStatus[] = [
+  "active",
+  "past_due",
+  "cancelled",
+];
 
 const TIER_VARIANT: Record<string, "info" | "success"> = {
   prime: "info",
@@ -25,13 +43,16 @@ const TIER_VARIANT: Record<string, "info" | "success"> = {
  *
  * `cancelled` and `past_due` both still grant the tier, which is the part that
  * surprises people — so they are labelled by what they mean for the user rather
- * than by the enum value.
+ * than by the enum value. `replaced` is neutral: the user upgraded, and the
+ * membership that replaced it is the one that bills now.
  */
 const STATUS_LABEL: Record<TierSubscriptionStatus, string> = {
   active: "Active",
   past_due: "Payment failed — in grace",
   cancelled: "Ends at period end",
   expired: "Ended",
+  replaced: "Replaced by upgrade",
+  refunded: "Refunded — ended",
 };
 
 const STATUS_VARIANT: Record<
@@ -42,7 +63,31 @@ const STATUS_VARIANT: Record<
   past_due: "warning",
   cancelled: "muted",
   expired: "destructive",
+  replaced: "muted",
+  refunded: "muted",
 };
+
+/**
+ * What the membership costs: "$199/yr", or "First year $159, then $199/yr"
+ * when the first year was sold at a different (sale) price.
+ */
+function priceLabel(subscription: TierSubscriptionView): string {
+  return subscription.introPriceUsd
+    ? `First year $${subscription.introPriceUsd}, then $${subscription.priceUsd}/yr`
+    : `$${subscription.priceUsd}/yr`;
+}
+
+/** "Replaced <when> by ultra", or null when it was not replaced. */
+function replacedLabel(
+  subscription: TierSubscriptionView,
+  replacementTier?: string,
+): string | null {
+  if (!subscription.replacedAt) return null;
+  const when = formatDateTime(subscription.replacedAt);
+  return replacementTier
+    ? `Replaced ${when} by ${replacementTier}`
+    : `Replaced ${when}`;
+}
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
@@ -97,20 +142,35 @@ const formatFuse = (amount: number) =>
   `${amount.toLocaleString("en-US", { maximumFractionDigits: 0 })} FUSE`;
 
 /** One past membership, for the history list. */
-function SubscriptionRow({ subscription }: { subscription: TierSubscriptionView }) {
+function SubscriptionRow({
+  subscription,
+  replacementTier,
+}: {
+  subscription: TierSubscriptionView;
+  /** The tier of the membership that replaced this one, when known. */
+  replacementTier?: string;
+}) {
+  const replaced = replacedLabel(subscription, replacementTier);
   return (
     <li className="flex flex-wrap items-baseline gap-x-2 gap-y-1 border-t border-gray-100 py-2 text-xs">
       <Badge variant={TIER_VARIANT[subscription.tier] ?? "muted"}>
         {subscription.tier}
       </Badge>
-      <Badge variant={STATUS_VARIANT[subscription.status]}>
-        {STATUS_LABEL[subscription.status]}
+      <Badge variant={STATUS_VARIANT[subscription.status] ?? "muted"}>
+        {STATUS_LABEL[subscription.status] ?? subscription.status}
       </Badge>
-      <span className="text-gray-900">${subscription.priceUsd}/yr</span>
+      <span className="text-gray-900">{priceLabel(subscription)}</span>
       <span className="text-gray-500">
         {formatDateTime(subscription.currentPeriodStart)} →{" "}
         {formatDateTime(subscription.currentPeriodEnd)}
       </span>
+      {replaced && <span className="text-gray-500">{replaced}</span>}
+      {subscription.refund && (
+        <span className="text-gray-500">
+          ${subscription.refund.amountUsd} refunded{" "}
+          {formatDateTime(subscription.refund.refundedAt)}
+        </span>
+      )}
       {subscription.failedAttempts > 0 && (
         <span className="text-amber-700">
           {subscription.failedAttempts} failed charge
@@ -140,6 +200,16 @@ export default function UserTierMembershipCard({
 }: {
   userId: string;
 }) {
+  const [refundOpen, setRefundOpen] = useState(false);
+  const refundButtonRef = useRef<HTMLButtonElement>(null);
+  const titleRef = useRef<HTMLDivElement>(null);
+  // Where focus returns when the refund dialog closes: the Refund button while
+  // it is still there and usable, else the card's title, which stays mounted
+  // whatever the refund did to the membership.
+  const refundFocusTarget = (): HTMLElement | null => {
+    const button = refundButtonRef.current;
+    return button?.isConnected && !button.disabled ? button : titleRef.current;
+  };
   const { data, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ["user-tier-membership", userId],
     queryFn: async () => {
@@ -153,11 +223,22 @@ export default function UserTierMembershipCard({
   const state = membership?.state;
   const subscription = state?.subscription;
   const lock = state?.lock;
+  // Every membership's tier by id, so a replaced one can name the tier it was
+  // upgraded to.
+  const replacementTiers = new Map<string, string>(
+    [...(membership?.history ?? []), ...(subscription ? [subscription] : [])].map(
+      (row) => [row.id, row.tier],
+    ),
+  );
 
   return (
     <Card className="@container">
       <CardHeader className="flex flex-row items-center justify-between space-y-0">
-        <CardTitle className="flex items-center gap-2">
+        <CardTitle
+          ref={titleRef}
+          tabIndex={-1}
+          className="flex items-center gap-2 outline-none"
+        >
           <KeyRound className="h-4 w-4 text-emerald-600" />
           Tier membership
         </CardTitle>
@@ -180,9 +261,14 @@ export default function UserTierMembershipCard({
             Reading the chain…
           </div>
         ) : isError || !state ? (
-          <p className="text-sm text-gray-500">
-            Could not read this user&apos;s membership.
-          </p>
+          <div className="space-y-4">
+            <p className="text-sm text-gray-500">
+              Could not read this user&apos;s membership.
+            </p>
+            {/* Its own query: the refund history and its Retry stay up when
+                only the membership read failed. */}
+            <UserTierRefunds userId={userId} />
+          </div>
         ) : (
           <div className="space-y-4">
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 @lg:grid-cols-4">
@@ -250,15 +336,31 @@ export default function UserTierMembershipCard({
 
             {subscription ? (
               <div className="rounded-md border border-gray-200 p-3">
-                <div className="mb-2 flex items-center gap-2 text-sm font-medium text-gray-900">
-                  Paid membership
-                  <Badge variant={STATUS_VARIANT[subscription.status]}>
-                    {STATUS_LABEL[subscription.status]}
-                  </Badge>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-medium text-gray-900">
+                    Paid membership
+                    <Badge
+                      variant={STATUS_VARIANT[subscription.status] ?? "muted"}
+                    >
+                      {STATUS_LABEL[subscription.status] ?? subscription.status}
+                    </Badge>
+                  </div>
+                  {REFUNDABLE_STATUSES.includes(subscription.status) && (
+                    <Button
+                      ref={refundButtonRef}
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setRefundOpen(true)}
+                      className="cursor-pointer text-red-700 hover:text-red-800"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Refund
+                    </Button>
+                  )}
                 </div>
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-3 @lg:grid-cols-4">
                   <Stat label="Tier" value={subscription.tier} />
-                  <Stat label="Price" value={`$${subscription.priceUsd}/yr`} />
+                  <Stat label="Price" value={priceLabel(subscription)} />
                   <Stat
                     label="Paid through"
                     value={formatDateTime(subscription.currentPeriodEnd)}
@@ -280,6 +382,14 @@ export default function UserTierMembershipCard({
                     }
                   />
                 </dl>
+                {subscription.replacedAt && (
+                  <p className="mt-2 text-xs text-gray-600">
+                    {`${replacedLabel(
+                      subscription,
+                      replacementTiers.get(subscription.replacedBy ?? ""),
+                    )}.`}
+                  </p>
+                )}
                 {subscription.funding && (
                   <FundingNote funding={subscription.funding} />
                 )}
@@ -296,6 +406,8 @@ export default function UserTierMembershipCard({
               <p className="text-sm text-gray-500">No paid membership.</p>
             )}
 
+            <UserTierRefunds userId={userId} />
+
             {membership && membership.history.length > 0 && (
               <div>
                 <h4 className="mb-1 text-xs font-medium uppercase text-gray-500">
@@ -303,13 +415,28 @@ export default function UserTierMembershipCard({
                 </h4>
                 <ul>
                   {membership.history.map((row) => (
-                    <SubscriptionRow key={row.id} subscription={row} />
+                    <SubscriptionRow
+                      key={row.id}
+                      subscription={row}
+                      replacementTier={replacementTiers.get(
+                        row.replacedBy ?? "",
+                      )}
+                    />
                   ))}
                 </ul>
               </div>
             )}
           </div>
         )}
+        {/* Outside every branch above, so the result view stays up until
+            Done, even when the refund ends the membership and the card's
+            refresh comes back empty or fails. */}
+        <RefundTierMembershipDialog
+          userId={userId}
+          open={refundOpen}
+          onOpenChange={setRefundOpen}
+          returnFocusTo={refundFocusTarget}
+        />
       </CardContent>
     </Card>
   );

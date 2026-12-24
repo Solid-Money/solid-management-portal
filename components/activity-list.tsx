@@ -6,11 +6,15 @@ import { groupTransactionsByTime, ActivityGroup, TimeGroupHeaderData, cn } from 
 import { ActivityItem } from "./activity/activity-item";
 import { ActivityGroupHeader } from "./activity/activity-group-header";
 import { Filter, ChevronDown, Check } from "lucide-react";
+import { CounterpartyNames } from "@/lib/transfer-presentation";
 
 export default function ActivityList({
   activities,
+  counterpartyNames,
 }: {
   activities: Activity[];
+  /** How the user's app names counterparties ("Sent to Alice"); short addresses without it. */
+  counterpartyNames?: CounterpartyNames;
 }) {
   const [showStuck, setShowStuck] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -149,6 +153,7 @@ export default function ActivityList({
                     activity={activity}
                     isFirst={isFirstInGroup}
                     isLast={isLastInGroup}
+                    counterpartyNames={counterpartyNames}
                   />
                 </div>
               );

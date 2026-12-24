@@ -4,6 +4,7 @@ import React from "react";
 import { Activity, getTransactionCategory, TRANSACTION_DETAILS, TransactionStatus, TransactionDirection, TransactionType } from "@/types";
 import { cn, formatNumber, tokenFractionDigits } from "@/lib/utils";
 import {
+  CounterpartyNames,
   getTransferCategory,
   getTransferSummary,
   getTransferTitle,
@@ -15,12 +16,15 @@ interface ActivityItemProps {
   activity: Activity;
   isFirst?: boolean;
   isLast?: boolean;
+  /** How the user's app names counterparties, so the title reads as theirs does. */
+  counterpartyNames?: CounterpartyNames;
 }
 
 export const ActivityItem = ({
   activity,
   isFirst,
   isLast,
+  counterpartyNames,
 }: ActivityItemProps) => {
   const {
     title,
@@ -80,7 +84,7 @@ export const ActivityItem = ({
     transactionType === TransactionType.SEND ||
     transactionType === TransactionType.RECEIVE;
   const displayTitle =
-    (isTransfer ? getTransferTitle(activity) : undefined) ||
+    (isTransfer ? getTransferTitle(activity, counterpartyNames) : undefined) ||
     shortTitle ||
     title ||
     type;

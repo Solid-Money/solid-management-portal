@@ -1,6 +1,7 @@
 import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { Activity, TransactionStatus } from "@/types";
+import { foldDepositSiblings } from "@/lib/deposit-siblings";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -27,6 +28,7 @@ const TOKEN_FRACTION_DIGITS: Record<string, number> = {
   WBTC: 8,
   CBBTC: 8,
   BTC: 8,
+  SOBTC: 8,
   // ETH in each of the forms a deposit arrives or is saved as, and the assets
   // priced like it.
   ETH: 6,
@@ -152,6 +154,15 @@ export function getExplorerTxUrl(
   return `${base}/tx/${hash}`;
 }
 
+/** An address on its chain's explorer. No chain, or an unknown one, reads as Fuse. */
+export function getExplorerAddressUrl(
+  address: string,
+  chainId: number | null | undefined
+): string {
+  const base = EXPLORER_URLS[chainId ?? 122] ?? EXPLORER_URLS[122];
+  return `${base}/address/${address}`;
+}
+
 /**
  * A date and time in en-US, for the same reason as {@link formatUsd}: a
  * timestamp that reads `9/8/2026` for one operator and `08/09/2026` for another
@@ -235,9 +246,10 @@ export const groupTransactionsByTime = (
   transactions: Activity[],
   showStuck: boolean = false
 ): TimeGroup[] => {
+  // The user view shows each deposit once, as the customer's app does.
   const filteredTransactions = showStuck
     ? transactions
-    : transactions.filter((tx) => {
+    : foldDepositSiblings(transactions).filter((tx) => {
         const isPending = tx.status === TransactionStatus.PENDING;
         const isCancelled = tx.status === TransactionStatus.CANCELLED;
         const isFailed = tx.status === TransactionStatus.FAILED;

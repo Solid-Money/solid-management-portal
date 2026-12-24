@@ -13,7 +13,7 @@ import {
   subscribeLiveStatus,
   type LiveStatus,
 } from "@/lib/realtime";
-import { notifySupportAgent, playSupportChime } from "@/lib/support-alerts";
+import { notifySupportAgent } from "@/lib/support-alerts";
 
 /** Card views re-read once a burst of changes settles, not once per change. */
 const REFRESH_DEBOUNCE_MS = 1_500;
@@ -120,6 +120,8 @@ export function useLiveCardTransactions(enabled: boolean): void {
       void queryClient.invalidateQueries({ queryKey: ["tasks", "marketing"] });
       for (const id of changedTasks) {
         void queryClient.invalidateQueries({ queryKey: ["tasks", "task", id] });
+        // Claude's jobs on it (the chip in its drawer) move with the task.
+        void queryClient.invalidateQueries({ queryKey: ["tasks", "claude-jobs", id] });
       }
       changedTasks.clear();
     };
@@ -155,7 +157,6 @@ export function useLiveCardTransactions(enabled: boolean): void {
       changedConversations.add(change.conversationId);
       scheduleSupportRefresh();
       if (change.reason === "handoff" || change.reason === "ai_draft" || change.urgent) {
-        playSupportChime();
         notifySupportAgent({
           title: change.urgent ? "Urgent support case" : "A case needs a human",
           body: change.reason === "ai_draft" ? "Solid AI drafted a reply to review." : "Open the inbox to pick it up.",

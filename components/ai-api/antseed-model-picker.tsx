@@ -26,34 +26,53 @@ export interface AntseedPick {
   name: string;
   /** Our prices at the chosen multiple, or null to leave the row's as they are. */
   prices: { input: string; output: string; cachedInput: string } | null;
+  /** The multiple to keep pricing it at as AntSeed's rates move, or null to keep the prices as typed. */
+  followMarkup: string | null;
 }
 
 /** The gateway routes a request naming only a model to the cheapest trusted seller. */
 const CHEAPEST = "cheapest";
 
+/** The multiple the picker starts at when the API has no default markup. */
 const DEFAULT_MULTIPLE = "4";
 
 /**
  * AntSeed's models, to fill a row's gateway model from and price it as a
  * multiple of what a seller charges. The rates are AntSeed's now; they move as
- * sellers come and go, so prices are set once here and stay as typed.
+ * sellers come and go, so prices set here stay as typed unless the row is
+ * also set to keep following AntSeed at that multiple.
+ *
+ * `defaultMultiple` is the default markup, where the API has one: the picker
+ * starts at it, and a row kept at it follows the default (see `applyPick`).
  */
 export function AntseedModelPicker({
   open,
   onOpenChange,
   onPick,
+  defaultMultiple,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onPick: (pick: AntseedPick) => void;
+  defaultMultiple?: string;
 }) {
   const { data, isLoading, isError, isFetching, refetch } =
     useAiApiUpstreamModels(open);
+  const startMultiple = defaultMultiple ?? DEFAULT_MULTIPLE;
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [seller, setSeller] = useState(CHEAPEST);
-  const [multiple, setMultiple] = useState(DEFAULT_MULTIPLE);
+  const [multiple, setMultiple] = useState(startMultiple);
   const [setPrices, setSetPrices] = useState(true);
+  const [follow, setFollow] = useState(false);
+  // The picker stays mounted while closed, so the default may have moved since
+  // the multiple was last set: start each opening at the default as it is
+  // now, and leave what the admin types alone while it stays open.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setMultiple(startMultiple);
+  }
 
   // Only models a seller prices: the backend leaves out the rest, and the rows
   // below read the cheapest offer, so none must slip through without one.
@@ -83,13 +102,18 @@ export function AntseedModelPicker({
   const times = Number(multiple);
   const multipleValid =
     multiple.trim() !== "" && Number.isFinite(times) && times > 0;
+  // Following AntSeed takes the markup the settings take: 1× to 50×.
+  const following = setPrices && follow;
+  const followValid =
+    !following || (multipleValid && times >= 1 && times <= 50);
 
   const reset = () => {
     setSearch("");
     setSelectedId(null);
     setSeller(CHEAPEST);
-    setMultiple(DEFAULT_MULTIPLE);
+    setMultiple(startMultiple);
     setSetPrices(true);
+    setFollow(false);
   };
 
   const choose = (model: AiApiUpstreamModel) => {
@@ -98,7 +122,9 @@ export function AntseedModelPicker({
   };
 
   const apply = () => {
-    if (!selected || !offer || (setPrices && !multipleValid)) return;
+    if (!selected || !offer || (setPrices && !multipleValid) || !followValid) {
+      return;
+    }
     onPick({
       upstreamModel:
         seller === CHEAPEST
@@ -116,6 +142,7 @@ export function AntseedModelPicker({
                 : scaledPrice(offer.cachedInputUsdPerMTok, times),
           }
         : null,
+      followMarkup: setPrices && follow ? multiple.trim() : null,
     });
     onOpenChange(false);
     reset();
@@ -281,10 +308,38 @@ export function AntseedModelPicker({
                 </span>
               ) : null}
             </div>
+            <label className="flex cursor-pointer items-center gap-2 text-sm">
+              <Checkbox
+                checked={setPrices && follow}
+                disabled={!setPrices}
+                onCheckedChange={(checked) => setFollow(checked === true)}
+              />
+              Keep it at this multiple as AntSeed&apos;s rates move
+            </label>
+            {following &&
+            followValid &&
+            defaultMultiple !== undefined &&
+            times === Number(defaultMultiple) ? (
+              <p className="text-xs text-gray-500">
+                That&apos;s the default markup, so the model follows the default:
+                its price moves when the default does.
+              </p>
+            ) : null}
+            {!followValid ? (
+              <p className="text-xs text-red-600">
+                To keep following AntSeed, the multiple must be 1× to 50×.
+              </p>
+            ) : null}
             <p className="text-xs text-gray-500">
               Cashback is paid on what users pay, so below 2× every dollar of
               usage under the cap loses money. Cache-write prices aren&apos;t
-              listed by AntSeed and stay as typed.
+              listed by AntSeed and stay as typed. Kept at a multiple, the
+              price follows{" "}
+              {seller === CHEAPEST
+                ? "the typical seller's rate rather than the cheapest one above"
+                : "this pinned seller's own rate"}
+              , and the prices filled in now apply only until AntSeed&apos;s
+              rates are first read.
             </p>
           </div>
         ) : null}
@@ -302,7 +357,12 @@ export function AntseedModelPicker({
           </Button>
           <Button
             onClick={apply}
-            disabled={!selected || !offer || (setPrices && !multipleValid)}
+            disabled={
+              !selected ||
+              !offer ||
+              (setPrices && !multipleValid) ||
+              !followValid
+            }
             className="cursor-pointer"
           >
             Use this model

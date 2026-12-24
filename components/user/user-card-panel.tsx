@@ -1,11 +1,25 @@
 "use client";
 
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Ban, CreditCard, Loader2, Snowflake } from "lucide-react";
+import {
+  AlertTriangle,
+  Ban,
+  CreditCard,
+  Loader2,
+  ShieldCheck,
+  Snowflake,
+} from "lucide-react";
 
 import { getCardAuditHistory } from "@/lib/api";
 import { formatCurrency } from "@/lib/utils";
 import {
+  describeFailureSource,
+  describeRetryAt,
+  NAME_RETRY_STATES,
+} from "@/lib/card-name-retry";
+import {
+  CardActivationFailure,
   CardAuditAction,
   CardAuditEntry,
   CardCurrencyAmount,
@@ -14,6 +28,7 @@ import {
   WirexSpendContext,
 } from "@/types";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardAction,
@@ -25,7 +40,10 @@ import { CopyableValue } from "@/components/ui/copy-button";
 import FreezeCardDialog from "@/components/user/freeze-card-dialog";
 import IssueCardDialog from "@/components/user/issue-card-dialog";
 import RelinkCardDialog from "@/components/user/relink-card-dialog";
+import CardCountryException from "@/components/user/card-country-exception";
+import ClearActivationFailureDialog from "@/components/user/clear-activation-failure-dialog";
 import UnblockCardSpendDialog from "@/components/user/unblock-card-spend-dialog";
+import LiftClosureBlockDialog from "@/components/user/lift-closure-block-dialog";
 import CardHoldsSection from "@/components/user/card-holds-section";
 import CardUncollectedSection from "@/components/user/card-uncollected-section";
 
@@ -216,22 +234,28 @@ function WirexSpendBreakdown({ card }: { card: UserCardOverview }) {
  *
  * Shown on its own, not only inside the spending-power breakdown. The block
  * is not chain state, so it has to be visible even when the chain read failed
- * and that panel is empty. A closure block gets no button: recovering the
- * account is what lifts it, and lifting it here would let a closed account
- * spend.
+ * and that panel is empty. A closure block on a closed account gets no button:
+ * recovering the account is what lifts it, and lifting it here would let a
+ * closed account spend. A closure block on an account that is open again is a
+ * leftover — recovery refuses an open account — so it gets its own lift, which
+ * previews the server's checks before it writes.
  */
 function SpendBlockNotice({
   userId,
   username,
   block,
+  onLift,
 }: {
   userId: string;
   username: string;
   block?: CardSpendBlock;
+  /** Opens the lift dialog, which the panel owns so it outlives this notice. */
+  onLift: () => void;
 }) {
   if (!block?.blocked) return null;
 
   const { safeAddress } = block;
+  const leftover = block.accountClosure && block.closureLeftover === true;
 
   return (
     <div className="space-y-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800">
@@ -239,16 +263,26 @@ function SpendBlockNotice({
         <div className="space-y-1">
           <p className="flex items-center gap-1.5 font-medium">
             <Ban className="h-3.5 w-3.5" />
-            {block.accountClosure
-              ? "Card spending blocked: account closed"
-              : "Card spending blocked: arrears"}
+            {leftover
+              ? "Card spending blocked: leftover from an account closure"
+              : block.accountClosure
+                ? "Card spending blocked: account closed"
+                : "Card spending blocked: arrears"}
           </p>
           <p>
-            {block.accountClosure
-              ? "Closing the account set this block. Recovering the account lifts it. It cannot be unblocked here."
-              : "A sweep failed after Wirex settled, so we never collected the spend. Every new tap is declined until this is lifted."}
+            {leftover
+              ? "The account was closed and later reopened without lifting this block, so every payment is declined although the account is open. Recover account cannot lift it, because the account is not closed. Preview the lift to check it is safe, then confirm."
+              : block.accountClosure
+                ? "Closing the account set this block. Recovering the account lifts it. It cannot be unblocked here."
+                : "A sweep failed after Wirex settled, so we never collected the spend. Every new tap is declined until this is lifted."}
           </p>
         </div>
+        {leftover && (
+          <Button size="sm" onClick={onLift} className="cursor-pointer">
+            <ShieldCheck className="h-4 w-4" />
+            Preview lift
+          </Button>
+        )}
         {!block.accountClosure && safeAddress && (
           <UnblockCardSpendDialog
             userId={userId}
@@ -292,6 +326,118 @@ function FreezeExplanation({ card }: { card: UserCardOverview }) {
   );
 }
 
+/**
+ * The card error the cardholder's app is showing instead of their card, and
+ * the way to clear it once its cause is fixed.
+ *
+ * Shown because it is the answer to "why does this user have no card", and
+ * because for the errors that hide the Activate button nothing else brings it
+ * back: the cardholder cannot retry until it is cleared here.
+ */
+function ActivationFailureNotice({
+  userId,
+  username,
+  failure,
+}: {
+  userId: string;
+  username: string;
+  failure?: CardActivationFailure;
+}) {
+  if (!failure) return null;
+
+  return (
+    <div
+      className={`space-y-2 rounded-md border p-3 text-xs ${
+        failure.terminal
+          ? "border-red-200 bg-red-50 text-red-800"
+          : "border-amber-200 bg-amber-50 text-amber-800"
+      }`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="space-y-1">
+          <p className="flex items-center gap-1.5 font-medium">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            Last card attempt failed: {failure.reason}
+          </p>
+          <p>
+            {failure.terminal
+              ? "The app hides the Activate button for this error, so the customer cannot try again until it is cleared. Clear it once the cause is fixed."
+              : "The customer can still tap Activate and try again in the app."}
+          </p>
+        </div>
+        <ClearActivationFailureDialog
+          userId={userId}
+          username={username}
+          failure={failure}
+        />
+      </div>
+      {failure.detail && <p className="opacity-80">{failure.detail}</p>}
+      <p className="font-mono text-[11px] opacity-80">
+        {failure.code}
+        {failure.provider
+          ? ` · ${PROVIDER_LABELS[failure.provider] ?? failure.provider}`
+          : ""}
+        {failure.occurredAt ? ` · ${formatDateTime(failure.occurredAt)}` : ""}
+      </p>
+      <ActivationFailureDiagnostics failure={failure} />
+    </div>
+  );
+}
+
+/**
+ * Who raised the error, what the issuer said and held, and when it reopens by
+ * itself, so support can answer "when can I try again?" without engineering.
+ * Shapes only: the issuer's record is never copied here.
+ */
+function ActivationFailureDiagnostics({
+  failure,
+}: {
+  failure: CardActivationFailure;
+}) {
+  const retry = failure.autoRetry;
+  const state = retry ? NAME_RETRY_STATES[retry.state] : null;
+  if (
+    !failure.source &&
+    !failure.issuerMessage &&
+    !failure.issuerState &&
+    !retry
+  ) {
+    return null;
+  }
+  return (
+    <dl className="grid grid-cols-1 gap-1 border-t border-current/10 pt-2 text-[11px] opacity-90 sm:grid-cols-2">
+      <div>
+        <dt className="inline font-medium">Raised by: </dt>
+        <dd className="inline">{describeFailureSource(failure.source)}</dd>
+      </div>
+      {retry && state ? (
+        <div>
+          <dt className="inline font-medium">Automatic retry: </dt>
+          <dd className="inline" title={state.hint}>
+            {state.label}
+            {retry.retryAt
+              ? ` · ${formatDateTime(retry.retryAt)} (${describeRetryAt(retry.retryAt)})`
+              : ""}
+            {` · ${failure.autoRetriesUsed ?? 0} of ${retry.maxAttempts} used`}
+          </dd>
+        </div>
+      ) : null}
+      {failure.issuerMessage ? (
+        <div className="sm:col-span-2">
+          <dt className="inline font-medium">Issuer said: </dt>
+          <dd className="inline font-mono">{failure.issuerMessage}</dd>
+        </div>
+      ) : null}
+      {failure.issuerState ? (
+        <div className="sm:col-span-2">
+          <dt className="inline font-medium">Issuer held: </dt>
+          <dd className="inline font-mono break-all">{failure.issuerState}</dd>
+        </div>
+      ) : null}
+    </dl>
+  );
+}
+
 /** How each admin action reads in the history, and how loudly. */
 const ACTION_LABELS: Record<
   CardAuditAction,
@@ -302,7 +448,17 @@ const ACTION_LABELS: Record<
   card_issued: { label: "New card issued", variant: "info" },
   card_canceled: { label: "Card canceled", variant: "danger" },
   card_relinked: { label: "Card re-linked", variant: "info" },
+  card_country_exception_granted: { label: "Country exception granted", variant: "success" },
+  card_country_exception_revoked: { label: "Country exception revoked", variant: "warning" },
+  card_activation_failure_cleared: { label: "Card error cleared", variant: "info" },
+  card_spend_closure_block_lifted: {
+    label: "Leftover closure block lifted",
+    variant: "success",
+  },
 };
+
+/** An action this portal has no label for yet still shows, under its raw name. */
+const UNKNOWN_ACTION = { variant: "info" as const };
 
 /** The card ids an audit row refers to, so a replacement can be traced. */
 function auditCardIds(entry: CardAuditEntry): string | null {
@@ -345,8 +501,7 @@ function CardAuditHistory({ userId }: { userId: string }) {
   if (entries.length === 0) {
     return (
       <p className="text-xs text-gray-500">
-        No admin has frozen, canceled, issued or re-linked a card for this
-        user.
+        No admin action is recorded on this user&apos;s card.
       </p>
     );
   }
@@ -354,7 +509,10 @@ function CardAuditHistory({ userId }: { userId: string }) {
   return (
     <ul className="space-y-2">
       {entries.map((entry) => {
-        const action = ACTION_LABELS[entry.action];
+        const action = ACTION_LABELS[entry.action] ?? {
+          ...UNKNOWN_ACTION,
+          label: entry.action,
+        };
         const cardIds = auditCardIds(entry);
 
         return (
@@ -379,6 +537,17 @@ function CardAuditHistory({ userId }: { userId: string }) {
                 {cardIds}
               </span>
             )}
+            {(entry.action === "card_country_exception_granted" ||
+              entry.action === "card_country_exception_revoked") &&
+              typeof entry.metadata?.countryCode === "string" && (
+                <span className="text-gray-600">
+                  Wirex · {entry.metadata.countryCode}
+                  {entry.action === "card_country_exception_granted" &&
+                    typeof entry.metadata.expiresAt === "string" &&
+                    ` · Valid until ${formatDateTime(entry.metadata.expiresAt)}`}
+                  {entry.metadata.clearCountryError === true && " · Country error cleared"}
+                </span>
+              )}
             {entry.reason && (
               <span className="text-gray-600">“{entry.reason}”</span>
             )}
@@ -406,8 +575,18 @@ export default function UserCardPanel({
   card?: UserCardOverview;
   isLoading: boolean;
 }) {
+  // Owned here, not by the block notice: lifting removes the notice, and the
+  // dialog's outcome has to stay up until support presses Done.
+  const [liftOpen, setLiftOpen] = useState(false);
+
   return (
     <Card>
+      <LiftClosureBlockDialog
+        userId={userId}
+        username={username}
+        open={liftOpen}
+        onClose={() => setLiftOpen(false)}
+      />
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <CreditCard className="h-4 w-4 text-gray-400" />
@@ -447,11 +626,18 @@ export default function UserCardPanel({
             <Loader2 className="h-5 w-5 animate-spin text-indigo-600" />
           </div>
         ) : !card?.hasCard ? (
-          <p className="text-sm text-gray-500">
-            This user has no card. If their account was closed and reopened,
-            Re-link card attaches the card they still hold at the issuer;
-            otherwise issue one above if they should have it.
-          </p>
+          <>
+            <p className="text-sm text-gray-500">
+              This user has no card. If their account was closed and reopened,
+              Re-link card attaches the card they still hold at the issuer;
+              otherwise issue one above if they should have it.
+            </p>
+            <ActivationFailureNotice
+              userId={userId}
+              username={username}
+              failure={card?.activationFailure}
+            />
+          </>
         ) : (
           <>
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
@@ -534,6 +720,7 @@ export default function UserCardPanel({
               userId={userId}
               username={username}
               block={card.spendBlock}
+              onLift={() => setLiftOpen(true)}
             />
 
             <WirexSpendBreakdown card={card} />
@@ -547,6 +734,10 @@ export default function UserCardPanel({
 
             <FreezeExplanation card={card} />
           </>
+        )}
+
+        {!isLoading && (
+          <CardCountryException key={userId} userId={userId} username={username} />
         )}
 
         {/* Outside the has-card branch: a card that was canceled and never
