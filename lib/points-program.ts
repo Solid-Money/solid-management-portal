@@ -44,6 +44,8 @@ export const POINTS_PROGRAM_DEFAULTS: PointsProgramConfig = {
     lockedFuse: 3,
     creditBorrowed: 2,
     idleCardBalance: 0.5,
+    stocksVault: 1,
+    stocksWallet: 1,
   },
   balanceMinUsd: 1,
   balanceDailyCapPoints: 0,
@@ -69,6 +71,7 @@ export const POINTS_PROGRAM_DEFAULTS: PointsProgramConfig = {
 export const BALANCE_PARTS: ReadonlyArray<{
   key: PointsProgramBalancePart;
   label: string;
+  help?: string;
 }> = [
   { key: "usd", label: "USD Yield (soUSD)" },
   { key: "eur", label: "EUR Yield (soEUR)" },
@@ -78,7 +81,54 @@ export const BALANCE_PARTS: ReadonlyArray<{
   { key: "lockedFuse", label: "Locked FUSE" },
   { key: "creditBorrowed", label: "Credit borrowed" },
   { key: "idleCardBalance", label: "Card balance (Rain cards)" },
+  {
+    key: "stocksVault",
+    label: "Stocks in vaults",
+    help: "Stock savings vaults (soAAPL…), at the stock's price.",
+  },
+  {
+    key: "stocksWallet",
+    label: "Stocks in wallet",
+    help: "Stock tokens (AAPLc…) in the wallet. 0 = none, at every tier.",
+  },
 ];
+
+/**
+ * Parts added after Season 2 launched. A backend that predates one sends no
+ * rate for it, and would refuse a save that names it: the form shows and saves
+ * only the ones the backend sent, rather than filling them from the defaults.
+ */
+export const LATER_BALANCE_PARTS: ReadonlyArray<PointsProgramBalancePart> = [
+  "stocksVault",
+  "stocksWallet",
+];
+
+/**
+ * The balance rates the editor starts from: the stored ones, with the shipped
+ * defaults for any part the backend left out — except a later part, which
+ * stays out (see {@link LATER_BALANCE_PARTS}).
+ */
+export function fillBalanceRates(
+  stored: Partial<PointsProgramConfig["balanceRates"]> | null | undefined,
+): PointsProgramConfig["balanceRates"] {
+  const defaults = Object.fromEntries(
+    Object.entries(POINTS_PROGRAM_DEFAULTS.balanceRates).filter(
+      ([key]) => !LATER_BALANCE_PARTS.includes(key as PointsProgramBalancePart),
+    ),
+  );
+  return { ...defaults, ...stored } as PointsProgramConfig["balanceRates"];
+}
+
+/** The balance parts this program has a rate for, in the form's order. */
+export function programBalanceParts(
+  program: Pick<PointsProgramConfig, "balanceRates"> | null | undefined,
+): typeof BALANCE_PARTS {
+  return BALANCE_PARTS.filter(({ key }) =>
+    program
+      ? program.balanceRates?.[key] !== undefined
+      : !LATER_BALANCE_PARTS.includes(key),
+  );
+}
 
 /** The first-time bonuses, in the order the form shows them. */
 export const BONUSES: ReadonlyArray<{
@@ -137,6 +187,8 @@ export const POINTS_PROGRAM_NUMBER_BOUNDS: Record<
   "balanceRates.lockedFuse": BALANCE_RATE,
   "balanceRates.creditBorrowed": BALANCE_RATE,
   "balanceRates.idleCardBalance": BALANCE_RATE,
+  "balanceRates.stocksVault": BALANCE_RATE,
+  "balanceRates.stocksWallet": BALANCE_RATE,
   balanceMinUsd: { min: 0, max: 100_000 },
   balanceDailyCapPoints: { min: 0, max: 100_000_000 },
   primeMultiplier: { min: 1, max: 10 },
@@ -264,7 +316,12 @@ export function pointsProgramRefusal(
   saved: PointsProgramConfig | null | undefined,
   now: number = Date.now(),
 ): string | null {
+  const parts = new Set<string>(
+    programBalanceParts(draft).map(({ key }) => `balanceRates.${key}`),
+  );
   for (const field of NUMERIC_FIELDS) {
+    // A part the backend has no rate for is neither shown nor sent.
+    if (field.startsWith("balanceRates.") && !parts.has(field)) continue;
     const raw = programNumber(draft, field) as unknown;
     const label = POINTS_PROGRAM_FIELD_LABELS[field];
     // A cleared box would go out as 0 and quietly switch a source off.
@@ -331,7 +388,10 @@ export function pointsProgramPayload(
     aiApiPerUsd: num("aiApiPerUsd"),
     membershipPerUsd: num("membershipPerUsd"),
     balanceRates: Object.fromEntries(
-      BALANCE_PARTS.map(({ key }) => [key, num(`balanceRates.${key}`)]),
+      programBalanceParts(draft).map(({ key }) => [
+        key,
+        num(`balanceRates.${key}`),
+      ]),
     ) as unknown as PointsProgramConfig["balanceRates"],
     balanceMinUsd: num("balanceMinUsd"),
     balanceDailyCapPoints: num("balanceDailyCapPoints"),

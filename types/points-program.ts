@@ -28,6 +28,10 @@ export interface PointsProgramBalanceRates {
   creditBorrowed: number;
   /** Balance left on the card (Rain cards only). */
   idleCardBalance: number;
+  /** Stock savings vaults (soAAPL…), at the stock's price. */
+  stocksVault: number;
+  /** Stock tokens (AAPLc…) held in the wallet. */
+  stocksWallet: number;
 }
 
 export type PointsProgramBalancePart = keyof PointsProgramBalanceRates;
