@@ -243,6 +243,7 @@ const INTERNAL_TEAM_FEATURE_LABELS: Record<string, string> = {
   cashback_bands: "Cashback bands",
   cashback_asset: "Cashback asset",
   cashback_purchase_limit: "Per-purchase cashback limit",
+  card_reveal_sdk: "Card details through the Wirex SDK",
 };
 
 /** How the audit trail names an admin's change to a user's AI API. */

@@ -6745,7 +6745,8 @@ export type InternalTeamFeatureKey =
   | "tier_balance_route"
   | "cashback_bands"
   | "cashback_asset"
-  | "cashback_purchase_limit";
+  | "cashback_purchase_limit"
+  | "card_reveal_sdk";
 
 export interface InternalTeamFeature {
   key: InternalTeamFeatureKey;
