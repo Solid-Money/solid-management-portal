@@ -17,6 +17,7 @@ import {
   PLATFORM_LABEL,
   planMinimumChange,
   planStatus,
+  reviewAfterRead,
   STORE_NAME,
   type UpdateAppVersion,
 } from "@/lib/app-version";
@@ -59,7 +60,18 @@ function MinAppVersionForm({ config }: { config: AppVersionConfig }) {
     update: UpdateAppVersion;
   } | null>(null);
   const [checkedStores, setCheckedStores] = useState(false);
+  const [moved, setMoved] = useState(false);
   const saving = update.isPending;
+
+  // Another admin's save, read while the confirmation is open, can make it a
+  // different change from the one reviewed (a lowering into a raise that
+  // needs the store check). The review is dropped then, during this render,
+  // and Save plans again against what is stored now.
+  const kept = saving ? pending : reviewAfterRead(pending, config);
+  if (kept !== pending) {
+    setPending(kept);
+    setMoved(true);
+  }
 
   const valueFor = (platform: AppPlatform) =>
     drafts[platform] ?? config.minimum[platform] ?? "";
@@ -81,17 +93,12 @@ function MinAppVersionForm({ config }: { config: AppVersionConfig }) {
       return;
     }
     setCheckedStores(false);
+    setMoved(false);
     setPending({ changes: plan.changes, update: plan.update });
   };
 
-  // Another admin's save, read while the confirmation is open, can make it a
-  // different change from the one reviewed (a lowering into a raise that
-  // needs the store check). It only stays open while its plan holds; once
-  // moved, Save plans again against what is stored now.
-  const status = pending ? planStatus(config, pending.changes) : "holds";
-
   const save = () => {
-    if (!pending || status !== "holds") return;
+    if (!pending || planStatus(config, pending.changes) !== "holds") return;
     update.mutate(pending.update, {
       onSuccess: () => {
         setDrafts({});
@@ -147,7 +154,7 @@ function MinAppVersionForm({ config }: { config: AppVersionConfig }) {
       </div>
 
       <div className="flex items-center justify-end gap-3">
-        {status === "moved" ? (
+        {moved ? (
           <p className="text-xs text-amber-700" role="status">
             The minimum was changed while you were reviewing. Check &ldquo;Now&rdquo; and save
             again.
@@ -169,13 +176,11 @@ function MinAppVersionForm({ config }: { config: AppVersionConfig }) {
       </div>
 
       <ConfirmationModal
-        isOpen={pending !== null && status === "holds"}
+        isOpen={pending !== null}
         title="Change the minimum app version?"
         isDestructive={raising.length > 0}
         confirmText={saving ? "Saving…" : "Save"}
-        confirmDisabled={
-          saving || status !== "holds" || (raising.length > 0 && !checkedStores)
-        }
+        confirmDisabled={saving || (raising.length > 0 && !checkedStores)}
         onCancel={() => setPending(null)}
         onConfirm={save}
         message={

@@ -6,6 +6,7 @@ import {
   parseMinimumInput,
   planMinimumChange,
   planStatus,
+  reviewAfterRead,
 } from "@/lib/app-version";
 
 const none = { minimum: { ios: null, android: null } };
@@ -122,5 +123,27 @@ describe("planStatus", () => {
     ];
     expect(planStatus({ minimum: { ios: null, android: "2.2.0" } }, both)).toBe("moved");
     expect(planStatus({ minimum: { ios: "2.2.2", android: null } }, both)).toBe("moved");
+  });
+});
+
+describe("reviewAfterRead", () => {
+  const review = {
+    changes: [{ platform: "ios" as const, from: "2.3.0", to: "2.2.2", blocksMore: false }],
+    update: { minimumIos: "2.2.2" },
+  };
+  const original = { minimum: { ios: "2.3.0", android: null } };
+
+  it("keeps the review while its plan holds", () => {
+    expect(reviewAfterRead(review, original)).toBe(review);
+  });
+
+  it("drops it once the minimum moves, and a read restoring the old value can't bring it back", () => {
+    const afterClear = reviewAfterRead(review, none);
+    expect(afterClear).toBeNull();
+    expect(reviewAfterRead(afterClear, original)).toBeNull();
+  });
+
+  it("keeps it once its own change is in place, for the save to close", () => {
+    expect(reviewAfterRead(review, { minimum: { ios: "2.2.2", android: null } })).toBe(review);
   });
 });

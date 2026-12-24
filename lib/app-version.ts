@@ -112,6 +112,19 @@ export function planStatus(
   return "moved";
 }
 
+/**
+ * A confirmation after the stored minimums are read again: kept while its
+ * plan holds, and dropped once it has moved, not just hidden. A later read
+ * that restores the old values then can't reopen a review the form may no
+ * longer match.
+ */
+export function reviewAfterRead<R extends { changes: MinimumChange[] }>(
+  review: R | null,
+  current: AppVersionConfig,
+): R | null {
+  return review && planStatus(current, review.changes) === "moved" ? null : review;
+}
+
 /** One line for the confirmation: what the change does to which builds. */
 export function describeMinimumChange(change: MinimumChange): string {
   const label = PLATFORM_LABEL[change.platform];
