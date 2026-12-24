@@ -143,7 +143,9 @@ describe("reviewAfterRead", () => {
     expect(reviewAfterRead(afterClear, original)).toBeNull();
   });
 
-  it("keeps it once its own change is in place, for the save to close", () => {
-    expect(reviewAfterRead(review, { minimum: { ios: "2.2.2", android: null } })).toBe(review);
+  it("drops it when another save already set its target, and a restore can't bring it back", () => {
+    const afterSame = reviewAfterRead(review, { minimum: { ios: "2.2.2", android: null } });
+    expect(afterSame).toBeNull();
+    expect(reviewAfterRead(afterSame, original)).toBeNull();
   });
 });

@@ -66,11 +66,13 @@ function MinAppVersionForm({ config }: { config: AppVersionConfig }) {
   // Another admin's save, read while the confirmation is open, can make it a
   // different change from the one reviewed (a lowering into a raise that
   // needs the store check). The review is dropped then, during this render,
-  // and Save plans again against what is stored now.
+  // and Save plans again against what is stored now. The note is for a
+  // minimum that moved elsewhere; one already at the reviewed target needs
+  // none, as "Now" shows it.
   const kept = saving ? pending : reviewAfterRead(pending, config);
-  if (kept !== pending) {
+  if (pending && kept !== pending) {
+    setMoved(planStatus(config, pending.changes) === "moved");
     setPending(kept);
-    setMoved(true);
   }
 
   const valueFor = (platform: AppPlatform) =>

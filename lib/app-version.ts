@@ -113,16 +113,17 @@ export function planStatus(
 }
 
 /**
- * A confirmation after the stored minimums are read again: kept while its
- * plan holds, and dropped once it has moved, not just hidden. A later read
- * that restores the old values then can't reopen a review the form may no
- * longer match.
+ * A confirmation after the stored minimums are read again, with no save in
+ * flight: kept only while its plan holds. Once the stored values differ from
+ * what it was planned against, moved or already set to its target by someone
+ * else, it is dropped, not just hidden, so a later read that restores the
+ * old values can't reopen a review the form may no longer match.
  */
 export function reviewAfterRead<R extends { changes: MinimumChange[] }>(
   review: R | null,
   current: AppVersionConfig,
 ): R | null {
-  return review && planStatus(current, review.changes) === "moved" ? null : review;
+  return review && planStatus(current, review.changes) !== "holds" ? null : review;
 }
 
 /** One line for the confirmation: what the change does to which builds. */
