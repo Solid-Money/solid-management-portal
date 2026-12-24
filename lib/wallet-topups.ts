@@ -1,5 +1,10 @@
 import { formatCurrency, getExplorerTxUrl } from "@/lib/utils";
-import { WALLET_TOPUP_STATUSES, WalletTopup } from "@/types";
+import {
+  WALLET_TOPUP_STATUSES,
+  WalletTopup,
+  WalletTopupPayoutWallet,
+  WalletTopupPayoutWalletToken,
+} from "@/types";
 
 type Variant = "success" | "info" | "warning" | "danger" | "muted";
 
@@ -130,4 +135,46 @@ export function walletTopupPayoutUrl(topup: WalletTopup): string | null {
   return topup.payoutTxHash
     ? getExplorerTxUrl(topup.payoutTxHash, PAYOUT_CHAIN_ID)
     : null;
+}
+
+/**
+ * What the payout wallet card warns about, most urgent first. Each line says
+ * what to send: the shortfall clears every owed payout, and below the largest
+ * single payout that one cannot move at all while smaller ones go around it.
+ */
+export function payoutWalletWarnings(wallet: WalletTopupPayoutWallet): string[] {
+  const warnings: string[] = [];
+  if (!wallet.address) {
+    warnings.push("No payout key is configured: top-ups cannot be paid.");
+    return warnings;
+  }
+  if (!wallet.payoutsEnabled) {
+    warnings.push(
+      "Payouts are switched off (WIREX_WALLET_TOPUP_PAYOUT_ENABLED): completed top-ups are held unpaid."
+    );
+  }
+  for (const token of wallet.tokens) {
+    const shortfall = Number(token.shortfall ?? 0);
+    if (token.shortfall !== null && shortfall > 0) {
+      warnings.push(
+        `${token.token} is short by ${token.shortfall} for ${token.owedCount} waiting ` +
+          `payout${token.owedCount === 1 ? "" : "s"} (largest ${token.largestOwed ?? "?"}). ` +
+          `Send at least ${token.shortfall} ${token.token} to the payout wallet.`
+      );
+    }
+  }
+  if (wallet.eth !== null && Number(wallet.eth) < Number(wallet.minEthForGas)) {
+    warnings.push(
+      `ETH for gas is ${wallet.eth}, below the ${wallet.minEthForGas} a payout needs.`
+    );
+  }
+  return warnings;
+}
+
+/** Whether a token's balance covers what it owes; null when unknown. */
+export function payoutTokenCovered(
+  token: WalletTopupPayoutWalletToken
+): boolean | null {
+  if (token.shortfall === null) return null;
+  return Number(token.shortfall) <= 0;
 }

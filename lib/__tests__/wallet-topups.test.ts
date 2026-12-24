@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   formatTopupMoney,
+  payoutTokenCovered,
+  payoutWalletWarnings,
   walletTopupCardCharge,
   walletTopupMethodLabel,
   walletTopupPayoutLabel,
@@ -11,7 +13,11 @@ import {
   walletTopupStatusVariant,
   walletTopupWirexOutcome,
 } from "@/lib/wallet-topups";
-import type { WalletTopup } from "@/types";
+import type {
+  WalletTopup,
+  WalletTopupPayoutWallet,
+  WalletTopupPayoutWalletToken,
+} from "@/types";
 
 /** One of the production attempts: €50 as EURC, declined at the card step. */
 const topup = (overrides: Partial<WalletTopup> = {}): WalletTopup => ({
@@ -147,5 +153,82 @@ describe("walletTopupMethodLabel", () => {
     expect(walletTopupMethodLabel("apple_pay")).toBe("Apple Pay");
     expect(walletTopupMethodLabel("google_pay")).toBe("Google Pay");
     expect(walletTopupMethodLabel(null)).toBe("Unknown");
+  });
+});
+
+describe("payout wallet", () => {
+  const token = (
+    overrides: Partial<WalletTopupPayoutWalletToken> = {}
+  ): WalletTopupPayoutWalletToken => ({
+    token: "EURC",
+    balance: "85.00",
+    owed: "120.00",
+    owedCount: 1,
+    inFlightCount: 0,
+    shortfall: "35.00",
+    largestOwed: "120.00",
+    oldestOwedSince: "2026-12-22T12:04:24.000Z",
+    lastError: "Payout wallet holds 85.0 EURC and needs 120.0",
+    ...overrides,
+  });
+  const wallet = (
+    overrides: Partial<WalletTopupPayoutWallet> = {}
+  ): WalletTopupPayoutWallet => ({
+    address: "0x4b15dc739e2859024bde35e83882946a32c3921e",
+    chainId: 8453,
+    payoutsEnabled: true,
+    eth: "0.004996",
+    minEthForGas: "0.0001",
+    tokens: [
+      token({
+        token: "USDC",
+        balance: "1989.0016",
+        owed: "0.00",
+        owedCount: 0,
+        shortfall: "0.00",
+        largestOwed: null,
+        oldestOwedSince: null,
+        lastError: null,
+      }),
+      token(),
+    ],
+    readError: null,
+    readAt: "2026-12-23T07:00:00.000Z",
+    ...overrides,
+  });
+
+  it("says how much of which token to send, and for how many payouts", () => {
+    expect(payoutWalletWarnings(wallet())).toEqual([
+      "EURC is short by 35.00 for 1 waiting payout (largest 120.00). Send at least 35.00 EURC to the payout wallet.",
+    ]);
+  });
+
+  it("warns about nothing when every token is covered and gas is enough", () => {
+    expect(
+      payoutWalletWarnings(
+        wallet({ tokens: [token({ shortfall: "0.00", owed: "0.00" })] })
+      )
+    ).toEqual([]);
+  });
+
+  it("warns when payouts are off, or gas is low", () => {
+    const warnings = payoutWalletWarnings(
+      wallet({ payoutsEnabled: false, eth: "0.00005", tokens: [] })
+    );
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toMatch(/switched off/);
+    expect(warnings[1]).toMatch(/ETH for gas is 0.00005/);
+  });
+
+  it("says only that there is no key when there is no wallet", () => {
+    expect(payoutWalletWarnings(wallet({ address: null }))).toEqual([
+      "No payout key is configured: top-ups cannot be paid.",
+    ]);
+  });
+
+  it("does not guess coverage when the balance could not be read", () => {
+    expect(payoutTokenCovered(token({ shortfall: null }))).toBeNull();
+    expect(payoutTokenCovered(token({ shortfall: "0.00" }))).toBe(true);
+    expect(payoutTokenCovered(token())).toBe(false);
   });
 });

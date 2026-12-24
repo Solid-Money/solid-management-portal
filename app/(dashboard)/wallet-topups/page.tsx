@@ -1,3 +1,4 @@
+import WalletTopupsPayoutWallet from "@/components/wallet-topups-payout-wallet";
 import WalletTopupsTable from "@/components/wallet-topups-table";
 
 export default function WalletTopupsPage() {
@@ -11,6 +12,7 @@ export default function WalletTopupsPage() {
         including ones that expired unpaid and never reached the activity feed.
         Give Wirex support the estimation id.
       </p>
+      <WalletTopupsPayoutWallet />
       <WalletTopupsTable />
     </div>
   );

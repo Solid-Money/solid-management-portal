@@ -1496,6 +1496,37 @@ export interface WalletTopupsResponse {
   };
 }
 
+/** One payout token's side of the wallet top-up payout wallet. Amounts are decimal strings. */
+export interface WalletTopupPayoutWalletToken {
+  token: "USDC" | "EURC";
+  /** On Base; null when it could not be read. */
+  balance: string | null;
+  /** Queued and held payouts not sent yet. */
+  owed: string;
+  owedCount: number;
+  /** Sent and not confirmed yet. */
+  inFlightCount: number;
+  /** What would clear every owed payout; null when the balance is unknown. */
+  shortfall: string | null;
+  /** The largest single payout owed. */
+  largestOwed: string | null;
+  oldestOwedSince: string | null;
+  lastError: string | null;
+}
+
+/** The wallet top-up payout wallet on Base, as `/admin/v1/wallet-topups/payout-wallet` answers it. */
+export interface WalletTopupPayoutWallet {
+  /** Null when no payout key is configured. */
+  address: string | null;
+  chainId: number;
+  payoutsEnabled: boolean;
+  eth: string | null;
+  minEthForGas: string;
+  tokens: WalletTopupPayoutWalletToken[];
+  readError: string | null;
+  readAt: string;
+}
+
 export interface WalletTopupFilters {
   status: string;
   /** Part of an estimation id, address, username or email; or a user id. */
