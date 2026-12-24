@@ -1466,6 +1466,14 @@ export interface WalletTopup {
   sourceCurrency: string | null;
   feeAmount: string | null;
   feeCurrency: string | null;
+  /** Solid's own fee, in `currency`, withheld from the payout; null when none was priced. */
+  solidFeeAmount?: string | null;
+  /** The rate it was priced at, as a fraction (0.005 = 0.5%). */
+  solidFeeRate?: number | null;
+  /** Whether the fee ledger has recorded it (false until the payout is paid). */
+  solidFeeBooked?: boolean;
+  /** What the payout sends, in `currency`: `amount` less Solid's fee. */
+  receiveAmount?: string | null;
   provider: string | null;
   status: WalletTopupStatus;
   wirexStatus: string | null;
