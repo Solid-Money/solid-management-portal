@@ -8,10 +8,12 @@ import {
   IdCard,
   Link2,
   Loader2,
+  Smartphone,
 } from "lucide-react";
 
 import { CardNameRetrySection } from "@/components/config/card-name-retry-config";
 import { ConfigSection } from "@/components/config/config-fields";
+import { MinAppVersionSection } from "@/components/config/min-app-version-config";
 import { RainRtfConfigSection } from "@/components/config/rain-rtf-config";
 import { RainSunsetConfigSection } from "@/components/config/rain-sunset-config";
 import { SumsubLinkSection } from "@/components/config/sumsub-link-config";
@@ -72,6 +74,17 @@ export default function GeneralConfigPage() {
           <RainSunsetConfigSection config={data.rainSunset} />
         </ConfigSection>
       ) : null}
+
+      {/* Its own read: shown even when the general settings fail. */}
+      <ConfigSection
+        id="min-app-version"
+        title="Minimum app version"
+        description="The oldest iOS and Android build allowed to run; older ones show only “Update Solid”"
+        icon={<Smartphone className="h-5 w-5 text-indigo-600" />}
+        defaultOpen
+      >
+        <MinAppVersionSection />
+      </ConfigSection>
 
       {/* Its own read: shown even when the general settings above fail. */}
       <ConfigSection
