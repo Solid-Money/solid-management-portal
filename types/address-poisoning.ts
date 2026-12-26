@@ -36,7 +36,10 @@ export interface AddressPoisoningConfig {
 
 export type UpdateAddressPoisoningConfig = Partial<AddressPoisoningSettings>;
 
-export type PoisonedActivityReason = "token_not_listed" | "zero_value" | "lookalike";
+export type PoisonedActivityReason =
+  | "token_not_listed"
+  | "zero_value"
+  | "lookalike";
 
 export type PoisonedActivityCleanupMode = "hide" | "restore";
 
@@ -65,6 +68,15 @@ export interface PoisonedActivityCleanupPreview {
   accounts: number;
   batchLimit: number;
   hasMore: boolean;
+  /**
+   * The scan stopped at the most rows it reads at once, so older rows were not
+   * checked yet. Absent from servers older than the field: read as false.
+   */
+  scanTruncated?: boolean;
+  /** The cursor this preview was read from (null: from the newest rows). Sent back on apply. */
+  after?: string | null;
+  /** When the scan stopped early: the cursor to preview the older rows from. */
+  nextCursor?: string | null;
   canApply: boolean;
   previewToken: string;
   rules: Record<PoisonedActivityReason, boolean>;

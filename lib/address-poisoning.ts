@@ -200,7 +200,9 @@ const FIELD_INFO = new Map(
   ADDRESS_POISONING_FIELDS.map((info) => [info.field, info]),
 );
 
-export function fieldInfo(field: AddressPoisoningField): AddressPoisoningFieldInfo {
+export function fieldInfo(
+  field: AddressPoisoningField,
+): AddressPoisoningFieldInfo {
   return FIELD_INFO.get(field) as AddressPoisoningFieldInfo;
 }
 
@@ -215,7 +217,9 @@ export function settingProblem(
 ): string | null {
   const info = fieldInfo(field);
   if (info.kind === "boolean") {
-    return typeof value === "boolean" ? null : `${info.label} must be on or off.`;
+    return typeof value === "boolean"
+      ? null
+      : `${info.label} must be on or off.`;
   }
   const range = limits[field];
   if (typeof value !== "number" || !Number.isInteger(value)) {
@@ -284,12 +288,15 @@ export function diffSettings(
     if (loosens(info.field, from, to)) risky.push(line);
   }
   if (draft.appLookalikeRequiresConfirmation && !draft.appLookalikeWarning) {
-    problems.push("The lookalike acknowledgement needs the lookalike warning on.");
+    problems.push(
+      "The lookalike acknowledgement needs the lookalike warning on.",
+    );
   }
   return {
-    payload: summary.length > 0 && problems.length === 0
-      ? (payload as UpdateAddressPoisoningConfig)
-      : null,
+    payload:
+      summary.length > 0 && problems.length === 0
+        ? (payload as UpdateAddressPoisoningConfig)
+        : null,
     summary,
     risky,
     problems,
@@ -387,6 +394,11 @@ export function isPoisonedActivityCleanupPreview(
     typeof preview.accounts === "number" &&
     typeof preview.batchLimit === "number" &&
     typeof preview.hasMore === "boolean" &&
+    (preview.scanTruncated === undefined ||
+      typeof preview.scanTruncated === "boolean") &&
+    (preview.after === undefined || isNullableString(preview.after)) &&
+    (preview.nextCursor === undefined ||
+      isNullableString(preview.nextCursor)) &&
     typeof preview.canApply === "boolean" &&
     typeof preview.previewToken === "string" &&
     isCountRecord(preview.byReason) &&

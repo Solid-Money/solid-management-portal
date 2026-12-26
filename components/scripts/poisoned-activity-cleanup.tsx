@@ -94,7 +94,8 @@ export function PoisonedActivityCleanup({
     setConfirmed(false);
   };
 
-  async function loadPreview() {
+  /** `after`: a previous preview's `nextCursor`, to check the older rows past those it read. */
+  async function loadPreview(after?: string) {
     if (inFlight.current || filterInvalid) return;
     inFlight.current = true;
     setPending("preview");
@@ -104,7 +105,11 @@ export function PoisonedActivityCleanup({
       const response = await api.get<PoisonedActivityCleanupPreview>(
         "/admin/v1/activities/poisoning-cleanup/preview",
         {
-          params: { mode, ...(scope ? { userId: scope } : {}) },
+          params: {
+            mode,
+            ...(scope ? { userId: scope } : {}),
+            ...(after ? { after } : {}),
+          },
           quietErrors: true,
         },
       );
@@ -131,10 +136,11 @@ export function PoisonedActivityCleanup({
       const response = await api.post<PoisonedActivityCleanupResult>(
         "/admin/v1/activities/poisoning-cleanup/apply",
         {
-          // The mode and scope the preview was read with: the server refuses
-          // a token previewed for anything else.
+          // The mode, scope and cursor the preview was read with: the server
+          // refuses a token previewed for anything else.
           mode: preview.mode,
           ...(preview.userId ? { userId: preview.userId } : {}),
+          ...(preview.after ? { after: preview.after } : {}),
           previewToken: preview.previewToken,
           confirm: true,
         },
@@ -174,8 +180,9 @@ export function PoisonedActivityCleanup({
         .filter(([, on]) => !on)
         .map(
           ([reason]) =>
-            POISONED_REASON_LABELS[reason as keyof typeof POISONED_REASON_LABELS] ??
-            reason,
+            POISONED_REASON_LABELS[
+              reason as keyof typeof POISONED_REASON_LABELS
+            ] ?? reason,
         )
     : [];
 
@@ -234,8 +241,7 @@ export function PoisonedActivityCleanup({
           />
           {filterInvalid && (
             <p className="text-xs text-red-700">
-              Enter a 24-character user id, or leave it empty for every
-              account.
+              Enter a 24-character user id, or leave it empty for every account.
             </p>
           )}
         </div>
@@ -243,7 +249,7 @@ export function PoisonedActivityCleanup({
 
       <button
         type="button"
-        onClick={loadPreview}
+        onClick={() => loadPreview()}
         disabled={pending !== null || filterInvalid}
         className="inline-flex items-center gap-2 rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-50"
       >
@@ -303,7 +309,9 @@ export function PoisonedActivityCleanup({
           {reasons.length > 0 && (
             <div className="rounded-md border border-gray-200 p-4 text-sm">
               <p className="font-medium text-gray-900">
-                {preview.mode === "hide" ? "Why they would be hidden" : "Why they were hidden"}
+                {preview.mode === "hide"
+                  ? "Why they would be hidden"
+                  : "Why they were hidden"}
               </p>
               <ul className="mt-2 grid gap-1 text-gray-700 sm:grid-cols-3">
                 {reasons.map(({ reason, label, count }) => (
@@ -318,18 +326,44 @@ export function PoisonedActivityCleanup({
           {rulesOff.length > 0 && (
             <p className="rounded-md bg-gray-50 p-3 text-xs text-gray-600">
               Switched off in{" "}
-              <Link href="/address-poisoning" className="text-indigo-700 underline">
+              <Link
+                href="/address-poisoning"
+                className="text-indigo-700 underline"
+              >
                 Config → Address poisoning
               </Link>
               : {rulesOff.join(", ")}.
             </p>
           )}
 
-          {preview.hasMore && (
-            <p className="rounded-md bg-blue-50 p-4 text-sm text-blue-900">
-              More rows qualify than one batch changes ({preview.batchLimit}).
-              Apply this batch, then the next one is previewed for you.
-            </p>
+          {preview.scanTruncated ? (
+            <div className="space-y-3 rounded-md bg-blue-50 p-4 text-sm text-blue-900">
+              <p>
+                The preview stopped at the most rows it reads at once, so older
+                rows were not checked yet.
+                {preview.canApply
+                  ? ` ${copy.verb} this batch, or check the older rows first.`
+                  : " Check the older rows."}
+              </p>
+              {preview.nextCursor && (
+                <button
+                  type="button"
+                  onClick={() => loadPreview(preview.nextCursor ?? undefined)}
+                  disabled={pending !== null}
+                  className="inline-flex items-center gap-2 rounded-md border border-blue-300 bg-white px-3 py-1.5 text-sm font-medium text-blue-900 hover:bg-blue-100 disabled:opacity-50"
+                >
+                  <Eye className="h-4 w-4" aria-hidden="true" />
+                  Check the older rows
+                </button>
+              )}
+            </div>
+          ) : (
+            preview.hasMore && (
+              <p className="rounded-md bg-blue-50 p-4 text-sm text-blue-900">
+                More rows qualify than one batch changes ({preview.batchLimit}).
+                Apply this batch, then the next one is previewed for you.
+              </p>
+            )
           )}
 
           {!preview.canApply ? (
@@ -339,7 +373,8 @@ export function PoisonedActivityCleanup({
             >
               <CheckCircle className="h-5 w-5" aria-hidden="true" />
               {copy.none}
-              {preview.userId ? " for this account" : ""}.
+              {preview.userId ? " for this account" : ""}
+              {preview.scanTruncated ? " in the rows read" : ""}.
             </p>
           ) : (
             <div className="space-y-3 rounded-md border border-amber-200 bg-amber-50 p-4">
@@ -378,8 +413,8 @@ export function PoisonedActivityCleanup({
               <p className="text-xs text-gray-600">
                 Balances are not touched. Rows are hidden, not deleted: the
                 server checks the preview again (settings included) before
-                applying, saves each row as it was on the account’s audit
-                trail, and open apps drop or show them right away.
+                applying, saves each row as it was on the account’s audit trail,
+                and open apps drop or show them right away.
               </p>
             </div>
           )}
@@ -403,7 +438,11 @@ export function PoisonedActivityCleanup({
                         "Chain",
                         "Rule",
                       ].map((label) => (
-                        <th key={label} scope="col" className="px-4 py-3 font-medium">
+                        <th
+                          key={label}
+                          scope="col"
+                          className="px-4 py-3 font-medium"
+                        >
                           {label}
                         </th>
                       ))}
@@ -427,22 +466,31 @@ export function PoisonedActivityCleanup({
                           </td>
                         )}
                         <td className="px-4 py-3 whitespace-nowrap">
-                          {entry.createdAt ? formatDateTime(entry.createdAt) : "—"}
+                          {entry.createdAt
+                            ? formatDateTime(entry.createdAt)
+                            : "—"}
                         </td>
                         <td className="px-4 py-3">{entry.type}</td>
                         <td className="px-4 py-3 whitespace-nowrap">
                           {entry.amount} {entry.symbol}
                         </td>
-                        <td className="px-4 py-3 font-mono" title={entry.counterparty ?? ""}>
+                        <td
+                          className="px-4 py-3 font-mono"
+                          title={entry.counterparty ?? ""}
+                        >
                           {shortAddress(entry.counterparty)}
                         </td>
-                        <td className="px-4 py-3 font-mono" title={entry.imitates ?? ""}>
+                        <td
+                          className="px-4 py-3 font-mono"
+                          title={entry.imitates ?? ""}
+                        >
                           {entry.imitates ? shortAddress(entry.imitates) : "—"}
                         </td>
                         <td className="px-4 py-3">
                           {entry.chainId === null
                             ? "—"
-                            : (CHAIN_NAMES[entry.chainId] ?? `Chain ${entry.chainId}`)}
+                            : (CHAIN_NAMES[entry.chainId] ??
+                              `Chain ${entry.chainId}`)}
                         </td>
                         <td className="px-4 py-3">
                           {POISONED_REASON_LABELS[entry.reason] ?? entry.reason}

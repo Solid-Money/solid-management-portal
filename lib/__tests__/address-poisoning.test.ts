@@ -75,13 +75,21 @@ describe("address-poisoning settings on the page", () => {
   it("holds back a draft with a value the server would refuse", () => {
     const diff = diffSettings(
       SETTINGS,
-      { ...SETTINGS, lookalikeSuffixLength: 11, appAddressEndChars: Number.NaN },
+      {
+        ...SETTINGS,
+        lookalikeSuffixLength: 11,
+        appAddressEndChars: Number.NaN,
+      },
       LIMITS,
     );
     expect(diff.payload).toBeNull();
     expect(diff.problems).toHaveLength(2);
-    expect(settingProblem("lookalikeSuffixLength", 11, LIMITS)).toMatch(/2 to 10/);
-    expect(settingProblem("lookalikeSuffixLength", 4.5, LIMITS)).toMatch(/whole number/);
+    expect(settingProblem("lookalikeSuffixLength", 11, LIMITS)).toMatch(
+      /2 to 10/,
+    );
+    expect(settingProblem("lookalikeSuffixLength", 4.5, LIMITS)).toMatch(
+      /whole number/,
+    );
     expect(diffSettings(SETTINGS, SETTINGS, LIMITS).payload).toBeNull();
   });
 
@@ -100,7 +108,9 @@ describe("address-poisoning settings on the page", () => {
         { ...SETTINGS, appLookalikeWarning: false },
         LIMITS,
       ).problems,
-    ).toContain("The lookalike acknowledgement needs the lookalike warning on.");
+    ).toContain(
+      "The lookalike acknowledgement needs the lookalike warning on.",
+    );
   });
 
   it("knows which direction loosens each rule", () => {
@@ -169,7 +179,25 @@ describe("poisoned-activity cleanup preview", () => {
         entries: [{ ...preview.entries[0], chainId: "1" }],
       }),
     ).toBe(false);
-    expect(isPoisonedActivityCleanupPreview({ ...preview, mode: "delete" })).toBe(false);
+    expect(
+      isPoisonedActivityCleanupPreview({ ...preview, mode: "delete" }),
+    ).toBe(false);
+  });
+
+  it("reads where a capped scan stopped, and tolerates servers without it", () => {
+    const capped = {
+      ...preview,
+      scanTruncated: true,
+      after: null,
+      nextCursor: "687e21b78b578d8b299c5485",
+    };
+    expect(isPoisonedActivityCleanupPreview(capped)).toBe(true);
+    expect(isPoisonedActivityCleanupPreview({ ...capped, nextCursor: 7 })).toBe(
+      false,
+    );
+    expect(
+      isPoisonedActivityCleanupPreview({ ...capped, scanTruncated: "yes" }),
+    ).toBe(false);
   });
 
   it("summarises reasons most common first, without empty ones", () => {
