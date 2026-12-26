@@ -82,6 +82,8 @@ export function PoisonedActivityCleanup({
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState<"preview" | "apply" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The older-row cursor whose preview failed, to retry from it. */
+  const [retryAfter, setRetryAfter] = useState<string | null>(null);
   const inFlight = useRef(false);
 
   const scope = fixedUserId ?? (userFilter.trim() || undefined);
@@ -92,6 +94,7 @@ export function PoisonedActivityCleanup({
     setPreview(null);
     setResult(null);
     setConfirmed(false);
+    setRetryAfter(null);
   };
 
   /** `after`: a previous preview's `nextCursor`, to check the older rows past those it read. */
@@ -119,6 +122,11 @@ export function PoisonedActivityCleanup({
       setPreview(response.data);
     } catch (error: unknown) {
       setError(errorMessage(error));
+      // The failed request took the earlier preview and its cursor with it:
+      // keep the cursor, so a retry carries on from the older rows instead of
+      // starting over at the newest. Apply stays unavailable until a preview
+      // succeeds; Preview still starts over on purpose.
+      if (after) setRetryAfter(after);
     } finally {
       inFlight.current = false;
       setPending(null);
@@ -258,13 +266,26 @@ export function PoisonedActivityCleanup({
       </button>
 
       {error && (
-        <p
+        <div
           role="alert"
-          className="flex items-start gap-2 rounded-md bg-red-50 p-4 text-sm text-red-800"
+          className="space-y-3 rounded-md bg-red-50 p-4 text-sm text-red-800"
         >
-          <AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
-          {error}
-        </p>
+          <p className="flex items-start gap-2">
+            <AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
+            {error}
+          </p>
+          {retryAfter && (
+            <button
+              type="button"
+              onClick={() => loadPreview(retryAfter)}
+              disabled={pending !== null}
+              className="inline-flex items-center gap-2 rounded-md border border-red-300 bg-white px-3 py-1.5 text-sm font-medium text-red-900 hover:bg-red-100 disabled:opacity-50"
+            >
+              <Eye className="h-4 w-4" aria-hidden="true" />
+              Retry the older rows
+            </button>
+          )}
+        </div>
       )}
 
       {result && (
