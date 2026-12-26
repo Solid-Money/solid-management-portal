@@ -93,6 +93,10 @@ const ACTION_LABELS: Record<string, { label: string; variant: BadgeVariant }> =
       label: "Referral block lifted",
       variant: "success",
     },
+    card_liquidation_proposed: {
+      label: "Card loan liquidation proposed",
+      variant: "danger",
+    },
     tier_lock_reevaluated: { label: "Tier lock re-evaluated", variant: "info" },
     tier_refund_requested: { label: "Tier refund asked for", variant: "warning" },
     tier_refund_approved: { label: "Tier refund approved", variant: "info" },
