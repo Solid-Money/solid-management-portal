@@ -141,7 +141,10 @@ export function PoisonedActivityCleanup({
         { quietErrors: true },
       );
       const data = response.data;
-      if (typeof data?.changed !== "number") {
+      if (
+        typeof data?.changed !== "number" ||
+        (data.mode !== "hide" && data.mode !== "restore")
+      ) {
         setPreview(null);
         setError(
           "The server did not return the cleanup state. Preview again to check whether the rows changed.",

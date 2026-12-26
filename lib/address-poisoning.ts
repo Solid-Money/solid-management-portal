@@ -105,7 +105,7 @@ export const ADDRESS_POISONING_SECTIONS: AddressPoisoningSection[] = [
         description:
           "Reads each unrecognised send's receipt and drops it unless the user's Safe ran it. Off by default: allowance pulls the user agreed to (x402 payments, card funding, bridges) would be hidden too.",
         kind: "boolean",
-        loosensWhen: "never",
+        loosensWhen: "off",
       },
     ],
   },

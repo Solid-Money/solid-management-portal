@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -62,6 +62,11 @@ export function AddressPoisoningConfigEditor({
   const [edits, setEdits] = useState<AddressPoisoningSettings | null>(null);
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [confirming, setConfirming] = useState(false);
+  // The draft as it is now, read when a save answers.
+  const latestEdits = useRef(edits);
+  useEffect(() => {
+    latestEdits.current = edits;
+  }, [edits]);
 
   const draft = edits ?? config.settings;
   const changes = useMemo(
@@ -87,9 +92,13 @@ export function AddressPoisoningConfigEditor({
 
   const commit = () => {
     if (!changes.payload) return;
+    // Each edit makes a new draft object, so an edit made while the save is
+    // in flight leaves `edits` pointing elsewhere: keep that one, and clear
+    // only the draft this request carried.
+    const submitted = edits;
     update.mutate(changes.payload, {
       onSuccess: () => {
-        discard();
+        if (latestEdits.current === submitted) discard();
         toast.success(
           "Address-poisoning settings saved. Servers apply them within 5 minutes; apps on their next load.",
         );

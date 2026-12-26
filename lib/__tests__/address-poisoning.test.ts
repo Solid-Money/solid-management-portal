@@ -108,6 +108,7 @@ describe("address-poisoning settings on the page", () => {
     expect(loosens("appAddressStartChars", 10, 12)).toBe(false);
     expect(loosens("lookalikeSuffixLength", 4, 5)).toBe(true);
     expect(loosens("requireSafeExecution", false, true)).toBe(false);
+    expect(loosens("requireSafeExecution", true, false)).toBe(true);
     expect(loosens("cleanupBatchLimit", 500, 10)).toBe(false);
   });
 
