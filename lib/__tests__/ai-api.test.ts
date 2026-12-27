@@ -4,6 +4,7 @@ import {
   autoPriceStatus,
   formatFirstToken,
   formatKeyActivation,
+  formatKeyCampaign,
   formatRates,
   formatTokensPerSecond,
   isFreeModelPrices,
@@ -17,6 +18,14 @@ import {
 } from "@/lib/ai-api";
 
 describe("AI API formatting", () => {
+  it("only labels keys attributed to a campaign and distinguishes confirmed use", () => {
+    const key = { googleAdsCampaignId: "24672400208", lastUsedAt: "2026-12-26T07:00:00Z" };
+    expect(formatKeyCampaign({})).toBeNull();
+    expect(formatKeyCampaign(key)).toBe("Google Ads 24672400208 · No successful request yet");
+    expect(formatKeyCampaign({ ...key, firstUsedAt: "2026-12-26T07:01:00Z" }))
+      .toMatch(/^Google Ads 24672400208 · First success /);
+  });
+
   it("distinguishes an older overview from an empty key cohort", () => {
     expect(formatKeyActivation(undefined)).toBeNull();
     expect(formatKeyActivation({ created: 0, activated: 0, pending: 0 })).toEqual({

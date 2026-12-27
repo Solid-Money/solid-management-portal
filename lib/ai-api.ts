@@ -1,4 +1,5 @@
 import type {
+  AiApiAdminKey,
   AiApiAdminOverview,
   AiApiCashbackStatus,
   AiApiChargeFailure,
@@ -11,6 +12,15 @@ import type {
   AiApiUpstreamOffer,
 } from "@/types/ai-api";
 import { formatDateTime, formatNumber, formatUsd } from "@/lib/utils";
+
+/** Only a server-confirmed success proves usage. A failed call may set lastUsedAt. */
+export function formatKeyCampaign(key: Pick<AiApiAdminKey, "googleAdsCampaignId" | "firstUsedAt">) {
+  if (!key.googleAdsCampaignId) return null;
+  const status = key.firstUsedAt
+    ? `First success ${formatDateTime(key.firstUsedAt)}`
+    : "No successful request yet";
+  return `Google Ads ${key.googleAdsCampaignId} · ${status}`;
+}
 
 type BadgeVariant = "success" | "warning" | "danger" | "info" | "muted";
 

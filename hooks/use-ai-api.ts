@@ -26,8 +26,8 @@ export const AI_API_KEYS = {
   all: ["ai-api"] as const,
   overview: (from?: string, to?: string) =>
     ["ai-api", "overview", from ?? "month", to ?? "now"] as const,
-  users: (search: string, page: number) =>
-    ["ai-api", "users", search, page] as const,
+  users: (search: string, page: number, campaignId?: string) =>
+    ["ai-api", "users", search, page, campaignId] as const,
   user: (userId: string) => ["ai-api", "user", userId] as const,
   settings: ["ai-api", "settings"] as const,
   upstreamModels: ["ai-api", "upstream-models"] as const,
@@ -46,22 +46,24 @@ export function useAiApiOverview(range: { from?: string; to?: string }) {
 
 export function useAiApiUsers(params: {
   search: string;
+  campaignId?: string;
   page: number;
   limit?: number;
 }) {
   return useQuery<AiApiAdminUsersPage>({
-    queryKey: AI_API_KEYS.users(params.search, params.page),
+    queryKey: AI_API_KEYS.users(params.search, params.page, params.campaignId),
     queryFn: async () =>
       (
         await api.get("/admin/v1/ai-api/users", {
           params: {
             search: params.search || undefined,
+            campaignId: params.campaignId,
             page: params.page,
             limit: params.limit ?? 25,
           },
         })
       ).data,
-    placeholderData: keepPreviousData,
+    // Switching campaigns must not show users from the previous result.
   });
 }
 

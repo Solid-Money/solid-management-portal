@@ -23,6 +23,7 @@ import {
   CHARGE_FAILURE_LABELS,
   CHARGE_STATUS,
   formatDay,
+  formatKeyCampaign,
   formatTokens,
   KEY_STATUS,
   PAUSE_REASON_LABELS,
@@ -441,6 +442,9 @@ export default function AiApiUserPage({
                   <td className="px-4 py-2">
                     <div className="font-medium text-gray-900">{key.name}</div>
                     <div className="font-mono text-xs text-gray-500">sk_solid_ai_…{key.last4}</div>
+                    {key.googleAdsCampaignId ? (
+                      <div className="mt-1 text-xs text-gray-600">{formatKeyCampaign(key)}</div>
+                    ) : null}
                   </td>
                   <td className="px-4 py-2">
                     <Badge variant={KEY_STATUS[key.status].variant}>{KEY_STATUS[key.status].label}</Badge>
@@ -521,7 +525,11 @@ export default function AiApiUserPage({
           <p className="mt-3 text-xs text-gray-500">
             Deleted:{" "}
             {deletedKeys
-              .map((key) => `${key.name} (…${key.last4}, ${formatDateTime(key.revokedAt ?? "")})`)
+              .map((key) => {
+                const campaign = formatKeyCampaign(key);
+                const deleted = `${key.name} (…${key.last4}, ${formatDateTime(key.revokedAt ?? "")})`;
+                return campaign ? `${deleted} · ${campaign}` : deleted;
+              })
               .join(", ")}
           </p>
         ) : null}
