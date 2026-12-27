@@ -96,6 +96,9 @@ export const CASHBACK_ASSET_BOUNDS = {
   maxClaimUsd: [0, 100000] as const,
   maxSlippagePercent: [0.05, 5] as const,
   maxPriceGapPercent: [0.1, 50] as const,
+  maxExchangeGapPercent: [0.1, 50] as const,
+  /** The percent of a claim's card cashback bought on Aero. */
+  buyShare: [0, 100] as const,
   fuseMaxClaimUsd: [0, 100000] as const,
   gasMarginPercent: [0, 200] as const,
   poolBuyMinUsd: [0, 100000] as const,
@@ -133,6 +136,7 @@ export const CASHBACK_ASSET_PAYOUT_LABELS: Record<
   legacyPayoutsEndAt: "Old cashback payouts end",
   maxSlippagePercent: "Max slippage",
   maxPriceGapPercent: "Max gap to market price",
+  maxExchangeGapPercent: "Max gap, exchange to market price",
   offHoursRule: "Stocks outside market hours",
   fuseMaxClaimUsd: "FUSE claim cap",
   gasMarginPercent: "Gas margin over estimate",
@@ -159,6 +163,8 @@ const ROUTE_FIELD_LABELS: Record<keyof CashbackAssetRoute, string> = {
   referenceId: "CoinGecko id",
   marketHours: "US market hours",
   payFromBalance: "Paid from the wallet's balance",
+  exchangePair: "Exchange pair (MEXC)",
+  buyShare: "Aero buy share",
 };
 
 /**
@@ -180,6 +186,8 @@ export const CASHBACK_ASSET_FUSE_ONLY_LABELS: Record<
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const REFERENCE_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
+/** A MEXC spot pair, in any case as typed: sent in capitals. */
+const EXCHANGE_PAIR = /^[A-Za-z0-9]{2,20}$/;
 const sameAddress = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -926,8 +934,13 @@ export type CashbackAssetSwapHopDraft = Omit<
 > & { tickSpacing: string };
 
 /** A payout route as the form edits it. */
-export type CashbackAssetRouteDraft = Omit<CashbackAssetRoute, "hops"> & {
+export type CashbackAssetRouteDraft = Omit<
+  CashbackAssetRoute,
+  "hops" | "buyShare"
+> & {
   hops: CashbackAssetSwapHopDraft[];
+  /** As typed; absent from an older backend, which is not sent it. */
+  buyShare?: string;
   /**
    * The saved swaps did not arrive as a list: the route opens with none and
    * an error until its swaps are added again, never as a list to save.
@@ -953,6 +966,7 @@ export type CashbackAssetPayoutDraft = Omit<
   CashbackAssetPayoutSettings,
   | "maxSlippagePercent"
   | "maxPriceGapPercent"
+  | "maxExchangeGapPercent"
   | "fuseMaxClaimUsd"
   | "gasMarginPercent"
   | "legacyPayoutsEndAt"
@@ -970,6 +984,10 @@ export type CashbackAssetPayoutDraft = Omit<
   supportsFuseOnly: boolean;
   maxSlippagePercent: string;
   maxPriceGapPercent: string;
+  /** "" from an older backend, which does not send it. */
+  maxExchangeGapPercent: string;
+  /** The backend sends the exchange gap: false from an older one, which is not sent it. */
+  supportsExchangeGap: boolean;
   fuseMaxClaimUsd: string;
   /** "" from an older backend, which does not send it. */
   gasMarginPercent: string;
@@ -1045,6 +1063,11 @@ export function toCashbackAssetDraft(
           supportsFuseOnly: Array.isArray(config.payout.fuseOnlySources),
           maxSlippagePercent: String(config.payout.maxSlippagePercent),
           maxPriceGapPercent: String(config.payout.maxPriceGapPercent),
+          maxExchangeGapPercent: numberInput(
+            config.payout.maxExchangeGapPercent,
+          ),
+          supportsExchangeGap:
+            config.payout.maxExchangeGapPercent !== undefined,
           fuseMaxClaimUsd: String(config.payout.fuseMaxClaimUsd),
           gasMarginPercent:
             config.payout.gasMarginPercent === undefined
@@ -1081,12 +1104,16 @@ export function toCashbackAssetDraft(
  * flagged (`hopsUnreadable`), so the rest of the form still opens.
  */
 function toRouteDraft(route: CashbackAssetRoute): CashbackAssetRouteDraft {
+  const { buyShare: savedShare, ...fields } = route;
+  const buyShare =
+    savedShare === undefined ? {} : { buyShare: String(savedShare) };
   const hops: unknown = route.hops;
   if (!Array.isArray(hops)) {
-    return { ...route, hops: [], hopsUnreadable: true };
+    return { ...fields, ...buyShare, hops: [], hopsUnreadable: true };
   }
   return {
-    ...route,
+    ...fields,
+    ...buyShare,
     hops: route.hops.map((hop) => ({
       ...hop,
       tickSpacing: String(hop.tickSpacing),
@@ -1461,7 +1488,11 @@ function payoutErrors(
     }
   }
   const percent = (
-    field: "maxSlippagePercent" | "maxPriceGapPercent" | "gasMarginPercent",
+    field:
+      | "maxSlippagePercent"
+      | "maxPriceGapPercent"
+      | "maxExchangeGapPercent"
+      | "gasMarginPercent",
   ) => {
     const [min, max] = CASHBACK_ASSET_BOUNDS[field];
     const text = payout[field].trim();
@@ -1472,6 +1503,7 @@ function payoutErrors(
   };
   percent("maxSlippagePercent");
   percent("maxPriceGapPercent");
+  if (payout.supportsExchangeGap) percent("maxExchangeGapPercent");
   if (payout.supportsGasMargin) percent("gasMarginPercent");
   if (payout.supportsPoolBuy) Object.assign(errors, poolBuyErrors(payout));
   const [capMin, capMax] = CASHBACK_ASSET_BOUNDS.fuseMaxClaimUsd;
@@ -1532,6 +1564,31 @@ function routeErrors(
   if (reference && !REFERENCE_ID.test(reference)) {
     errors[`${at}.referenceId`] =
       "A CoinGecko id like apple-coinbase-tokenized-stock, or empty for none.";
+  }
+  const pair = (route.exchangePair ?? "").trim();
+  if (pair && !EXCHANGE_PAIR.test(pair)) {
+    errors[`${at}.exchangePair`] =
+      "A MEXC spot pair like FUSEUSDT, or empty to price at the Aero pool.";
+  } else if (pair && !reference) {
+    errors[`${at}.exchangePair`] =
+      "Needs a CoinGecko id to check the exchange price against.";
+  }
+  if (route.buyShare !== undefined) {
+    const [shareMin, shareMax] = CASHBACK_ASSET_BOUNDS.buyShare;
+    const text = route.buyShare.trim();
+    const share = Number(text);
+    if (
+      text === "" ||
+      !Number.isInteger(share) ||
+      share < shareMin ||
+      share > shareMax
+    ) {
+      errors[`${at}.buyShare`] =
+        `A whole percent from ${shareMin} to ${shareMax}.`;
+    } else if (share > 0 && !route.payFromBalance) {
+      errors[`${at}.buyShare`] =
+        "Only for a route paid from the wallet's balance: one that is not buys it all on Aero.";
+    }
   }
   const isUsdc = payout ? sameAddress(token, payout.usdc) : false;
   // USDC takes no swaps, so for it none is right whatever was saved.
@@ -1617,6 +1674,8 @@ function payoutFromDraft(
     legacyPayoutsEndAt,
     supportsGasMargin,
     gasMarginPercent,
+    supportsExchangeGap,
+    maxExchangeGapPercent,
     supportsPoolBuy,
     poolBuyEnabled,
     poolBuyRecipient,
@@ -1641,6 +1700,9 @@ function payoutFromDraft(
     }),
     ...(supportsGasMargin && {
       gasMarginPercent: Number(gasMarginPercent.trim()),
+    }),
+    ...(supportsExchangeGap && {
+      maxExchangeGapPercent: Number(maxExchangeGapPercent.trim()),
     }),
     // Sent only to a backend that knows it, which would refuse it otherwise.
     ...(supportsCutoff && {
@@ -1673,6 +1735,12 @@ function fromRouteDraft(route: CashbackAssetRouteDraft): CashbackAssetRoute {
     ...(route.payFromBalance !== undefined && {
       payFromBalance: route.payFromBalance,
     }),
+    ...(route.exchangePair !== undefined && {
+      exchangePair: route.exchangePair.trim().toUpperCase(),
+    }),
+    ...(route.buyShare !== undefined && {
+      buyShare: Number(route.buyShare.trim()),
+    }),
   };
 }
 
@@ -1698,6 +1766,8 @@ const routeKey = (route: CashbackAssetRoute | undefined) => {
     route.referenceId,
     route.marketHours,
     route.payFromBalance ?? null,
+    route.exchangePair?.toUpperCase() ?? null,
+    route.buyShare ?? null,
   ]);
 };
 
@@ -1869,6 +1939,7 @@ export function formatCashbackAssetValue(
   if (
     (field === "payout.maxSlippagePercent" ||
       field === "payout.maxPriceGapPercent" ||
+      field === "payout.maxExchangeGapPercent" ||
       field === "payout.gasMarginPercent") &&
     typeof value === "number"
   ) {
@@ -1913,6 +1984,13 @@ export function formatCashbackAssetValue(
               `${shortAddress(hop.pool)} (tick ${hop.tickSpacing}) → ${shortAddress(hop.tokenOut)}`,
           )
           .join(", ");
+  }
+  if (/^assets\.[A-Z]+\.route\.exchangePair$/.test(field) && value === "") {
+    return "None (priced at the Aero pool)";
+  }
+  if (/^assets\.[A-Z]+\.route\.buyShare$/.test(field)) {
+    if (value === 0) return "0% (all paid from the wallet's balance)";
+    if (typeof value === "number") return `${value}% bought on Aero`;
   }
   if (value === "") return "None";
   if (field === "fuseShare" && typeof value === "number") {
