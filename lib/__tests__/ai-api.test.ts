@@ -3,6 +3,7 @@ import {
   walletShortLabel,
   autoPriceStatus,
   formatFirstToken,
+  formatKeyActivation,
   formatRates,
   formatTokensPerSecond,
   isFreeModelPrices,
@@ -16,6 +17,21 @@ import {
 } from "@/lib/ai-api";
 
 describe("AI API formatting", () => {
+  it("distinguishes an older overview from an empty key cohort", () => {
+    expect(formatKeyActivation(undefined)).toBeNull();
+    expect(formatKeyActivation({ created: 0, activated: 0, pending: 0 })).toEqual({
+      value: "—",
+      hint: "No keys created in this range",
+    });
+  });
+
+  it("shows all newly created keys and reports pending keys separately", () => {
+    expect(formatKeyActivation({ created: 21, activated: 8, pending: 3 })).toEqual({
+      value: "8 of 21",
+      hint: "New keys in range · 3 still pending",
+    });
+  });
+
   it.each([
     [85, "85 tok/s"],
     [84.6, "85 tok/s"],

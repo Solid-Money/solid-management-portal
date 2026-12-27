@@ -13,6 +13,10 @@ import type {
   AiApiAdminUser,
   AiApiAdminUsersPage,
   AiApiKeyAction,
+  AiApiModelStatusReport,
+  AiApiRoutingPreview,
+  AiApiRoutingSettings,
+  AiApiRoutingView,
   AiApiSettings,
   AiApiSettingsPatch,
   AiApiUpstreamCatalog,
@@ -27,6 +31,8 @@ export const AI_API_KEYS = {
   user: (userId: string) => ["ai-api", "user", userId] as const,
   settings: ["ai-api", "settings"] as const,
   upstreamModels: ["ai-api", "upstream-models"] as const,
+  routing: ["ai-api", "routing"] as const,
+  modelStatus: ["ai-api", "model-status"] as const,
 };
 
 export function useAiApiOverview(range: { from?: string; to?: string }) {
@@ -167,4 +173,61 @@ export function useAiApiAccountAction(userId: string) {
         { reason: input.reason },
       ),
   );
+}
+
+/** The seller routing and key limits: what runs now, what is saved, each field's range. */
+export function useAiApiRouting() {
+  return useQuery<{ data: AiApiRoutingView; canEdit: boolean }>({
+    queryKey: AI_API_KEYS.routing,
+    queryFn: async () => (await api.get("/admin/v1/ai-api/routing")).data,
+  });
+}
+
+/** What saving these routing settings would change. Saves nothing. */
+export function usePreviewAiApiRouting() {
+  return useMutation({
+    mutationFn: async (settings: AiApiRoutingSettings) =>
+      (
+        (await api.post("/admin/v1/ai-api/routing/preview", { settings }))
+          .data as { data: AiApiRoutingPreview }
+      ).data,
+  });
+}
+
+/** Save exactly the routing settings previewed under `previewHash`. */
+export function useConfirmAiApiRouting() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      settings: AiApiRoutingSettings;
+      previewHash: string;
+      note?: string;
+    }) =>
+      (await api.post("/admin/v1/ai-api/routing/confirm", input)).data as {
+        data: AiApiRoutingView;
+        canEdit: boolean;
+      },
+    onSuccess: (result) =>
+      queryClient.setQueryData(AI_API_KEYS.routing, result),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: AI_API_KEYS.routing });
+      void queryClient.invalidateQueries({ queryKey: AI_API_KEYS.modelStatus });
+    },
+  });
+}
+
+/**
+ * Every model live, from the accounts service's last seller lists: served or
+ * hidden, by which seller, and why not. Refreshed while the page is open.
+ */
+export function useAiApiModelStatus(refreshMs = 30_000) {
+  return useQuery<{ data: AiApiModelStatusReport }>({
+    queryKey: AI_API_KEYS.modelStatus,
+    queryFn: async () =>
+      // The section shows its own error and a retry: no toast every 30 seconds.
+      (await api.get("/admin/v1/ai-api/model-status", { quietErrors: true }))
+        .data,
+    refetchInterval: refreshMs,
+    refetchIntervalInBackground: false,
+  });
 }

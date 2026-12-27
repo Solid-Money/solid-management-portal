@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bot, Loader2, Search } from "lucide-react";
 
+import AiApiModelStatusPanel from "@/components/ai-api/model-status";
+import AiApiRoutingEditor from "@/components/ai-api/routing-editor";
 import AiApiSettingsEditor from "@/components/ai-api/settings-editor";
 import AiApiUsageChart from "@/components/ai-api/usage-chart";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +16,7 @@ import UserLink from "@/components/user-link";
 import { useAiApiOverview, useAiApiUsers } from "@/hooks/use-ai-api";
 import {
   formatFirstToken,
+  formatKeyActivation,
   formatTokens,
   formatTokensPerSecond,
   NEAR_LIMIT_PERCENT,
@@ -285,6 +288,7 @@ export default function AiApiPage() {
   const { data, isLoading, isFetching, isError, refetch } =
     useAiApiOverview(params);
   const overview = data?.data;
+  const activation = formatKeyActivation(overview?.keys.activation12h);
 
   // Upstream cost against what users are billed: the gap is usage beyond
   // a key's limit, which the gateway served but nobody can be charged for.
@@ -337,7 +341,7 @@ export default function AiApiPage() {
       ) : (
         <>
           <div
-            className={`grid gap-4 sm:grid-cols-2 lg:grid-cols-4 ${
+            className={`grid gap-4 sm:grid-cols-2 ${activation ? "lg:grid-cols-5" : "lg:grid-cols-4"} ${
               isFetching ? "opacity-60" : ""
             }`}
           >
@@ -367,6 +371,9 @@ export default function AiApiPage() {
               value={overview.keys.active.toLocaleString()}
               hint={`${overview.keys.users.toLocaleString()} users hold keys · ${overview.usage.activeUsers.toLocaleString()} used them in range`}
             />
+            {activation ? (
+              <Stat label="First successful call within 12h" {...activation} />
+            ) : null}
           </div>
 
           {overview.pausedAccounts > 0 ||
@@ -464,6 +471,20 @@ export default function AiApiPage() {
         description={`Ordered by what they have been billed this month. Open one to see their keys and charges. A key at ${NEAR_LIMIT_PERCENT}% of its monthly limit is flagged so support can reach out: only the user can raise a limit.`}
       >
         <UsersTable />
+      </Section>
+
+      <Section
+        title="Live model status"
+        description="Every model as the gateway serves it now: which AntSeed seller and price, or why it is hidden. Refreshes every 30 seconds. Open a row to see the sellers behind it."
+      >
+        <AiApiModelStatusPanel />
+      </Section>
+
+      <Section
+        title="Seller routing and limits"
+        description="How sellers are chosen and checked, how long one is kept after it last passed, the fallbacks within a key's accepted price, and the per-key and free-model limits. Saved through Preview and Confirm."
+      >
+        <AiApiRoutingEditor />
       </Section>
 
       <Section title="Settings">

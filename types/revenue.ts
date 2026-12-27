@@ -37,7 +37,8 @@ export type FeeRevenueType =
   | 'card_deposit_bridge_fee'
   | 'savings_deposit_bridge_fee'
   | 'rain_card_onboarding_fee'
-  | 'rain_va_onboarding_fee';
+  | 'rain_va_onboarding_fee'
+  | 'business_preorder_fee';
 
 export type ReconciliationStatusType = 'pending' | 'verified' | 'discrepancy' | 'resolved';
 
@@ -143,7 +144,8 @@ export type RevenueBusinessLine =
   | 'banking'
   | 'stocks'
   | 'buy_crypto'
-  | 'memberships';
+  | 'memberships'
+  | 'business';
 
 /**
  * Prime and Ultra membership charges. Not a ledger `RevenueType`: the backend
@@ -493,6 +495,7 @@ export const FEE_REVENUE_COLORS: Record<FeeRevenueType, string> = {
   savings_deposit_bridge_fee: '#db2777', // pink-600
   rain_card_onboarding_fee: '#ea580c', // orange-600
   rain_va_onboarding_fee: '#475569', // slate-600
+  business_preorder_fee: '#0f766e', // teal-700
 };
 
 /**
@@ -515,6 +518,7 @@ export const FEE_REVENUE_TYPES: FeeRevenueType[] = [
   'savings_deposit_bridge_fee',
   'rain_card_onboarding_fee',
   'rain_va_onboarding_fee',
+  'business_preorder_fee',
 ];
 
 export const FEE_REVENUE_QUERY_KEYS = {

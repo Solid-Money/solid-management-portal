@@ -14,6 +14,7 @@ import {
   BarChart3,
   BookOpen,
   Bot,
+  Briefcase,
   CircleAlert,
   Coins,
   CreditCard,
@@ -35,6 +36,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Star,
   Terminal,
@@ -173,6 +175,13 @@ export const NAV_GROUPS: NavGroup[] = [
         label: "Card Transactions",
         description: "Card spend with cashback and the fees charged on it",
         icon: CreditCard,
+      },
+      {
+        href: "/wallet-topups",
+        label: "Wallet Top-ups",
+        description:
+          "Apple Pay and Google Pay top-ups through Wirex, with their estimation ids",
+        icon: Smartphone,
       },
       {
         href: "/errors",
@@ -336,6 +345,13 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: KeyRound,
       },
       {
+        href: "/address-poisoning",
+        label: "Address poisoning",
+        description:
+          "Planted lookalike transfers kept out of Activity and Recent, and the app's Send-screen warnings",
+        icon: ShieldCheck,
+      },
+      {
         href: "/tokens",
         label: "Tokens",
         description:
@@ -380,6 +396,13 @@ export const NAV_GROUPS: NavGroup[] = [
         label: "Campaigns",
         description: "Merchant cashback campaigns and their spend",
         icon: Megaphone,
+      },
+      {
+        href: "/business-preorders",
+        label: "Business pre-orders",
+        description:
+          "Who reserved a Solid Business account: company details, refunds and the offer's price and settings",
+        icon: Briefcase,
       },
       {
         href: "/cohorts",

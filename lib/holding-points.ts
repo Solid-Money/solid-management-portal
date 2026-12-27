@@ -1,0 +1,287 @@
+import type {
+  HoldingCorrectionReason,
+  HoldingCorrectionRun,
+  HoldingCorrectionRunStatus,
+  HoldingPointsVaultKey,
+  PointsEarningConfig,
+} from "@/types";
+
+/**
+ * The savings vaults holding points can count, in the order the rewards
+ * config stores them. Every vault is valued at its Accountant's rate on
+ * Ethereum, Fuse and Base alike.
+ */
+export const HOLDING_POINTS_VAULTS: ReadonlyArray<{
+  key: HoldingPointsVaultKey;
+  label: string;
+}> = [
+  { key: "soUsd", label: "soUSD" },
+  { key: "soEth", label: "soETH" },
+  { key: "soFuse", label: "soFUSE" },
+  { key: "soEur", label: "soEURC" },
+  { key: "soBtc", label: "soBTC" },
+];
+
+export const ALL_HOLDING_POINTS_VAULTS: HoldingPointsVaultKey[] =
+  HOLDING_POINTS_VAULTS.map((vault) => vault.key);
+
+/** `vaults` with `key` turned on or off, kept in the config's order. */
+export function toggleVault(
+  vaults: HoldingPointsVaultKey[],
+  key: HoldingPointsVaultKey,
+  on: boolean,
+): HoldingPointsVaultKey[] {
+  const next = new Set(vaults);
+  if (on) next.add(key);
+  else next.delete(key);
+  return ALL_HOLDING_POINTS_VAULTS.filter((vault) => next.has(vault));
+}
+
+export function vaultsLabel(vaults: HoldingPointsVaultKey[]): string {
+  if (vaults.length === 0) return "None";
+  return HOLDING_POINTS_VAULTS.filter((vault) => vaults.includes(vault.key))
+    .map((vault) => vault.label)
+    .join(", ");
+}
+
+/** The points fields, labelled and formatted, for the review before saving. */
+const POINTS_FIELDS: ReadonlyArray<{
+  field: keyof PointsEarningConfig;
+  label: string;
+  format?: (value: unknown) => string;
+}> = [
+  { field: "cardSpendEnabled", label: "Card spend rewards" },
+  { field: "cardSpendPointsPerDollar", label: "Card spend points per $1" },
+  { field: "swapEnabled", label: "Swap rewards" },
+  { field: "swapPointsPerDollar", label: "Swap points per $1" },
+  { field: "holdingFundsEnabled", label: "Holding funds rewards" },
+  {
+    field: "holdingFundsMultiplier",
+    label: "Holding funds multiplier",
+    format: (value) => `${String(value)}x`,
+  },
+  {
+    field: "holdingFundsCountedVaults",
+    label: "Vaults that earn holding points",
+    format: (value) =>
+      vaultsLabel(Array.isArray(value) ? (value as HoldingPointsVaultKey[]) : []),
+  },
+  {
+    field: "holdingFundsMaxBalanceAgeHours",
+    label: "Balance measurement good for",
+    format: (value) => `${String(value)} h`,
+  },
+  { field: "cardBalanceEnabled", label: "Card balance rewards" },
+  {
+    field: "cardBalancePointsPerDollarPerHour",
+    label: "Card balance points per $1 per hour",
+  },
+  {
+    field: "holdingCorrectionFailedReadTolerancePercent",
+    label: "Correction: failed-read tolerance",
+    format: (value) => `${String(value)}%`,
+  },
+  {
+    field: "holdingCorrectionPreviewTtlHours",
+    label: "Correction: preview can be confirmed for",
+    format: (value) => `${String(value)} h`,
+  },
+  {
+    field: "holdingCorrectionEarnsReferralRewards",
+    label: "Correction: counts toward referral rewards",
+  },
+];
+
+function formatValue(value: unknown, format?: (value: unknown) => string) {
+  if (format) return format(value);
+  if (typeof value === "boolean") return value ? "On" : "Off";
+  if (value === undefined || value === null || value === "") return "—";
+  return String(value);
+}
+
+function same(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+  }
+  if (typeof a === "number" || typeof b === "number") {
+    return Number(a) === Number(b);
+  }
+  return a === b;
+}
+
+/** What saving the points section would change, field by field. */
+export function pointsConfigChanges(
+  before: PointsEarningConfig | undefined,
+  after: PointsEarningConfig,
+): Array<{ label: string; from: string; to: string }> {
+  return POINTS_FIELDS.filter(
+    ({ field }) => !same(before?.[field], after[field]),
+  ).map(({ field, label, format }) => ({
+    label,
+    from: formatValue(before?.[field], format),
+    to: formatValue(after[field], format),
+  }));
+}
+
+/** Why a points field cannot be saved as it stands, or null. */
+export function pointsConfigError(config: PointsEarningConfig): string | null {
+  if (config.holdingFundsCountedVaults.length === 0) {
+    return "Pick at least one vault that earns holding points.";
+  }
+  const hours = numberOrNaN(config.holdingFundsMaxBalanceAgeHours);
+  if (!Number.isInteger(hours) || hours < 1 || hours > 168) {
+    return "The balance measurement window must be 1–168 hours.";
+  }
+  const tolerance = numberOrNaN(
+    config.holdingCorrectionFailedReadTolerancePercent,
+  );
+  if (!Number.isFinite(tolerance) || tolerance < 0 || tolerance > 100) {
+    return "The failed-read tolerance must be 0–100%.";
+  }
+  const ttl = numberOrNaN(config.holdingCorrectionPreviewTtlHours);
+  if (!Number.isInteger(ttl) || ttl < 1 || ttl > 168) {
+    return "The correction preview window must be 1–168 hours.";
+  }
+  return null;
+}
+
+/**
+ * A numeric input's value as a number. A cleared input is stored as "", which
+ * `Number` reads as 0; that would pass a 0–100 check and save a value nobody
+ * entered, so a blank reads as NaN and fails every range check.
+ */
+function numberOrNaN(value: unknown): number {
+  if (value === null || value === undefined) return Number.NaN;
+  if (typeof value === "string" && value.trim() === "") return Number.NaN;
+  return Number(value);
+}
+
+// --- Correction runs ---------------------------------------------------------
+
+export const CORRECTION_STATUS_LABEL: Record<
+  HoldingCorrectionRunStatus,
+  string
+> = {
+  running: "Previewing",
+  ready: "Ready to confirm",
+  failed: "Failed",
+  confirming: "Crediting",
+  confirmed: "Credited",
+};
+
+export const CORRECTION_REASON_LABEL: Record<HoldingCorrectionReason, string> =
+  {
+    vault_rate: "Vault rate missing",
+    failed_read: "Failed balance read",
+  };
+
+const SKIP_LABEL: Record<string, string> = {
+  already_corrected: "Already corrected",
+  backfill: "Recalculation top-ups",
+  no_period: "No award period",
+  no_wallet: "No wallet",
+  unreadable: "History unreadable",
+  before_opt_in: "Before rewards opt-in",
+  nothing_owed: "Paid right",
+};
+
+export function skipLabel(reason: string): string {
+  return SKIP_LABEL[reason] ?? reason.replace(/_/g, " ");
+}
+
+/** Whether the run is still working, so it should be polled. */
+export function isCorrectionWorking(status: HoldingCorrectionRunStatus) {
+  return status === "running" || status === "confirming";
+}
+
+/** How far a working run has got, in percent. */
+export function correctionProgress(run: HoldingCorrectionRun): number {
+  const [done, total] =
+    run.status === "confirming"
+      ? [run.itemsCredited + run.itemsAlreadyCorrected, run.itemsOwed]
+      : [run.usersProcessed, run.usersTotal];
+  if (total <= 0) return run.status === "running" ? 0 : 100;
+  return Math.min(100, Math.floor((done / total) * 100));
+}
+
+/**
+ * Whether a confirm has already started on this run, so part of it may be
+ * credited. Its stored counters can then lag what was credited (a confirm
+ * that stopped records them before each award, or could not read them at
+ * all), so the panel must not promise the full preview amount from them.
+ */
+export function isCorrectionResuming(run: HoldingCorrectionRun): boolean {
+  return (
+    run.status === "confirming" ||
+    run.confirmStartedAt !== null ||
+    run.itemsCredited > 0
+  );
+}
+
+/** User ids from a pasted list: commas, spaces or new lines between them. */
+export function parseUserIds(raw: string): {
+  ids: string[];
+  invalid: string[];
+} {
+  const tokens = [
+    ...new Set(
+      raw
+        .split(/[\s,;]+/)
+        .map((token) => token.trim())
+        .filter(Boolean),
+    ),
+  ];
+  const valid = /^[a-f0-9]{24}$/i;
+  return {
+    ids: tokens.filter((token) => valid.test(token)),
+    invalid: tokens.filter((token) => !valid.test(token)),
+  };
+}
+
+// --- Reward types --------------------------------------------------------------
+
+const REWARD_TYPE_LABEL: Record<string, string> = {
+  holding_deposited_funds: "Holding savings",
+  holding_points_correction: "Holding savings correction",
+  holding_card_balance: "Holding card balance",
+  card_spend: "Card spend",
+  swap: "Swaps",
+  referral_signup: "Referral signup",
+  recurring_referral: "Referral share",
+  boost: "Boost",
+  daily_login: "Daily login",
+  first_deposit: "First deposit",
+};
+
+/** A reward type as people read it; an unknown one shown as it is stored. */
+export function rewardTypeLabel(type: string): string {
+  return REWARD_TYPE_LABEL[type] ?? type;
+}
+
+/**
+ * The window a correction looks at, from two picked days (UTC): the whole of
+ * each day, the end no later than now, since the server refuses a future end.
+ */
+export function correctionWindow(
+  fromDay: string,
+  toDay: string,
+  now: Date = new Date(),
+): { from: string; to: string } | null {
+  const from = new Date(`${fromDay}T00:00:00.000Z`);
+  const endOfDay = new Date(`${toDay}T23:59:59.999Z`);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(endOfDay.getTime())) {
+    return null;
+  }
+  const to = endOfDay > now ? now : endOfDay;
+  if (from >= to) return null;
+  return { from: from.toISOString(), to: to.toISOString() };
+}
+
+/** What the admin types to confirm crediting a correction. */
+export function correctionConfirmPhrase(awards: number): string {
+  return `CREDIT ${awards}`;
+}
+
+export function correctionPhraseMatches(typed: string, awards: number) {
+  return typed.trim().toUpperCase() === correctionConfirmPhrase(awards);
+}

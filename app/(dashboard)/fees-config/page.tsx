@@ -1,6 +1,6 @@
 "use client";
 
-import { BadgeDollarSign, Percent, RefreshCw, Save } from "lucide-react";
+import { BadgeDollarSign, Globe, Percent, RefreshCw, Save } from "lucide-react";
 
 import {
   ConfigSection,
@@ -17,6 +17,7 @@ import {
   OnboardingFeeCharge,
   type OnboardingFeeDefinition,
 } from "@/components/config/onboarding-fee-charge";
+import CardFxPricingSection from "@/components/config/card-fx-pricing";
 import { useConfigEditor } from "@/hooks/use-config-editor";
 import { FeeFlatCharge, FeeRates, ProductFeesConfig } from "@/types";
 
@@ -252,6 +253,18 @@ export default function FeesConfigPage() {
           </button>
         </ConfigSection>
       ))}
+
+      {/* Its own endpoint, preview and history: these keys are not part of the
+          product fee document, and a save here never touches the sections
+          above. */}
+      <ConfigSection
+        id="fee-fx-pricing"
+        title="Wirex Card FX Pricing"
+        description="Each tier's FX fee on Wirex card purchases in another currency, with its mode and guards"
+        icon={<Globe className="h-5 w-5 text-amber-600" />}
+      >
+        <CardFxPricingSection />
+      </ConfigSection>
 
       {ONBOARDING_FEES.map((fee) => (
         <ConfigSection
