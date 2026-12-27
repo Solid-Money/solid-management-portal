@@ -348,6 +348,25 @@ const CONFIG_ENTRIES: SearchEntry[] = [
       keywords: ["anti-abuse", "fraud", ...keywords],
     })
   ),
+  section(
+    "/sign-in-codes#plaintextBridgeEnabled",
+    "Codes from older app builds",
+    "Config › Sign-in codes",
+    KeyRound,
+    {
+      description: "Accept or turn away email codes sent as typed",
+      keywords: ["otp", "turnkey", "plain-text", "bridge", "update the app", "outdated"],
+    }
+  ),
+  section(
+    "/sign-in-codes#recoverySessionProfileId",
+    "Recovery session profile",
+    "Config › Sign-in codes",
+    KeyRound,
+    {
+      keywords: ["otp", "turnkey", "passkey recovery", "session", "permissions"],
+    }
+  ),
   ...(
     [
       ["indexer-filters", "Address poisoning filters", ["lookalike", "fake usdc", "zero value", "spam send", "scam"]],
