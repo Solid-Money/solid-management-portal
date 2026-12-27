@@ -84,6 +84,8 @@ export interface AiApiAdminUserRow {
   username: string | null;
   email: string | null;
   keys: number;
+  /** Only keys created through the selected campaign, including deleted ones. */
+  usedKeys?: number;
   spentThisMonthUsd: number;
   requestsThisMonth: number;
   paused: boolean;
@@ -109,7 +111,14 @@ export interface AiApiClosestKey {
 
 export interface AiApiAdminUsersPage {
   data: AiApiAdminUserRow[];
-  meta: { total: number; page: number; limit: number; totalPages: number };
+  meta: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+    campaignId?: string;
+    activatedUsers?: number;
+  };
 }
 
 export interface AiApiAdminKey {
@@ -124,6 +133,8 @@ export interface AiApiAdminKey {
   tokensThisMonth?: AiApiTokenSplit;
   status: AiApiKeyStatus;
   lastUsedAt: string | null;
+  firstUsedAt?: string | null;
+  googleAdsCampaignId?: string | null;
   createdAt: string;
   revokedAt: string | null;
   disabledAt: string | null;
