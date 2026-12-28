@@ -6,6 +6,10 @@ import {
   ChainBalance,
   WalletAsset,
   WalletFailuresResponse,
+  WalletForecastEstimate,
+  WalletForecastExpectedParts,
+  WalletForecastPreview,
+  WalletForecastReading,
   WalletInfo,
   WalletRole,
   WalletTreasuryAuditEntry,
@@ -82,6 +86,18 @@ export const updateTreasurySettings = (body: TreasurySettingsUpdate) =>
     .put<WalletTreasurySettings>("/admin/v1/wallets/settings", body)
     .then((response) => response.data);
 
+/**
+ * What each payout estimate would say at `hours`, beside what it says at the
+ * hours in force. Reads only: shown before a change of hours is saved.
+ */
+export const getForecastPreview = (hours: number) =>
+  api
+    .get<{ previews: WalletForecastPreview[] }>(
+      "/admin/v1/wallets/forecasts/preview",
+      { params: { hours } }
+    )
+    .then((response) => response.data.previews);
+
 /** Switch one token's auto-refill on or off. */
 export const setAutoRefillAsset = (
   walletName: string,
@@ -133,7 +149,7 @@ export const autoRefillKey = (
 
 export type NumericSettingKey = Exclude<
   keyof TreasurySettingsUpdate,
-  "pingOnUrgent" | "autoRefillEnabled"
+  "pingOnUrgent" | "autoRefillEnabled" | "forecastEnabled"
 >;
 
 export interface NumericSettingField {
@@ -148,6 +164,8 @@ export interface NumericSettingField {
   min: number;
   max: number;
   step: number;
+  /** Whole numbers only. */
+  integer?: boolean;
 }
 
 /** The numbers on the Settings sheet, in the order it lists them. */
@@ -185,7 +203,7 @@ export const AUTO_REFILL_SETTING_FIELDS: NumericSettingField[] = [
   {
     key: "refillBelowPercent",
     label: "Refill tokens below",
-    help: "Auto-refill only tops up tokens at or below this much of their full amount, and brings them back to full.",
+    help: "Auto-refill tops up tokens at or below this much of their full amount, and any yellow or red token, and brings them back to full.",
     unit: "% left",
     min: 5,
     max: 100,
@@ -247,6 +265,19 @@ export const AUTO_REFILL_SETTING_FIELDS: NumericSettingField[] = [
   },
 ];
 
+export const FORECAST_SETTING_FIELDS: NumericSettingField[] = [
+  {
+    key: "forecastHours",
+    label: "Cover the next",
+    help: "How many hours of payouts a payout wallet should hold. Reward claims read this many past hours to judge how fast new rewards come in; card refunds read the busiest stretch this long in the last 14 days.",
+    unit: "hours",
+    min: 1,
+    max: 168,
+    step: 1,
+    integer: true,
+  },
+];
+
 // --- Reading a chain row by asset -------------------------------------------
 
 export type BalanceStatus = "OK" | "LOW" | "CRITICAL" | "N/A";
@@ -270,6 +301,7 @@ export const WALLET_ASSETS: WalletAsset[] = [
   "USDT",
   "EURC",
   "soEUR",
+  "FUSE",
 ];
 
 /** Read one asset off a chain row. */
@@ -339,6 +371,15 @@ export function readChainAsset(
         threshold: chain.soEurThreshold ?? "0",
         status: chain.soEurStatus ?? "N/A",
         tokenAddress: chain.soEurAddress,
+      };
+    case "FUSE":
+      return {
+        asset,
+        label: "FUSE",
+        balance: chain.fuseBalance ?? "0",
+        threshold: chain.fuseThreshold ?? "0",
+        status: chain.fuseStatus ?? "N/A",
+        tokenAddress: chain.fuseAddress,
       };
   }
 }
@@ -413,13 +454,140 @@ export function subtractDecimal(a: string, b: string): string {
   return fraction ? `${whole}.${fraction}` : whole;
 }
 
+// --- Payout estimates -------------------------------------------------------
+
+/** A token's payout estimate, when it is judged by one. */
+export const forecastOf = (
+  chain: ChainBalance,
+  asset: WalletAsset
+): WalletForecastReading | undefined => chain.forecasts?.[asset];
+
+/**
+ * A decimal string without a trailing ".0" or trailing zeros ("9687.0" →
+ * "9687"), so it reads and pastes as the amount to send.
+ */
+export function plainDecimal(value: string): string {
+  const match = /^(\d+)(?:\.(\d*?)0*)?$/.exec(value.trim());
+  if (!match) return value;
+  return match[2] ? `${match[1]}.${match[2]}` : match[1];
+}
+
+/**
+ * What to send a token: its payout estimate's figure where it has one (the
+ * same number Slack and auto-refill use), otherwise what brings it back to
+ * its full amount.
+ */
+export function refillAmount(
+  chain: ChainBalance,
+  reading: ChainAssetReading
+): string {
+  const forecast = forecastOf(chain, reading.asset);
+  if (forecast?.available && Number(forecast.send) > 0) {
+    return plainDecimal(forecast.send);
+  }
+  return topUpExact(reading);
+}
+
+/** "24 hours", "1 hour". */
+export const hoursText = (hours: number): string =>
+  `${hours} hour${hours === 1 ? "" : "s"}`;
+
+/** How a payout estimate's lines read, in the terms of what it predicts. */
+export interface ForecastWording {
+  /** What is owed right now. */
+  readyNow: string;
+  /** What is expected over the estimate's hours. */
+  expected: string;
+  /** Beside "Send X", when the balance is below what is owed right now. */
+  shortNow: string;
+  /** What a top-up of the estimate's figure covers. */
+  covers: string;
+  /** The parts of `expected` the estimate has, labelled, in order. */
+  parts: Array<{
+    key: keyof WalletForecastExpectedParts;
+    label: string;
+    amount: string;
+  }>;
+}
+
+const CASHBACK_PART_LABELS: Array<[keyof WalletForecastExpectedParts, string]> =
+  [
+    ["cardCashback", "Card cashback leaving its waiting period"],
+    ["otherRewards", "Referral and AI API rewards"],
+    ["heldReleased", "Rewards released when users pick an asset"],
+    ["awaitingPrice", "Rewards waiting for a price"],
+  ];
+
+/** The lines of a payout estimate's working, for its kind. */
+export function forecastWording(
+  forecast: WalletForecastEstimate
+): ForecastWording {
+  const hours = hoursText(forecast.hours);
+  const labels: Array<[keyof WalletForecastExpectedParts, string]> =
+    forecast.kind === "card_refunds"
+      ? [
+          [
+            "busiestRefunds",
+            `Busiest ${hours} of the last ${forecast.lookbackDays ?? 14} days`,
+          ],
+        ]
+      : CASHBACK_PART_LABELS;
+  const parts = labels.flatMap(([key, label]) => {
+    const amount = forecast.expectedParts[key];
+    return amount !== undefined && Number(amount) > 0
+      ? [{ key, label, amount }]
+      : [];
+  });
+
+  if (forecast.kind === "card_refunds") {
+    const count = forecast.readyNowCount;
+    return {
+      readyNow:
+        count === undefined
+          ? "Refunds waiting to be paid"
+          : `Refunds waiting to be paid (${count})`,
+      expected: `Refunds expected in the next ${hours}`,
+      shortNow: "not enough for the refunds already waiting",
+      covers: `Enough for the refunds waiting and the next ${hours} of refunds at the busiest pace of the last ${forecast.lookbackDays ?? 14} days`,
+      parts,
+    };
+  }
+  return {
+    readyNow: "Ready to claim now",
+    expected: `Expected to become claimable in the next ${hours}`,
+    shortNow: "not enough for what users can claim right now",
+    covers: `Enough for what users are expected to claim over the next ${hours}`,
+    parts,
+  };
+}
+
+/**
+ * Whether a top-up brings the token up to its saved full amount rather than
+ * to the estimate's need: under a floor, when the saved one is larger.
+ */
+export const savedFullApplies = (forecast: WalletForecastEstimate): boolean =>
+  (forecast.savedFullRole ?? "floor") === "floor" &&
+  Number(forecast.savedFull) > Number(forecast.need);
+
+/**
+ * The chain's gas, when it is yellow or red: a payout wallet sends nothing
+ * without it, however much of the token it holds.
+ */
+export function lowGas(chain: ChainBalance): ChainAssetReading | undefined {
+  const gas = readChainAsset(chain, "gas");
+  return gas.status === "LOW" || gas.status === "CRITICAL" ? gas : undefined;
+}
+
 /** One red token, as the manual Refill dialog walks them. */
 export interface RefillItem {
   wallet: WalletInfo;
   chain: ChainBalance;
   reading: ChainAssetReading;
   percent: number;
-  /** What brings it back to full, exactly, as a decimal string. */
+  /**
+   * What to send, exactly, as a decimal string: back to full, or the payout
+   * estimate's figure for a token judged by one.
+   */
   amount: string;
 }
 
@@ -440,7 +608,7 @@ export function redTokens(wallets: WalletInfo[]): RefillItem[] {
             chain,
             reading,
             percent: percentOf(chain, reading),
-            amount: topUpExact(reading),
+            amount: refillAmount(chain, reading),
           }))
       )
     )

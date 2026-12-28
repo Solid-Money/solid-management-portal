@@ -30,8 +30,91 @@ export interface DepositFeeMatrix {
   }[];
   switches: { program: boolean; cardLine: boolean; savingsLine: boolean };
   effectiveAt: string | null;
+  /** Flat fee per tier and whether each tier pays the route rate. */
+  tierPricing: DepositFeeTierPricingView;
   /** Whether the signed-in admin may save rates (DEPOSIT_FEE_ADMIN_EMAILS). */
   canEdit: boolean;
+  /** Only on a save's answer: it was saved, but its history entry was not. */
+  historyWarning?: string;
+}
+
+/** Mirrors DepositFeeTierKey in solid-backend: Core, Prime, Ultra. */
+export type DepositFeeTierKey = "tier1" | "tier2" | "tier3";
+
+export const DEPOSIT_FEE_TIER_KEYS: DepositFeeTierKey[] = [
+  "tier1",
+  "tier2",
+  "tier3",
+];
+
+export interface DepositFeeTierPricing {
+  /** US cents per deposit ($1 = 100); 0 for none. */
+  flatFeeCents: number;
+  /** Whether the tier also pays the route and chain rate. */
+  chargesRouteRate: boolean;
+}
+
+export interface DepositFeeTierPricingSettings {
+  tiers: Record<DepositFeeTierKey, DepositFeeTierPricing>;
+  /** The most the flat fee may take from one deposit, in ppm (10% = 100,000). */
+  maxFlatSharePpm: number;
+}
+
+export interface DepositFeeTierPricingView
+  extends DepositFeeTierPricingSettings {
+  /** `default` until an admin first saves it. */
+  source: "custom" | "default";
+  updatedByEmail?: string;
+  updatedAt?: string;
+  maxFlatFeeCents: number;
+  warnFlatFeeCents: number;
+  /** The range the cap (`maxFlatSharePpm`) may be saved in, in ppm. */
+  flatSharePpmBounds: { min: number; max: number };
+  tierLabels: Record<DepositFeeTierKey, string>;
+}
+
+export type DepositFeeChangeField =
+  | "rate"
+  | "flat_fee"
+  | "charges_route_rate"
+  | "max_flat_share";
+
+export interface DepositFeeTierPricingDiff {
+  field: Exclude<DepositFeeChangeField, "rate">;
+  tier?: DepositFeeTierKey;
+  label: string;
+  from: number | boolean;
+  to: number | boolean;
+}
+
+export interface DepositFeeTierPricingPreview {
+  version: number;
+  current: DepositFeeTierPricingSettings;
+  proposed: DepositFeeTierPricingSettings;
+  changes: DepositFeeTierPricingDiff[];
+  /** The route rate the examples use (the default). */
+  exampleRatePpm: number;
+  examples: {
+    tier: DepositFeeTierKey;
+    depositUsd: number;
+    currentFeeUsd: number;
+    proposedFeeUsd: number;
+  }[];
+  impact: {
+    days: number;
+    truncated: boolean;
+    rows: {
+      tier: DepositFeeTierKey;
+      deposits: number;
+      volumeUsd: number;
+      currentFeeUsd: number;
+      proposedFeeUsd: number;
+    }[];
+    totalCurrentFeeUsd: number;
+    totalProposedFeeUsd: number;
+  };
+  warnings: string[];
+  previewHash: string;
 }
 
 export interface DepositFeeChange {
@@ -43,10 +126,17 @@ export interface DepositFeeChange {
 
 export interface DepositFeeHistoryRow {
   _id: string;
-  route: DepositFeeRoute;
-  chainId: number;
-  previousRatePpm: number | null;
-  newRatePpm: number | null;
+  /** Absent on rows saved before tier pricing existed: those are rates. */
+  field?: DepositFeeChangeField;
+  /** Rate rows only. */
+  route?: DepositFeeRoute;
+  chainId?: number;
+  previousRatePpm?: number | null;
+  newRatePpm?: number | null;
+  /** Tier pricing rows. */
+  tier?: DepositFeeTierKey;
+  previousValue?: number | boolean;
+  newValue?: number | boolean;
   adminEmail: string;
   note?: string;
   createdAt: string;

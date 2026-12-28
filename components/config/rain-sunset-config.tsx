@@ -21,9 +21,17 @@ const SETTING = {
   MIGRATION_ENABLED: "RAIN_SUNSET_MIGRATION_ENABLED",
   NOTICE_ENABLED: "RAIN_SUNSET_NOTICE_ENABLED",
   CLOSES_AT: "RAIN_SUNSET_CLOSES_AT",
+  CARDS_CLOSED: "RAIN_SUNSET_CARDS_CLOSED",
 } as const;
 
-type SwitchField = "onboardingClosed" | "migrationEnabled" | "noticeEnabled";
+type SwitchField =
+  | "onboardingClosed"
+  | "migrationEnabled"
+  | "noticeEnabled"
+  | "cardsClosed";
+
+/** The changes a save asks a second look for: each reopens part of Rain. */
+type Reopening = "onboarding" | "cards";
 
 type RowSpec =
   | { name: string; kind: "switch"; field: SwitchField }
@@ -41,6 +49,7 @@ const ROWS: RowSpec[] = [
     field: "migrationEnabled",
   },
   { name: SETTING.NOTICE_ENABLED, kind: "switch", field: "noticeEnabled" },
+  { name: SETTING.CARDS_CLOSED, kind: "switch", field: "cardsClosed" },
   { name: SETTING.CLOSES_AT, kind: "date", field: "closesAt" },
 ];
 
@@ -63,11 +72,17 @@ interface RainSunsetConfigProps {
  * Nothing here closes a Rain card on a date: the closing date is only what the
  * app announces. The cards of users who never move are closed from "Close Rain
  * cards" below, after a preview.
+ *
+ * "Rain cards closed" is about our side only: with it on, no deposit is sent
+ * to a Rain card and the app shows Rain cards as closed, with the way to
+ * withdraw what is left. It cancels nothing at Rain and changes no card row;
+ * the bulk cancel below does that. Its row appears only once the backend
+ * reports the setting.
  */
 export function RainSunsetConfigSection({ config }: RainSunsetConfigProps) {
   const update = useUpdateRainSunsetConfig();
   const [edits, setEdits] = useState<UpdateRainSunsetConfig>({});
-  const [confirmingReopen, setConfirmingReopen] = useState(false);
+  const [confirming, setConfirming] = useState<Reopening[] | null>(null);
 
   const settingFor = (name: string): RainSunsetSetting | undefined =>
     config.settings.find((setting) => setting.name === name);
@@ -108,17 +123,25 @@ export function RainSunsetConfigSection({ config }: RainSunsetConfigProps) {
       toast.info("Nothing to save.");
       return;
     }
-    // Reopening Rain is the one change here that costs money and contradicts
-    // the pause agreed with Rain: every new applicant becomes a paid Rain
-    // application and a $10 card. Worth a second look — whether it comes from
+    // Two changes here cost money, so each gets a second look:
+    // - Reopening onboarding contradicts the pause agreed with Rain: every
+    //   new applicant becomes a paid Rain application and a $10 card.
+    // - Reopening Rain cards sends deposits to cards Rain closed on 20 Nov
+    //   2026, where they cannot be spent and have to be moved back by hand.
+    // Each is judged on the value that results, whether it comes from
     // switching it off or from a reset that hands the setting back to an
-    // environment value of "false", so it is judged on the value that results.
-    const reopening =
-      edits.onboardingClosed !== undefined &&
-      savedBool(SETTING.ONBOARDING_CLOSED) &&
-      !boolValue(SETTING.ONBOARDING_CLOSED, "onboardingClosed");
-    if (reopening) {
-      setConfirmingReopen(true);
+    // environment value of "false".
+    const reopens = (name: string, field: SwitchField) =>
+      edits[field] !== undefined && savedBool(name) && !boolValue(name, field);
+    const reopening: Reopening[] = [];
+    if (reopens(SETTING.ONBOARDING_CLOSED, "onboardingClosed")) {
+      reopening.push("onboarding");
+    }
+    if (reopens(SETTING.CARDS_CLOSED, "cardsClosed")) {
+      reopening.push("cards");
+    }
+    if (reopening.length > 0) {
+      setConfirming(reopening);
       return;
     }
     commit();
@@ -171,6 +194,16 @@ export function RainSunsetConfigSection({ config }: RainSunsetConfigProps) {
         to Wirex{" "}
         <strong>{resolved.migrationEnabled ? "open" : "closed"}</strong>,
         closing notice <strong>{resolved.noticeEnabled ? "on" : "off"}</strong>,
+        {resolved.cardsClosed !== undefined ? (
+          <>
+            {" "}
+            Rain cards{" "}
+            <strong>
+              {resolved.cardsClosed ? "closed to deposits" : "taking deposits"}
+            </strong>
+            ,
+          </>
+        ) : null}{" "}
         closing date <strong>{resolved.closesAt ?? "not announced"}</strong>.
       </p>
 
@@ -283,13 +316,15 @@ export function RainSunsetConfigSection({ config }: RainSunsetConfigProps) {
       <RainSunsetBulkCancelSection />
 
       <ConfirmationModal
-        isOpen={confirmingReopen}
-        title="Reopen new Rain onboarding?"
+        isOpen={confirming !== null}
+        title={reopenTitle(confirming ?? [])}
         isDestructive
-        confirmText="Reopen Rain"
-        onCancel={() => setConfirmingReopen(false)}
+        confirmText={
+          confirming?.includes("onboarding") ? "Reopen Rain" : "Reopen Rain cards"
+        }
+        onCancel={() => setConfirming(null)}
         onConfirm={() => {
-          setConfirmingReopen(false);
+          setConfirming(null);
           commit();
         }}
         message={
@@ -301,16 +336,35 @@ export function RainSunsetConfigSection({ config }: RainSunsetConfigProps) {
               />
               <p>Only reopen Rain if the program has been resumed with Rain.</p>
             </div>
-            <p>
-              New users in Rain-only countries will be offered a Rain card
-              again, and every one who applies becomes a paid Rain application
-              and a new Rain card.
-            </p>
+            {confirming?.includes("onboarding") ? (
+              <p>
+                New users in Rain-only countries will be offered a Rain card
+                again, and every one who applies becomes a paid Rain
+                application and a new Rain card.
+              </p>
+            ) : null}
+            {confirming?.includes("cards") ? (
+              <p>
+                Card deposits, local-currency buys and card top-ups will go to
+                Rain cards again, and the app will show those cards as working.
+                Rain closed its cards on 20 Nov 2026: money sent to a closed
+                card cannot be spent and has to be moved back by hand.
+              </p>
+            ) : null}
           </div>
         }
       />
     </div>
   );
+}
+
+/** The confirmation's title for what a save would reopen. */
+function reopenTitle(reopening: Reopening[]): string {
+  if (reopening.includes("onboarding") && reopening.includes("cards")) {
+    return "Reopen Rain onboarding and Rain cards?";
+  }
+  if (reopening.includes("cards")) return "Send deposits to Rain cards again?";
+  return "Reopen new Rain onboarding?";
 }
 
 /** The backend's own reason, which names the field and why it was refused. */

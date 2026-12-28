@@ -15,6 +15,9 @@ import {
   skipLabel,
   toggleVault,
   vaultsLabel,
+  backfillWindow,
+  lastBackfillDay,
+  seasonOneEndOf,
 } from "@/lib/holding-points";
 import type {
   HoldingBackfillRun,
@@ -230,7 +233,11 @@ describe("correctionProgress", () => {
     expect(correctionProgress(run({}))).toBe(25);
     expect(
       correctionProgress(
-        run({ status: "confirming", itemsCredited: 4, itemsAlreadyCorrected: 1 }),
+        run({
+          status: "confirming",
+          itemsCredited: 4,
+          itemsAlreadyCorrected: 1,
+        }),
       ),
     ).toBe(50);
   });
@@ -253,7 +260,9 @@ describe("isCorrectionResuming", () => {
     // A confirm that stopped and could not read the totals leaves the
     // counters at whatever they were, possibly 0.
     expect(
-      isCorrectionResuming(run({ confirmStartedAt: "2026-12-16T22:00:00.000Z" })),
+      isCorrectionResuming(
+        run({ confirmStartedAt: "2026-12-16T22:00:00.000Z" }),
+      ),
     ).toBe(true);
     expect(isCorrectionResuming(run({ status: "confirming" }))).toBe(true);
     expect(isCorrectionResuming(run({ itemsCredited: 3 }))).toBe(true);
@@ -326,5 +335,55 @@ describe("correctionWindow", () => {
   it("asks for the award count to confirm", () => {
     expect(correctionPhraseMatches(" credit 12 ", 12)).toBe(true);
     expect(correctionPhraseMatches("CREDIT 11", 12)).toBe(false);
+  });
+});
+
+describe("Season 1's end and the backfill window", () => {
+  const program = (overrides: Record<string, unknown>) =>
+    ({
+      enabled: true,
+      startAt: "2026-12-21T00:00:00.000Z",
+      ...overrides,
+    }) as never;
+  const now = new Date("2026-12-28T19:00:00.000Z");
+  const end = new Date("2026-12-21T00:00:00.000Z");
+
+  it("reads Season 1's end as the backend does", () => {
+    expect(seasonOneEndOf(program({}))).toEqual(end);
+    expect(seasonOneEndOf(program({ enabled: false }))).toBeNull();
+    // Stamped once a season started: fixed, whatever is set now.
+    expect(
+      seasonOneEndOf(
+        program({
+          enabled: false,
+          startAt: "2027-03-01T00:00:00.000Z",
+          seasonOneEndedAt: "2026-12-21T00:00:00.000Z",
+        }),
+      ),
+    ).toEqual(end);
+    expect(seasonOneEndOf(undefined)).toBeNull();
+  });
+
+  it("ends a backfill by Season 1's end, and offers its last day", () => {
+    expect(lastBackfillDay(end, now)).toBe("2026-12-20");
+    expect(backfillWindow("2026-12-01", "2026-12-27", end, now)).toEqual({
+      from: "2026-12-01T00:00:00.000Z",
+      to: "2026-12-21T00:00:00.000Z",
+    });
+    expect(backfillWindow("2026-12-01", "2026-12-20", end, now)).toEqual({
+      from: "2026-12-01T00:00:00.000Z",
+      to: "2026-12-20T23:59:59.999Z",
+    });
+    // Nothing of Season 1 left in the window.
+    expect(backfillWindow("2026-12-22", "2026-12-27", end, now)).toBeNull();
+  });
+
+  it("runs to now while Season 1 still runs", () => {
+    const later = new Date("2027-01-15T00:00:00.000Z");
+    expect(lastBackfillDay(later, now)).toBe("2026-12-28");
+    expect(lastBackfillDay(null, now)).toBe("2026-12-28");
+    expect(backfillWindow("2026-12-27", "2026-12-28", later, now)?.to).toBe(
+      now.toISOString(),
+    );
   });
 });

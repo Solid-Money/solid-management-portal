@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Bot, Loader2, Search } from "lucide-react";
 
+import AiApiModelStatusPanel from "@/components/ai-api/model-status";
+import AiApiRoutingEditor from "@/components/ai-api/routing-editor";
 import AiApiSettingsEditor from "@/components/ai-api/settings-editor";
 import AiApiUsageChart from "@/components/ai-api/usage-chart";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +16,7 @@ import UserLink from "@/components/user-link";
 import { useAiApiOverview, useAiApiUsers } from "@/hooks/use-ai-api";
 import {
   formatFirstToken,
+  formatKeyActivation,
   formatTokens,
   formatTokensPerSecond,
   NEAR_LIMIT_PERCENT,
@@ -92,13 +95,19 @@ function Stat({
   );
 }
 
-function UsersTable() {
+function CampaignUsers() {
+  const campaignId = useSearchParams().get("campaignId") || undefined;
+  return <UsersTable key={campaignId} campaignId={campaignId} />;
+}
+
+function UsersTable({ campaignId }: { campaignId?: string }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const { data, isLoading, isFetching, isError, refetch } = useAiApiUsers({
     search,
+    campaignId,
     page,
   });
 
@@ -111,20 +120,57 @@ function UsersTable() {
     return () => clearTimeout(timer);
   }, [query]);
 
-  const rows = data?.data ?? [];
-  const meta = data?.meta;
+  // An older backend ignores the filter. Never label its unfiltered results as ad traffic.
+  const unsupported = !!campaignId && !!data && data.meta.campaignId !== campaignId;
+  const rows = unsupported ? [] : data?.data ?? [];
+  const meta = unsupported ? undefined : data?.meta;
+  const columns = campaignId ? 8 : 7;
 
   return (
-    <div className="space-y-3">
-      <div className="relative max-w-sm">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-        <Input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Username, email, Safe address or user id"
-          className="pl-9"
-        />
+    <div id="key-owners" className="scroll-mt-20 space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative w-full max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+          <Input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Username, email, Safe address or user id"
+            className="pl-9"
+          />
+        </div>
+        <form
+          className="flex items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const id = new FormData(event.currentTarget).get("campaign");
+            router.replace(id ? `/ai-api?campaignId=${encodeURIComponent(String(id))}` : "/ai-api", { scroll: false });
+          }}
+        >
+          <Input
+            aria-label="Google Ads campaign ID"
+            name="campaign"
+            inputMode="numeric"
+            pattern="[1-9][0-9]{0,19}"
+            placeholder="Google Ads campaign ID"
+            defaultValue={campaignId}
+          />
+          <Button type="submit" variant="outline">Filter</Button>
+          {campaignId ? (
+            <Button type="button" variant="ghost" onClick={() => router.replace("/ai-api", { scroll: false })}>
+              Clear
+            </Button>
+          ) : null}
+        </form>
       </div>
+      {campaignId && meta ? (
+        <div className="rounded-md bg-indigo-50 px-4 py-3 text-sm text-indigo-950">
+          <strong>Google Ads {campaignId} · {meta.activatedUsers} of {meta.total} key creators made a successful request</strong>
+          <p className="mt-1 text-xs">
+            Counts include deleted keys across all dates. Used means a successful request on a key from this campaign.
+            Billing, monthly requests and limits cover the whole account.
+          </p>
+        </div>
+      ) : null}
 
       <div className="overflow-x-auto rounded-md border border-gray-200">
         <table className="min-w-full text-sm">
@@ -132,7 +178,8 @@ function UsersTable() {
             <tr>
               <th className="px-4 py-2">User</th>
               <th className="px-4 py-2">Email</th>
-              <th className="px-4 py-2 text-right">Keys</th>
+              <th className="px-4 py-2 text-right">{campaignId ? "Keys created" : "Keys"}</th>
+              {campaignId ? <th className="px-4 py-2 text-right">Keys used</th> : null}
               <th className="px-4 py-2 text-right">Billed this month</th>
               <th className="px-4 py-2 text-right">Requests</th>
               <th className="px-4 py-2">Closest to limit</th>
@@ -142,13 +189,13 @@ function UsersTable() {
           <tbody className="divide-y divide-gray-100">
             {isLoading ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center">
+                <td colSpan={columns} className="px-4 py-8 text-center">
                   <Loader2 className="mx-auto h-5 w-5 animate-spin text-gray-400" />
                 </td>
               </tr>
             ) : isError && !data ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-gray-500">
+                <td colSpan={columns} className="px-4 py-8 text-center text-gray-500">
                   Could not load the users with keys.{" "}
                   <button
                     type="button"
@@ -161,8 +208,9 @@ function UsersTable() {
               </tr>
             ) : rows.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-gray-500">
-                  {search ? "No users with keys match." : "No one has a key yet."}
+                <td colSpan={columns} className="px-4 py-8 text-center text-gray-500">
+                  {unsupported ? "Campaign filtering is not available on this server yet." :
+                    search || campaignId ? "No users with keys match." : "No one has a key yet."}
                 </td>
               </tr>
             ) : (
@@ -180,6 +228,11 @@ function UsersTable() {
                     </td>
                     <td className="px-4 py-2 text-gray-600">{row.email ?? "—"}</td>
                     <td className="px-4 py-2 text-right">{row.keys}</td>
+                    {campaignId ? (
+                      <td className="px-4 py-2 text-right">
+                        <Badge variant={row.usedKeys ? "success" : "secondary"}>{row.usedKeys ?? 0}</Badge>
+                      </td>
+                    ) : null}
                     <td className="px-4 py-2 text-right font-medium">
                       {formatUsd(row.spentThisMonthUsd)}
                     </td>
@@ -285,6 +338,7 @@ export default function AiApiPage() {
   const { data, isLoading, isFetching, isError, refetch } =
     useAiApiOverview(params);
   const overview = data?.data;
+  const activation = formatKeyActivation(overview?.keys.activation12h);
 
   // Upstream cost against what users are billed: the gap is usage beyond
   // a key's limit, which the gateway served but nobody can be charged for.
@@ -337,7 +391,7 @@ export default function AiApiPage() {
       ) : (
         <>
           <div
-            className={`grid gap-4 sm:grid-cols-2 lg:grid-cols-4 ${
+            className={`grid gap-4 sm:grid-cols-2 ${activation ? "lg:grid-cols-5" : "lg:grid-cols-4"} ${
               isFetching ? "opacity-60" : ""
             }`}
           >
@@ -367,6 +421,9 @@ export default function AiApiPage() {
               value={overview.keys.active.toLocaleString()}
               hint={`${overview.keys.users.toLocaleString()} users hold keys · ${overview.usage.activeUsers.toLocaleString()} used them in range`}
             />
+            {activation ? (
+              <Stat label="First successful call within 12h" {...activation} />
+            ) : null}
           </div>
 
           {overview.pausedAccounts > 0 ||
@@ -463,7 +520,23 @@ export default function AiApiPage() {
         title="Users with keys"
         description={`Ordered by what they have been billed this month. Open one to see their keys and charges. A key at ${NEAR_LIMIT_PERCENT}% of its monthly limit is flagged so support can reach out: only the user can raise a limit.`}
       >
-        <UsersTable />
+        <Suspense fallback={<Loader2 className="h-5 w-5 animate-spin" />}>
+          <CampaignUsers />
+        </Suspense>
+      </Section>
+
+      <Section
+        title="Live model status"
+        description="Every model as the gateway serves it now: which AntSeed seller and price, or why it is hidden. Refreshes every 30 seconds. Open a row to see the sellers behind it."
+      >
+        <AiApiModelStatusPanel />
+      </Section>
+
+      <Section
+        title="Seller routing and limits"
+        description="How sellers are chosen and checked, how long one is kept after it last passed, the fallbacks within a key's accepted price, and the per-key and free-model limits. Saved through Preview and Confirm."
+      >
+        <AiApiRoutingEditor />
       </Section>
 
       <Section title="Settings">

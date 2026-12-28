@@ -1,12 +1,15 @@
 import {
   Activity,
   ArrowDownToLine,
+  Gavel,
   AlertTriangle,
   ArrowRightLeft,
   BadgeDollarSign,
   BarChart3,
   Bell,
   BookOpen,
+  Briefcase,
+  Building2,
   CircleAlert,
   ClipboardList,
   Coins,
@@ -238,6 +241,10 @@ const TREASURY_ENTRIES: SearchEntry[] = [
     description: "Pay a queue's matured Earn withdrawals through the Safe",
     keywords: ["solver", "solve", "queue", "earn", "safe", "sign", "bridge", "protocols", "soUSD", "soETH", "pending withdrawals", "cron"],
   }),
+  section("/liquidations", "Liquidations", "Treasury › Liquidations", Gavel, {
+    description: "Card credit loans under their sell line, grace clocks and liquidation plans",
+    keywords: ["credit", "loan", "health factor", "liquidate", "grace", "collateral", "debt", "bad debt", "sell line", "pokeHealth"],
+  }),
   section("/wallets?tab=auto-refill", "Auto-refill runs", "Treasury › Wallets", Receipt, {
     description: "Every auto-refill sent from the master wallet, before and after",
     keywords: ["top up", "master wallet", "refills", "log"],
@@ -253,6 +260,14 @@ const TREASURY_ENTRIES: SearchEntry[] = [
   action("/wallets#refill-wallets", "Refill wallets", "Treasury › Wallets", Wallet, {
     description: "Red tokens to refill by hand, one at a time",
     keywords: ["top up", "fund", "gas", "empty", "admin wallet", "fuse"],
+  }),
+  section("/business-preorders#business-preorders", "Business pre-orders", "Growth › Business pre-orders", Briefcase, {
+    description: "Who paid to reserve a business account, their company details and refunds",
+    keywords: ["business", "pre-order", "preorder", "kyb", "company", "reserve", "refund"],
+  }),
+  section("/business-preorders#business-preorder-settings", "Business pre-order settings", "Growth › Business pre-orders", Briefcase, {
+    description: "Offer on or off, price, launch, refund deadline, email template, testers",
+    keywords: ["business", "pre-order", "price", "launch", "testers", "brevo"],
   }),
   section("/tier-refunds#open-refunds", "Refunds waiting for approval", "Treasury › Tier refunds", Undo2, {
     description: "Approve, send or reject refunds of paid memberships",
@@ -272,14 +287,16 @@ const CONFIG_ENTRIES: SearchEntry[] = [
   ...(
     [
       ["tier-thresholds", "Tier thresholds", ["levels", "points needed"]],
-      ["points-earning", "Points earning", ["points", "earn rate", "holding points", "counted vaults", "sofuse", "soeth"]],
+      ["points-earning", "Points earning — Season 1", ["points", "earn rate", "holding points", "counted vaults", "sofuse", "soeth"]],
       ["holding-points-correction", "Holding points correction", ["points", "holding points", "correction", "backfill", "sofuse", "soeth", "vault rate", "preview", "confirm"]],
+      ["points-season-2", "Points Season 2", ["points", "season", "cut-off", "leaderboard", "multiplier", "first-time bonus", "balance points", "preview"]],
       ["referral-system", "Referral system", ["referral rewards", "invite"]],
       ["referral-cashback", "Referral cashback program", ["referrer cashback"]],
       ["card-cashback", "Cashback on card transactions", ["cashback rate", "card rewards"]],
       ["cashback-bands", "Cashback bands", ["spend bands", "band limit", "base rate", "monthly cap", "cashback cap", "grandfather", "release", "preview"]],
       ["cashback-asset", "Cashback asset", ["cashback in fuse", "btc cashback", "stock cashback", "reward asset", "referral pool", "fuse share", "asset picker", "blocked countries", "claim rewards", "minimum claim", "apy tag", "rewards to claim"]],
       ["yield-boost", "Yield boost", ["apy boost", "bonus yield"]],
+      ["gift-packets", "Gift packets", ["christmas", "red packet", "gift link", "gift bonus", "peanut", "sender bonus", "new user bonus"]],
       ["card-welcome-bonus", "Card welcome bonus", ["signup bonus", "first card"]],
       ["subscription-discounts", "Subscription discounts", ["netflix", "spotify", "mcc", "category"]],
       ["fuse-staking", "FUSE staking for tier unlock", ["stake", "fuse", "unlock"]],
@@ -303,6 +320,10 @@ const CONFIG_ENTRIES: SearchEntry[] = [
       keywords: ["fee", "onboarding", "one-time"],
     })
   ),
+  section("/fees-config#fee-fx-pricing", "Wirex card FX pricing", "Config › Fees", BadgeDollarSign, {
+    description: "Each tier's FX fee on Wirex card purchases, mode and guards",
+    keywords: ["fx", "foreign exchange", "currency", "wirex", "tier", "core", "prime", "ultra", "fx_pricing", "conversion", "guard"],
+  }),
   section("/fees-config#minimum-charge", "Minimum fee charge", "Config › Fees", Scale, {
     keywords: ["floor", "waived", "minimum"],
   }),
@@ -311,6 +332,9 @@ const CONFIG_ENTRIES: SearchEntry[] = [
   }),
   section("/deposit-fees#deposit-fee-rates", "Deposit fee rates", "Config › Deposit Fees", ArrowRightLeft, {
     keywords: ["bridge fee", "route", "source chain", "percent"],
+  }),
+  section("/deposit-fees#deposit-fee-tier-pricing", "Deposit flat fee by tier", "Config › Deposit Fees", ArrowRightLeft, {
+    keywords: ["flat fee", "$1", "dollar", "tier", "core", "prime", "ultra", "cross-chain", "savings deposit"],
   }),
   section("/deposit-fees#deposit-fee-history", "Deposit fee history", "Config › Deposit Fees", History, {
     keywords: ["changes", "audit"],
@@ -329,8 +353,42 @@ const CONFIG_ENTRIES: SearchEntry[] = [
       keywords: ["anti-abuse", "fraud", ...keywords],
     })
   ),
+  section(
+    "/sign-in-codes#plaintextBridgeEnabled",
+    "Codes from older app builds",
+    "Config › Sign-in codes",
+    KeyRound,
+    {
+      description: "Accept or turn away email codes sent as typed",
+      keywords: ["otp", "turnkey", "plain-text", "bridge", "update the app", "outdated"],
+    }
+  ),
+  section(
+    "/sign-in-codes#recoverySessionProfileId",
+    "Recovery session profile",
+    "Config › Sign-in codes",
+    KeyRound,
+    {
+      keywords: ["otp", "turnkey", "passkey recovery", "session", "permissions"],
+    }
+  ),
+  ...(
+    [
+      ["indexer-filters", "Address poisoning filters", ["lookalike", "fake usdc", "zero value", "spam send", "scam"]],
+      ["scheduled-cleanup", "Address poisoning sweep", ["cron", "hide", "poisoned"]],
+      ["send-screen", "Send screen warnings", ["recent", "lookalike warning", "new recipient", "truncation", "address display"]],
+    ] as const
+  ).map(([id, label, keywords]) =>
+    section(`/address-poisoning#${id}`, label, "Config › Address poisoning", ShieldAlert, {
+      keywords: ["address poisoning", "poisoning", ...keywords],
+    })
+  ),
   section("/general-config#rain-rtf", "Rain Real-Time Funding", "Config › General", Zap, {
     keywords: ["rtf", "rain", "authorization", "card funding"],
+  }),
+  section("/general-config#card-name-retry", "Card name errors", "Config › General", CreditCard, {
+    description: "When a card refused for a missing name reopens Activate by itself",
+    keywords: ["missing verified name", "first name must not be empty", "wirex", "activation", "retry", "card error", "name"],
   }),
   section("/general-config#wirex-questionnaire", "Wirex questionnaire", "Config › General", ClipboardList, {
     description: "Wirex's KYC questionnaire: import, rollout, sends and reminders",
@@ -339,6 +397,10 @@ const CONFIG_ENTRIES: SearchEntry[] = [
   section("/bulk#stuck-cashback", "Stuck cashback", "Config › Bulk", BadgeDollarSign, {
     description: "Re-send cashback that gave up after five payout attempts",
     keywords: ["permanently failed", "failed cashback", "re-send", "retry", "payout", "bulk"],
+  }),
+  section("/bulk#stuck-send-cashback", "Cashback stuck mid-send", "Config › Bulk", CircleAlert, {
+    description: "Check cashback a payout stopped on mid-send on chain, then close it as paid or release it",
+    keywords: ["stuck", "sending", "payout", "close as paid", "release", "unrecorded", "transfer", "on chain"],
   }),
   section("/bulk#tier-trials", "Tier trials", "Config › Bulk", Sparkles, {
     keywords: ["prime", "ultra", "batch", "trial", "gift", "bulk"],
@@ -370,6 +432,9 @@ const GROWTH_AND_CONTENT_ENTRIES: SearchEntry[] = [
   }),
   section("/scripts#cohort-snapshot-script", "Cohort snapshot script", "Content › Scripts", Terminal, {
     keywords: ["run", "trigger", "backfill", "maintenance"],
+  }),
+  section("/scripts#poisoned-activity-cleanup", "Poisoned activity cleanup", "Content › Scripts", Terminal, {
+    keywords: ["address poisoning", "lookalike", "fake send", "hide", "restore", "scam"],
   }),
   section("/scripts#nudge-migrations", "Automated nudges migrations", "Content › Scripts", Terminal, {
     keywords: ["nudges", "push", "email", "brevo", "migrate", "dry run"],
@@ -443,6 +508,7 @@ const USER_TARGETS: UserTarget[] = [
   { key: "safe-recovery", kind: "section", label: "Funds on other networks", tab: "deposits", anchor: "user-safe-recovery", icon: RefreshCw, keywords: ["wrong network", "plasma", "stuck funds", "rescue", "recover"] },
   { key: "kyc", kind: "section", label: "KYC", tab: "card", anchor: "user-kyc", icon: UserCheck, keywords: ["verification", "didit", "sumsub", "identity", "declined"] },
   { key: "virtual-account", kind: "section", label: "USD virtual account", tab: "card", anchor: "user-virtual-account", icon: Landmark, keywords: ["bank", "iban", "ach", "virtual account"] },
+  { key: "wirex-bank-accounts", kind: "section", label: "Wirex bank accounts", tab: "card", anchor: "user-wirex-bank-accounts", icon: Building2, keywords: ["wirex", "iban", "sepa", "eur", "bank account", "failed", "blocked", "closed"] },
   { key: "card", kind: "section", label: "Card", tab: "card", anchor: "user-card", icon: CreditCard, keywords: ["card id", "wirex", "rain", "status", "holds", "settlements"] },
   { key: "cashback", kind: "section", label: "Cashback", tab: "card", anchor: "user-cashback", icon: Gift, keywords: ["cashback history", "failed cashback"] },
   { key: "rtf", kind: "section", label: "Real-Time Funding", tab: "card", anchor: "user-rtf", icon: Zap, keywords: ["rtf", "allowance", "declines"] },
@@ -467,6 +533,7 @@ const USER_TARGETS: UserTarget[] = [
   { key: "card-holds", kind: "action", label: "Release card hold or collect settlement", tab: "card", anchor: "user-card", icon: Receipt, keywords: ["hold", "uncollected", "settlement"] },
   { key: "reset-kyc", kind: "action", label: "Reset KYC", tab: "card", anchor: "user-kyc", icon: RefreshCw, keywords: ["redo verification", "kyc retry"] },
   { key: "retry-virtual-account", kind: "action", label: "Retry virtual account onboarding", tab: "card", anchor: "user-virtual-account", icon: RefreshCw, keywords: ["stuck", "rain review"] },
+  { key: "check-wirex-bank", kind: "action", label: "Check Wirex bank accounts now", tab: "card", anchor: "user-wirex-bank-accounts", icon: RefreshCw, keywords: ["wirex", "iban", "refresh", "account failed", "account blocked"] },
   { key: "set-cashback-rate", kind: "action", label: "Set cashback rate", tab: "rewards", anchor: "user-cashback-rate", icon: Gift, keywords: ["override", "pin rate"] },
   { key: "reevaluate-cashback", kind: "action", label: "Re-evaluate failed cashback", tab: "rewards", anchor: "user-rewards-cashback", icon: RefreshCw, keywords: ["retry cashback", "missing cashback"] },
   { key: "gift-trial", kind: "action", label: "Gift a tier trial", tab: "rewards", anchor: "user-tier-trial", icon: Sparkles, keywords: ["prime", "ultra", "extend", "revoke"] },

@@ -3,7 +3,7 @@ import { User } from 'firebase/auth';
 const ALLOWED_DOMAIN = process.env.NEXT_PUBLIC_ALLOWED_DOMAIN || 'fuse.io';
 
 /**
- * Checks if an email belongs to the allowed domain
+ * Checks if an email is one plain address on exactly the allowed domain.
  */
 export function isAllowedDomain(email: string | null | undefined): boolean {
   console.log('[Auth Utils] Checking domain for email:', email);
@@ -13,9 +13,13 @@ export function isAllowedDomain(email: string | null | undefined): boolean {
     return false;
   }
   
-  const emailDomain = email.split('@')[1]?.toLowerCase();
+  const [local, emailDomain, ...rest] = email.toLowerCase().split('@');
   const allowedDomain = ALLOWED_DOMAIN.toLowerCase();
-  const isValid = emailDomain === allowedDomain;
+  const isValid =
+    !/[\s\p{Cc}]/u.test(email) &&
+    !!local &&
+    emailDomain === allowedDomain &&
+    rest.length === 0;
   
   console.log('[Auth Utils] Email domain:', emailDomain, '| Allowed domain:', allowedDomain, '| Valid:', isValid);
   

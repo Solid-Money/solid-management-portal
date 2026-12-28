@@ -28,7 +28,13 @@ import {
   IssueCardResult,
   RelinkCardRequest,
   RelinkCardResult,
+  ClearActivationFailurePreview,
   ClearActivationFailureResult,
+  CardNameRetryConfig,
+  CardNameRetryPreview,
+  UpdateCardNameRetryConfig,
+  CardCountryExceptionChange,
+  CardCountryExceptionState,
   RainRtfStatus,
   SafeRecoveryAdminUser,
   IssueTierTrialRequest,
@@ -43,12 +49,18 @@ import {
   TokenLookup,
   KycResetEligibility,
   UserRainSunsetState,
+  SumsubLinkPreview,
+  SumsubLinkResult,
+  WirexRecheckPreview,
+  WirexRecheckResult,
   KycResetResult,
   VirtualAccountOnboardingRetryResult,
   VirtualAccountOnboardingState,
   VirtualAccountProvider,
   VirtualAccountRemovalResult,
   VirtualAccountRemovalState,
+  WirexBankAccountsAdminRefresh,
+  WirexBankAccountsAdminState,
   RecoverAccountResult,
   SuspendAccountResult,
   UnsuspendAccountResult,
@@ -67,6 +79,10 @@ import {
   PartialRefundRestoreResult,
   PartialRefundVoidedList,
   StuckCashbackList,
+  StuckSendAction,
+  StuckSendList,
+  StuckSendPreview,
+  StuckSendResolveResult,
   WithholdCashbackResult,
   TrialCashbackCorrectionPlan,
   ApplyTrialCashbackTermsResult,
@@ -89,6 +105,12 @@ import {
   CashbackAssetOverview,
   CashbackAssetSaveResult,
   CashbackAssetPreview,
+  CashbackAssetPoolBuy,
+  CashbackAssetPoolBuyPreview,
+  CashbackAssetConversionPreview,
+  CashbackAssetConversionRequest,
+  CashbackAssetConversionResult,
+  CashbackAssetPoolBuyRequest,
   CashbackAssetUserView,
   CashbackBandsConfigUpdate,
   CashbackBandsOverview,
@@ -148,6 +170,11 @@ import type {
   BulkRevokeResult,
   BulkSessionPreview,
 } from "@/types/bulk-session";
+import type {
+  PointsSeasonRunRequest,
+  PointsSeasonRunResult,
+  PointsSeasonStatus,
+} from "@/types/points-program";
 import type {
   CardSpendBlockList,
   CardSpendBlockListQuery,
@@ -362,6 +389,21 @@ export const relinkUserCard = (userId: string, request: RelinkCardRequest) =>
     request,
   );
 
+export const getCardCountryException = (userId: string) =>
+  api.get<{ data: CardCountryExceptionState }>(
+    `/admin/v1/users/${userId}/card/country-exception`,
+    { quietErrors: true },
+  );
+
+export const changeCardCountryException = (
+  userId: string,
+  { action, ...input }: CardCountryExceptionChange,
+) =>
+  api.post<{ data: { success: boolean } }>(
+    `/admin/v1/users/${userId}/card/country-exception/${action}`,
+    input,
+  );
+
 /**
  * Clear the card error a failed issuance left on this user's account, so
  * their app offers Activate again — for when the issuer has fixed the cause.
@@ -371,11 +413,50 @@ export const relinkUserCard = (userId: string, request: RelinkCardRequest) =>
 export const clearUserCardActivationFailure = (
   userId: string,
   reason: string,
+  previewToken?: string,
 ) =>
   api.post<{ data: ClearActivationFailureResult }>(
     `/admin/v1/users/${userId}/card/activation-failure/clear`,
-    { reason },
+    { reason, ...(previewToken ? { previewToken } : {}) },
   );
+
+/**
+ * What clearing this user's card error would do, read live: the error with
+ * its diagnostics, and for a Wirex name error whether Wirex's profile now
+ * holds the name (presence only). Changes nothing; its `previewToken` goes
+ * with the clear, which is refused (409) if the error changed since.
+ */
+export const previewClearUserCardActivationFailure = (userId: string) =>
+  api.get<{ data: ClearActivationFailurePreview }>(
+    `/admin/v1/users/${userId}/card/activation-failure/clear-preview`,
+  );
+
+/**
+ * What saving an edit to the card name retry settings would do: each setting
+ * now and after, and the stuck applications whose state it changes.
+ */
+export const previewCardNameRetryConfig = (
+  changes: UpdateCardNameRetryConfig,
+) =>
+  api.post<CardNameRetryPreview>(
+    "/admin/v1/general-config/card-name-retry/preview",
+    changes,
+  );
+
+/**
+ * Save a previewed edit. Refused (409) when the stored settings changed since
+ * the preview; audited with the optional note.
+ */
+export const saveCardNameRetryConfig = (
+  changes: UpdateCardNameRetryConfig,
+  previewToken: string,
+  reason?: string,
+) =>
+  api.patch<CardNameRetryConfig>("/admin/v1/general-config/card-name-retry", {
+    ...changes,
+    previewToken,
+    ...(reason ? { reason } : {}),
+  });
 
 /**
  * Freeze or unfreeze a user's card. The admin identity is taken from the
@@ -714,6 +795,39 @@ export const restorePartialRefundVoidedCashback = (
   );
 
 /**
+ * Cashback a payout marked as sending and stopped on before recording its
+ * transfer, across every user. Read-only.
+ */
+export const getStuckCashbackSends = () =>
+  api.get<{ data: StuckSendList }>("/admin/v1/cashback/stuck-sends");
+
+/**
+ * Check one on chain: the payout wallet's transfers to the user since the
+ * mark, and what Confirm would do. Writes nothing. Its refusals are shown in
+ * the dialog, so they are not also toasted.
+ */
+export const previewStuckCashbackSend = (cashbackId: string) =>
+  api.post<{ data: StuckSendPreview }>(
+    `/admin/v1/cashback/stuck-sends/${cashbackId}/preview`,
+    {},
+    { quietErrors: true },
+  );
+
+/**
+ * Close it as paid, or release it to be paid again, as its check decided. The
+ * server runs the check again and writes only if it still matches
+ * `confirmation`.
+ */
+export const resolveStuckCashbackSend = (
+  cashbackId: string,
+  body: { action: StuckSendAction; confirmation: string; reason?: string },
+) =>
+  api.post<{ data: StuckSendResolveResult }>(
+    `/admin/v1/cashback/stuck-sends/${cashbackId}/resolve`,
+    { ...body, reason: body.reason || undefined },
+  );
+
+/**
  * What putting this user's tier-trial cashback terms back on the purchases made
  * during their trials would change. Read-only.
  */
@@ -857,6 +971,55 @@ export const getUserRainSunset = (userId: string) =>
   );
 
 /**
+ * Preview linking the user's existing Sumsub check to their move to Wirex:
+ * what Sumsub says (read live), what confirming would do, and what blocks it.
+ * Read-only.
+ */
+export const previewSumsubLink = (userId: string) =>
+  api.get<{ data: SumsubLinkPreview }>(
+    `/admin/v1/users/${userId}/sumsub-link`,
+  );
+
+/**
+ * Confirm a preview: link the check, and send an approval to Wirex. Refused
+ * (409) if anything changed since the preview; audited with the reason either
+ * way.
+ */
+export const linkSumsubCheck = (
+  userId: string,
+  previewToken: string,
+  reason: string,
+) =>
+  api.post<{ data: SumsubLinkResult }>(
+    `/admin/v1/users/${userId}/sumsub-link`,
+    { previewToken, reason },
+  );
+
+/**
+ * Preview re-checking the user's Wirex status: what Wirex says now (read
+ * live), what our record says, and what confirming would change. Read-only.
+ */
+export const previewWirexRecheck = (userId: string) =>
+  api.get<{ data: WirexRecheckPreview }>(
+    `/admin/v1/users/${userId}/wirex-recheck`,
+  );
+
+/**
+ * Confirm a Wirex re-check preview: record what Wirex says and tell the user
+ * about a decision. Refused (409) if anything changed since the preview;
+ * audited with the reason either way.
+ */
+export const recheckWirexStatus = (
+  userId: string,
+  previewToken: string,
+  reason: string,
+) =>
+  api.post<{ data: WirexRecheckResult }>(
+    `/admin/v1/users/${userId}/wirex-recheck`,
+    { previewToken, reason },
+  );
+
+/**
  * Whether this user's identity verification can be cleared so they can start a
  * new one, and what is in the way when it cannot. Read-only — it also carries
  * the provider's reason codes, so the card can show why they were declined.
@@ -926,6 +1089,26 @@ export const removeVirtualAccountData = (
   api.post<{ data: VirtualAccountRemovalResult }>(
     `/admin/v1/users/${userId}/virtual-account/remove`,
     { provider, reason },
+  );
+
+/**
+ * The user's Wirex bank accounts as last read from Wirex, and any rail still
+ * being watched. Read-only; asks Wirex nothing.
+ */
+export const getWirexBankAccounts = (userId: string) =>
+  api.get<{ data: WirexBankAccountsAdminState }>(
+    `/admin/v1/users/${userId}/wirex-bank-accounts`,
+  );
+
+/**
+ * Read the user's Wirex bank accounts from Wirex now. Wirex sends nothing when
+ * an account fails, is blocked or is closed, so this is how a ticket checks.
+ * Changes nothing at Wirex: it never re-opens an account.
+ */
+export const refreshWirexBankAccounts = (userId: string) =>
+  api.post<{ data: WirexBankAccountsAdminRefresh }>(
+    `/admin/v1/users/${userId}/wirex-bank-accounts/refresh`,
+    {},
   );
 
 /** Every admin action taken on this user, newest first. */
@@ -1474,6 +1657,49 @@ export const updateCashbackAssetConfig = (body: CashbackAssetConfigUpdate) =>
   );
 
 /**
+ * What buying the referral pool's FUSE now would do: the rewards it takes,
+ * the USDC it swaps, the FUSE quoted and anything blocking it. Read-only.
+ */
+export const previewCashbackAssetPoolBuy = () =>
+  api.post<{ data: CashbackAssetPoolBuyPreview }>(
+    "/admin/v1/cashback-asset/pool-buys/preview",
+    {},
+  );
+
+/**
+ * Buy what the preview showed. 409: what the pool is owed or the payout
+ * wallet holds changed since, or a buy is already running. Answers with the
+ * buy as started; the swap goes on server-side and the overview follows it.
+ */
+export const buyCashbackAssetPoolFuse = (body: CashbackAssetPoolBuyRequest) =>
+  api.post<{ data: CashbackAssetPoolBuy }>(
+    "/admin/v1/cashback-asset/pool-buys",
+    body,
+  );
+
+/**
+ * What converting rewards owed in a token their asset no longer pays to the
+ * one it pays now (FUSE to soFUSE) would do. Read-only.
+ */
+export const previewCashbackAssetConversion = () =>
+  api.post<{ data: CashbackAssetConversionPreview }>(
+    "/admin/v1/cashback-asset/conversions/preview",
+    {},
+  );
+
+/**
+ * Convert what the preview showed. 409: a reward was claimed, priced or
+ * added since, or the vault's rate moved: preview again.
+ */
+export const convertCashbackAssetRewards = (
+  body: CashbackAssetConversionRequest,
+) =>
+  api.post<{ data: CashbackAssetConversionResult }>(
+    "/admin/v1/cashback-asset/conversions",
+    body,
+  );
+
+/**
  * One user's cashback asset: whether they have the picker and why, what they
  * are paid in, their picks and the month's change allowance.
  *
@@ -1545,6 +1771,28 @@ export const getTierRecipients = (tier: number) =>
 
 export const sendTierEmail = (tier: number, templateId: number) =>
   api.post(`/admin/v1/points/send-tier-email`, { tier, templateId });
+
+/**
+ * Where Points Season 2 stands: live or scheduled, the first balance day,
+ * points awarded so far and the known open items. Read quietly — the panel
+ * shows its own state when it fails, including on a backend without it.
+ */
+export const getPointsSeasonStatus = async () =>
+  unwrapData<PointsSeasonStatus>(
+    (
+      await api.get("/admin/v1/points/season/status", { quietErrors: true })
+    ).data,
+  );
+
+/**
+ * Preview (`dryRun: true`) or run one Season 2 job: a day of balance points,
+ * an activity catch-up, or Season 1 missed holding points. A refusal is shown
+ * by the global error toast with the backend's reason.
+ */
+export const runPointsSeasonJob = async (request: PointsSeasonRunRequest) =>
+  unwrapData<PointsSeasonRunResult>(
+    (await api.post("/admin/v1/points/season/run", request)).data,
+  );
 
 export const getLatestCohortSnapshots = () =>
   api.get("/admin/v1/cohort-snapshots/latest");

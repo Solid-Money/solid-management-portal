@@ -34,10 +34,12 @@ export type FeeRevenueType =
   | 'bank_deposit_fee'
   | 'stocks_fee'
   | 'transfi_fee'
+  | 'credit_spend_fee'
   | 'card_deposit_bridge_fee'
   | 'savings_deposit_bridge_fee'
   | 'rain_card_onboarding_fee'
-  | 'rain_va_onboarding_fee';
+  | 'rain_va_onboarding_fee'
+  | 'business_preorder_fee';
 
 export type ReconciliationStatusType = 'pending' | 'verified' | 'discrepancy' | 'resolved';
 
@@ -143,7 +145,8 @@ export type RevenueBusinessLine =
   | 'banking'
   | 'stocks'
   | 'buy_crypto'
-  | 'memberships';
+  | 'memberships'
+  | 'business';
 
 /**
  * Prime and Ultra membership charges. Not a ledger `RevenueType`: the backend
@@ -488,11 +491,13 @@ export const FEE_REVENUE_COLORS: Record<FeeRevenueType, string> = {
   bank_withdrawal_fee: '#e11d48', // rose-600
   bank_deposit_fee: '#0d9488', // teal-600
   transfi_fee: '#7c3aed', // violet-600
+  credit_spend_fee: '#92400e', // amber-800
   stocks_fee: '#0284c7', // sky-600
   card_deposit_bridge_fee: '#65a30d', // lime-600
   savings_deposit_bridge_fee: '#db2777', // pink-600
   rain_card_onboarding_fee: '#ea580c', // orange-600
   rain_va_onboarding_fee: '#475569', // slate-600
+  business_preorder_fee: '#0f766e', // teal-700
 };
 
 /**
@@ -510,11 +515,13 @@ export const FEE_REVENUE_TYPES: FeeRevenueType[] = [
   'fx_fee',
   'bank_withdrawal_fee',
   'transfi_fee',
+  'credit_spend_fee',
   'stocks_fee',
   'card_deposit_bridge_fee',
   'savings_deposit_bridge_fee',
   'rain_card_onboarding_fee',
   'rain_va_onboarding_fee',
+  'business_preorder_fee',
 ];
 
 export const FEE_REVENUE_QUERY_KEYS = {

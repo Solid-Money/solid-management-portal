@@ -37,6 +37,8 @@ import CashbackBandsConfigSection, {
   CASHBACK_BANDS_OVERVIEW_KEY,
   CashbackBandsCapsNote,
 } from "@/components/config/cashback-bands-config";
+import GiftPacketsConfigSection from "@/components/config/gift-packets-config";
+import PointsProgramConfigSection from "@/components/config/points-program-config";
 import ReferralV4ConfigSection from "@/components/config/referral-v4-config";
 import TierBalanceConfigSection from "@/components/config/tier-balance-config";
 import { HoldingPointsCorrectionSection } from "@/components/config/holding-points-correction";
@@ -54,7 +56,7 @@ import { Label } from "@/components/ui/label";
 import ConfirmationModal from "@/components/ui/confirmation-modal";
 import { useConfigEditor } from "@/hooks/use-config-editor";
 import api from "@/lib/api";
-import { isoToUtcInput, utcInputToIso } from "@/lib/referral-v4";
+import { formatUtc, isoToUtcInput, utcInputToIso } from "@/lib/referral-v4";
 import {
   HOLDING_POINTS_VAULTS,
   pointsConfigChanges,
@@ -437,8 +439,30 @@ export default function RewardsConfigPage() {
     );
   };
 
-  const saveFuseStakingConfig = async () => {
-    if (!config) return;
+  // Resolves to false when the save is refused, so a caller saving more
+  // stops there instead of going on to show a success.
+  const saveFuseStakingConfig = async (): Promise<boolean> => {
+    if (!config) return false;
+
+    // An emptied box would go out as Number("") = 0, which stops counting a
+    // user's last known balance during an outage. Refused, as the other
+    // sections refuse a blank: 0 has to be typed.
+    const lastKnownHours = config.fuseStaking.lastKnownHours as unknown;
+    if (lastKnownHours === "") {
+      toast.error(
+        "Set Keep Last Known FUSE Balance (0 turns it off) before saving",
+      );
+      return false;
+    }
+    if (lastKnownHours !== undefined) {
+      const hours = Number(lastKnownHours);
+      if (!Number.isInteger(hours) || hours < 0 || hours > 720) {
+        toast.error(
+          "Keep Last Known FUSE Balance must be a whole number of hours from 0 to 720",
+        );
+        return false;
+      }
+    }
 
     await saveSection(
       "FUSE Staking",
@@ -447,9 +471,14 @@ export default function RewardsConfigPage() {
         enabled: config.fuseStaking.enabled,
         tier2Amount: Number(config.fuseStaking.tier2Amount),
         tier3Amount: Number(config.fuseStaking.tier3Amount),
+        // Sent only to a backend that sends it.
+        ...(config.fuseStaking.lastKnownHours !== undefined && {
+          lastKnownHours: Number(config.fuseStaking.lastKnownHours),
+        }),
       },
       "fuseStaking",
     );
+    return true;
   };
 
   /**
@@ -491,7 +520,8 @@ export default function RewardsConfigPage() {
       return;
     }
 
-    if (hasChanges("fuseStaking")) await saveFuseStakingConfig();
+    // A refused FUSE save stops this one: no success follows a refusal.
+    if (hasChanges("fuseStaking") && !(await saveFuseStakingConfig())) return;
 
     await saveSection(
       "Tier Membership",
@@ -920,11 +950,18 @@ export default function RewardsConfigPage() {
           </button>
         </ConfigSection>
 
-        {/* Points Earning */}
+        {/* Points Earning — Season 1 rules, in force until Season 2 starts */}
         <ConfigSection
           id="points-earning"
-          title="Points Earning"
-          description="Configure how users earn loyalty points through various activities"
+          title="Points Earning — Season 1"
+          description={
+            savedConfig?.pointsProgram?.enabled &&
+            savedConfig.pointsProgram.startAt
+              ? `Season 1 rules: they apply to everything before the Points Season 2 start (${formatUtc(
+                  savedConfig.pointsProgram.startAt,
+                )}). The hourly holding and card-balance points stop there, and card spend and swaps earn at the Season 2 rates from then.`
+              : "Season 1 rules: how users earn points today, and until a Points Season 2 start is set and switched on below."
+          }
           icon={<Coins className="h-5 w-5 text-yellow-600" />}
         >
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -1348,6 +1385,17 @@ export default function RewardsConfigPage() {
         >
           <HoldingPointsBackfillSection />
         </ConfigSection>
+
+        {/* Points Season 2 — scheduled from its cut-off, with its admin jobs */}
+        <PointsProgramConfigSection
+          config={config}
+          savedConfig={savedConfig}
+          saving={saving}
+          hasChanges={hasChanges}
+          updateConfig={updateConfig}
+          handleNumericUpdate={handleNumericUpdate}
+          saveSection={saveSection}
+        />
 
         {/* Referral System */}
         <ConfigSection
@@ -1929,6 +1977,17 @@ export default function RewardsConfigPage() {
           </div>
         </ConfigSection>
 
+        {/* Gift Packets — Christmas gift links and their bonus */}
+        <GiftPacketsConfigSection
+          config={config}
+          savedConfig={savedConfig}
+          saving={saving}
+          hasChanges={hasChanges}
+          updateConfig={updateConfig}
+          handleNumericUpdate={handleNumericUpdate}
+          saveSection={saveSection}
+        />
+
         {/* Card Welcome Bonus */}
         <ConfigSection
           id="card-welcome-bonus"
@@ -2366,8 +2425,8 @@ export default function RewardsConfigPage() {
                 migrationResult &&
                 !migrationResult.alreadyApplied && (
                   <span className="text-sm text-amber-700">
-                    Save the unsaved changes on this page first (or reload it
-                    to discard them): applying reloads the whole config.
+                    Save the unsaved changes on this page first (or reload it to
+                    discard them): applying reloads the whole config.
                   </span>
                 )}
               {migrationResult?.alreadyApplied && (
@@ -2444,6 +2503,18 @@ export default function RewardsConfigPage() {
               suffix="FUSE"
               tooltip="FUSE that must sit in the soFUSE vault to hold Ultra. 0 disables this rung — it never unlocks."
             />
+            {config.fuseStaking.lastKnownHours !== undefined && (
+              <InputField
+                label="Keep Last Known FUSE Balance"
+                value={config.fuseStaking.lastKnownHours}
+                onChange={(v) =>
+                  handleNumericUpdate("fuseStaking", "lastKnownHours", v)
+                }
+                type="number"
+                suffix="hours"
+                tooltip="When the Fuse network cannot be read, a user's last good soFUSE balance still counts toward their tier for this long, so Prime and Ultra holders keep their tier through an outage. 0: an unreadable balance counts as none. Up to 720 (30 days)."
+              />
+            )}
           </div>
           <button
             onClick={saveFuseStakingConfig}

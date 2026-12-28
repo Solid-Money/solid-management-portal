@@ -23,16 +23,19 @@ import {
   useHoldingBackfills,
   useStartHoldingBackfill,
 } from "@/hooks/use-holding-backfills";
+import { usePointsSeasonStatus } from "@/hooks/use-points-season";
 import {
   BACKFILL_AUDIENCE_LABEL,
   CORRECTION_STATUS_LABEL,
   backfillConfirmPhrase,
   backfillPhraseMatches,
   backfillProgress,
-  correctionWindow,
+  backfillWindow,
   isCorrectionResuming,
   isCorrectionWorking,
+  lastBackfillDay,
   parseUserIds,
+  seasonOneEndOf,
   skipLabel,
   vaultsLabel,
 } from "@/lib/holding-points";
@@ -133,16 +136,22 @@ function PreviewForm({
   onStarted: (runId: string) => void;
 }) {
   const start = useStartHoldingBackfill();
+  // Season 1's hourly holding points end where Points Season 2 starts: a
+  // backfill pays hours up to then at most, and the backend refuses later.
+  const season = usePointsSeasonStatus();
+  const seasonOneEnd = seasonOneEndOf(season.data?.config);
+  const lastDay = lastBackfillDay(seasonOneEnd);
+  const seasonOneOver = !!seasonOneEnd && seasonOneEnd <= new Date();
   const [reason, setReason] = useState("");
   const [fromDay, setFromDay] = useState("");
-  const [toDay, setToDay] = useState(() =>
-    new Date().toISOString().slice(0, 10),
-  );
+  // Empty until picked: then the last day a backfill can reach.
+  const [pickedToDay, setToDay] = useState("");
+  const toDay = pickedToDay || lastDay;
   const [audience, setAudience] =
     useState<Exclude<HoldingBackfillAudience, "named">>("savers");
   const [users, setUsers] = useState("");
 
-  const range = correctionWindow(fromDay, toDay);
+  const range = backfillWindow(fromDay, toDay, seasonOneEnd);
   const { ids, invalid } = parseUserIds(users);
   const problem = !reason.trim()
     ? "Say why this backfill is run; it is kept with the run."
@@ -196,6 +205,7 @@ function PreviewForm({
             type="date"
             value={toDay}
             min={fromDay || undefined}
+            max={lastDay}
             onChange={(event) => setToDay(event.target.value)}
           />
         </div>
@@ -235,6 +245,13 @@ function PreviewForm({
           />
         </div>
       </div>
+      {seasonOneOver && seasonOneEnd ? (
+        <p className="text-xs text-gray-500">
+          Season 1&apos;s hourly holding points ended{" "}
+          {formatDateTime(seasonOneEnd.toISOString())}, when Points Season 2
+          started paying balances per day: a backfill pays hours up to then.
+        </p>
+      ) : null}
       <div className="space-y-1">
         <Label htmlFor="holding-backfill-reason" className="text-xs">
           Reason

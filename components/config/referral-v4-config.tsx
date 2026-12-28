@@ -7,7 +7,9 @@ import { CreditCard, Eye, Loader2, PauseCircle, Save, X } from "lucide-react";
 import { toast } from "sonner";
 
 import {
+  ConfigGroup,
   ConfigSection,
+  FieldHelp,
   InfoTooltip,
   InputField,
   ToggleField,
@@ -139,41 +141,6 @@ function saveRefusal(v4: ReferralV4Config): string | null {
   return null;
 }
 
-function Group({
-  title,
-  tooltip,
-  children,
-}: {
-  title: string;
-  tooltip?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="rounded-lg border-2 border-gray-200 bg-white p-4 shadow-sm">
-      <h4 className="mb-3 font-semibold text-gray-800">
-        {title}
-        {tooltip && <InfoTooltip text={tooltip} />}
-      </h4>
-      {children}
-    </div>
-  );
-}
-
-/** The one-line explanation under a field. */
-function Help({
-  children,
-  error = false,
-}: {
-  children: React.ReactNode;
-  error?: boolean;
-}) {
-  return (
-    <p className={`mt-1 text-xs ${error ? "text-red-600" : "text-gray-500"}`}>
-      {children}
-    </p>
-  );
-}
-
 /** A numeric field picked from a fixed list (weekday, hour). */
 function SelectField({
   label,
@@ -206,7 +173,7 @@ function SelectField({
           </option>
         ))}
       </select>
-      <Help>{help}</Help>
+      <FieldHelp>{help}</FieldHelp>
     </div>
   );
 }
@@ -371,13 +338,13 @@ export default function ReferralV4ConfigSection({
         tooltip={options.tooltip}
       />
       {options.error ? (
-        <Help error>{options.error}</Help>
+        <FieldHelp error>{options.error}</FieldHelp>
       ) : (
         options.help && (
-          <Help>
+          <FieldHelp>
             {options.help}{" "}
             <span className="text-gray-400">({rangeText(key)})</span>
-          </Help>
+          </FieldHelp>
         )
       )}
     </div>
@@ -502,7 +469,7 @@ export default function ReferralV4ConfigSection({
             </p>
           )}
 
-          <Group
+          <ConfigGroup
             title="Program"
             tooltip="Which program a friend is on is decided once, when their referral is recorded, and stamped on them: v4 if it is open to new signups and the launch time has passed, legacy otherwise."
           >
@@ -516,12 +483,12 @@ export default function ReferralV4ConfigSection({
                   }
                   disabled={disabled}
                 />
-                <Help>
+                <FieldHelp>
                   Friends are stamped with the program open at the moment their
                   referral is recorded, so changing this never moves existing
                   friends between programs. Existing (pre-launch) friends keep
                   the cashback program&apos;s {legacyAmounts}.
-                </Help>
+                </FieldHelp>
               </div>
               <div>
                 <ToggleField
@@ -532,10 +499,10 @@ export default function ReferralV4ConfigSection({
                   }
                   disabled={disabled}
                 />
-                <Help>
+                <FieldHelp>
                   Stops crediting card credit and sending spend share. Earning
                   continues and nothing is lost.
-                </Help>
+                </FieldHelp>
               </div>
               <div className="flex flex-col">
                 <label className="mb-1 text-sm font-medium text-gray-700">
@@ -555,18 +522,18 @@ export default function ReferralV4ConfigSection({
                   disabled={disabled}
                   className="w-full rounded-md border border-gray-300 px-3 py-2 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500 focus:outline-none disabled:cursor-not-allowed disabled:bg-gray-100"
                 />
-                <Help>
+                <FieldHelp>
                   {v4.launchAt
                     ? `Referrals recorded at or after ${formatUtc(
                         v4.launchAt,
                       )}, while open to new signups, are on v4.`
                     : "Not set. v4 opens to new signups at this time."}
-                </Help>
+                </FieldHelp>
               </div>
             </div>
-          </Group>
+          </ConfigGroup>
 
-          <Group
+          <ConfigGroup
             title="Welcome bonus"
             tooltip="Card credit for both sides when the friend clears the spend target across enough shops inside the window."
           >
@@ -583,9 +550,9 @@ export default function ReferralV4ConfigSection({
                 tooltip: "Days from signup.",
               })}
             </div>
-          </Group>
+          </ConfigGroup>
 
-          <Group
+          <ConfigGroup
             title="Big spender"
             tooltip="Card credit for both sides when the friend's spend reaches the target inside the window."
           >
@@ -601,9 +568,9 @@ export default function ReferralV4ConfigSection({
                 tooltip: "Days from signup.",
               })}
             </div>
-          </Group>
+          </ConfigGroup>
 
-          <Group
+          <ConfigGroup
             title="Upgrade bonus"
             tooltip="Referrer only. Paid for the highest tier the friend reaches — by paying, or by keeping FUSE locked for the hold. Free trials never count. Ultra is the total: a referrer already paid for Prime gets the difference."
           >
@@ -624,9 +591,9 @@ export default function ReferralV4ConfigSection({
                   "How long the FUSE has to stay locked before the lock route pays.",
               })}
             </div>
-          </Group>
+          </ConfigGroup>
 
-          <Group
+          <ConfigGroup
             title="Spend share"
             tooltip="The referrer's share of each v4 friend's eligible settled card spend, net of refunds, per Monday-to-Monday UTC week, paid in soFUSE in the weekly payout run (see Payout schedule)."
           >
@@ -662,9 +629,9 @@ export default function ReferralV4ConfigSection({
                   "Safety ceiling on one referrer's weekly spend-share transfer.",
               })}
             </div>
-          </Group>
+          </ConfigGroup>
 
-          <Group
+          <ConfigGroup
             title="Payout schedule"
             tooltip="One weekly run credits the bonuses that have unlocked as card credit and sends each referrer last week's spend share in one soFUSE transfer."
           >
@@ -709,9 +676,9 @@ export default function ReferralV4ConfigSection({
                 Runs {schedule}.
               </p>
             )}
-          </Group>
+          </ConfigGroup>
 
-          <Group title="Limits & review">
+          <ConfigGroup title="Limits & review">
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
                 {field("reviewMonthlyThreshold", "Review threshold", {
@@ -775,9 +742,9 @@ export default function ReferralV4ConfigSection({
                 </div>
               </div>
             </div>
-          </Group>
+          </ConfigGroup>
 
-          <Group
+          <ConfigGroup
             title="Clawback"
             tooltip="Only v4 welcome and big-spender bonuses, on either side, once credited. A refund during the hold still just cancels the bonus, spend share corrects itself, and the legacy program is untouched."
           >
@@ -796,12 +763,12 @@ export default function ReferralV4ConfigSection({
                 }
                 disabled={disabled}
               />
-              <Help>
+              <FieldHelp>
                 Reverses a credited spend bonus whose qualifying spend is later
                 refunded below the bar, and books a debt that is recovered from
                 the user&apos;s future v4 bonuses and spend share — never from
                 their card credit.
-              </Help>
+              </FieldHelp>
               <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-3">
                 {field("clawbackWatchDays", "Watch window", {
                   suffix: "days after crediting",
@@ -818,9 +785,9 @@ export default function ReferralV4ConfigSection({
                 })}
               </div>
             </div>
-          </Group>
+          </ConfigGroup>
 
-          <Group
+          <ConfigGroup
             title="Excluded countries"
             tooltip="No welcome or big-spender credit, on either side, when the friend's ID document country (or residence, if unknown) is listed. Spend share and upgrade still apply."
           >
@@ -831,7 +798,7 @@ export default function ReferralV4ConfigSection({
               }
               disabled={disabled}
             />
-          </Group>
+          </ConfigGroup>
 
           <p className="text-xs text-gray-500">
             Card credit per friend: {formatUsd(welcomeBothSides, 0)} when they

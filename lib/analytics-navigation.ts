@@ -36,6 +36,14 @@ export interface AnalyticsTab {
   label: string;
   /** The question the whole tab answers, shown under its heading. */
   question: string;
+  /**
+   * Header filters the tab ignores. Unset means it honours all of them.
+   *
+   * The header disables what a tab ignores rather than leaving it live, so a
+   * "Wirex" selection never sits over figures that cover every rail. The values
+   * stay in the URL, so switching back to a tab that uses them keeps the slice.
+   */
+  ignoresFilters?: { compare?: true; segments?: true };
   subTabs: AnalyticsSubTab[];
 }
 
@@ -167,6 +175,42 @@ export const ANALYTICS_TABS: AnalyticsTab[] = [
         id: "costs",
         label: "Rail economics",
         question: "What does each card rail earn and cost us per active card and per dollar spent?",
+      },
+    ],
+  },
+  {
+    id: "credit",
+    label: "Credit",
+    question:
+      "How much card credit is out, what backs it, what does it earn, and how do credit users spend next to cash users?",
+    // Read from the spend-module cores by date only: they record no rail,
+    // platform or tier, and there is no previous-period series yet.
+    ignoresFilters: { compare: true, segments: true },
+    subTabs: [
+      {
+        id: "book",
+        label: "Credit book",
+        question: "How much is lent, against how much collateral, and is it being repaid?",
+      },
+      {
+        id: "spending",
+        label: "Credit vs cash",
+        question: "How much card spend goes through credit rather than selling tokens?",
+      },
+      {
+        id: "tokens",
+        label: "Tokens",
+        question: "Which tokens back credit, and which are sold on the cash path?",
+      },
+      {
+        id: "interest",
+        label: "Interest",
+        question: "What has the credit book earned in interest, and how fast is it accruing?",
+      },
+      {
+        id: "users",
+        label: "Users",
+        question: "Who borrows, how much, against what, and do credit users spend more than cash users?",
       },
     ],
   },

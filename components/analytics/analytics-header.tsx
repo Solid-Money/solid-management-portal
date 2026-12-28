@@ -6,6 +6,7 @@ import { BarChart3, BookOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   ANALYTICS_TABS,
+  type AnalyticsTab,
   analyticsHref,
   analyticsTab,
   resolveSubTab,
@@ -77,7 +78,7 @@ export function AnalyticsHeader() {
       </div>
 
       <TabBar activeTabId={activeTabId} />
-      <FilterRow />
+      <FilterRow tab={activeTab} />
     </div>
   );
 }
@@ -117,8 +118,11 @@ function TabBar({ activeTabId }: { activeTabId: string }) {
  * switching tabs keeps the slice — the filters are a property of what you are
  * looking at, not of which tab you are on.
  */
-function FilterRow() {
+function FilterRow({ tab }: { tab?: AnalyticsTab }) {
   const { filters, setFilters } = useAnalyticsFilters();
+  const noCompare = tab?.ignoresFilters?.compare === true;
+  const noSegments = tab?.ignoresFilters?.segments === true;
+  const unsupported = (what: string) => `${what} does not apply to ${tab?.label ?? "this tab"}`;
 
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-gray-200 bg-white px-4 py-3">
@@ -166,12 +170,19 @@ function FilterRow() {
         />
       </div>
 
-      <label className="flex cursor-pointer items-center gap-1.5 text-sm text-gray-600">
+      <label
+        className={cn(
+          "flex items-center gap-1.5 text-sm",
+          noCompare ? "cursor-not-allowed text-gray-400" : "cursor-pointer text-gray-600"
+        )}
+        title={noCompare ? unsupported("Comparing to the previous period") : undefined}
+      >
         <input
           type="checkbox"
-          checked={filters.compare}
+          checked={noCompare ? false : filters.compare}
+          disabled={noCompare}
           onChange={(event) => setFilters({ compare: event.target.checked })}
-          className="cursor-pointer rounded border-gray-300"
+          className="cursor-pointer rounded border-gray-300 disabled:cursor-not-allowed"
         />
         Compare to previous period
       </label>
@@ -180,11 +191,13 @@ function FilterRow() {
         {SEGMENT_FILTERS.map((filter) => (
           <select
             key={filter.key}
-            value={filters[filter.key] ?? ""}
+            value={noSegments ? "" : (filters[filter.key] ?? "")}
+            disabled={noSegments}
+            title={noSegments ? unsupported(`The ${filter.label.toLowerCase()} filter`) : undefined}
             onChange={(event) =>
               setFilters({ [filter.key]: event.target.value || undefined })
             }
-            className="cursor-pointer rounded border border-gray-200 px-2 py-1 text-sm text-gray-700"
+            className="cursor-pointer rounded border border-gray-200 px-2 py-1 text-sm text-gray-700 disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400"
             aria-label={`${filter.label} filter`}
           >
             <option value="">All {filter.label.toLowerCase()}s</option>

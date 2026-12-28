@@ -44,6 +44,7 @@ const BUSINESS_LINES: Array<{ id: RevenueBusinessLine; label: string }> = [
   { id: "stocks", label: "Stocks" },
   { id: "buy_crypto", label: "Buy crypto" },
   { id: "memberships", label: "Memberships" },
+  { id: "business", label: "Business" },
 ];
 
 /** Issuer FX payouts have no fee colour of their own. */

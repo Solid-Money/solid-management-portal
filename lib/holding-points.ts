@@ -7,6 +7,17 @@ import type {
   HoldingPointsVaultKey,
   PointsEarningConfig,
 } from "@/types";
+import type { PointsProgramConfig } from "@/types/points-program";
+
+/**
+ * The season settings Season 1's end is read from. The backend also stamps
+ * when Season 1 ended (the first season's start, fixed once passed) and
+ * when the current season launched; the status endpoint returns them.
+ */
+type SeasonOneEndSource = Pick<PointsProgramConfig, "enabled" | "startAt"> & {
+  seasonOneEndedAt?: string | null;
+  launchedAt?: string | null;
+};
 
 /**
  * The savings vaults holding points can count, in the order the rewards
@@ -68,7 +79,9 @@ const POINTS_FIELDS: ReadonlyArray<{
     field: "holdingFundsCountedVaults",
     label: "Vaults that earn holding points",
     format: (value) =>
-      vaultsLabel(Array.isArray(value) ? (value as HoldingPointsVaultKey[]) : []),
+      vaultsLabel(
+        Array.isArray(value) ? (value as HoldingPointsVaultKey[]) : [],
+      ),
   },
   {
     field: "holdingFundsMaxBalanceAgeHours",
@@ -349,6 +362,57 @@ export function correctionWindow(
   const to = endOfDay > now ? now : endOfDay;
   if (from >= to) return null;
   return { from: from.toISOString(), to: to.toISOString() };
+}
+
+/**
+ * When Season 1's hourly holding points ended, read as the backend reads it:
+ * the end it stamped once a season started, else the start of a season
+ * switched on. Null while Season 1 rules apply, or before the settings load.
+ */
+export function seasonOneEndOf(
+  config: SeasonOneEndSource | null | undefined,
+): Date | null {
+  if (!config) return null;
+  const end =
+    config.seasonOneEndedAt ??
+    config.launchedAt ??
+    (config.enabled ? config.startAt : null);
+  if (!end) return null;
+  const at = new Date(end);
+  return Number.isNaN(at.getTime()) ? null : at;
+}
+
+/**
+ * The hours a backfill pays, as a correction's window but ending by Season
+ * 1's end: from then, Season 2 pays balances per day, and the backend
+ * refuses a backfill past it.
+ */
+export function backfillWindow(
+  fromDay: string,
+  toDay: string,
+  seasonOneEnd: Date | null,
+  now: Date = new Date(),
+): { from: string; to: string } | null {
+  return correctionWindow(
+    fromDay,
+    toDay,
+    seasonOneEnd && seasonOneEnd < now ? seasonOneEnd : now,
+  );
+}
+
+/**
+ * The last UTC day a backfill can reach: the day Season 1's last moment fell
+ * on once it has ended, else today.
+ */
+export function lastBackfillDay(
+  seasonOneEnd: Date | null,
+  now: Date = new Date(),
+): string {
+  const end =
+    seasonOneEnd && seasonOneEnd < now
+      ? new Date(seasonOneEnd.getTime() - 1)
+      : now;
+  return end.toISOString().slice(0, 10);
 }
 
 /** What the admin types to confirm crediting a correction. */

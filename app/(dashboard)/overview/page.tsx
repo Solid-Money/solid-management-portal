@@ -24,17 +24,19 @@ import { SupportPulse } from "@/components/overview/support-pulse";
 import { OverviewFooter } from "@/components/overview/overview-footer";
 import { GoodCustomersTab } from "@/components/overview/good-customers";
 import { IncentivesTab } from "@/components/overview/incentives/incentives-tab";
+import { RevenueTab } from "@/components/overview/revenue/revenue-tab";
 
-const OVERVIEW_TABS = ["summary", "good-customers", "incentives"] as const;
+const OVERVIEW_TABS = ["summary", "good-customers", "incentives", "revenue"] as const;
 type OverviewTab = (typeof OVERVIEW_TABS)[number];
 const TAB_LABELS: Record<OverviewTab, string> = {
   summary: "Summary",
   // The URL keeps "good-customers" so saved links still open the tab.
   "good-customers": "Customers",
   incentives: "Incentives",
+  revenue: "Revenue",
 };
 /** The tab marked "New" until people know it is there. */
-const NEW_TAB: OverviewTab = "incentives";
+const NEW_TAB: OverviewTab = "revenue";
 
 /**
  * The admin landing page: what changed in the picked range, what is broken and
@@ -151,6 +153,12 @@ function OverviewView() {
           aria-labelledby="overview-tab-incentives"
         >
           <IncentivesTab from={range.from} to={range.to} compare={range.compare} />
+        </div>
+      ) : null}
+
+      {tab === "revenue" ? (
+        <div role="tabpanel" id="overview-panel-revenue" aria-labelledby="overview-tab-revenue">
+          <RevenueTab from={range.from} to={range.to} compare={range.compare} />
         </div>
       ) : null}
 

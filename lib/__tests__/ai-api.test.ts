@@ -3,6 +3,8 @@ import {
   walletShortLabel,
   autoPriceStatus,
   formatFirstToken,
+  formatKeyActivation,
+  formatKeyCampaign,
   formatRates,
   formatTokensPerSecond,
   isFreeModelPrices,
@@ -16,6 +18,29 @@ import {
 } from "@/lib/ai-api";
 
 describe("AI API formatting", () => {
+  it("only labels keys attributed to a campaign and distinguishes confirmed use", () => {
+    const key = { googleAdsCampaignId: "24672400208", lastUsedAt: "2026-12-26T07:00:00Z" };
+    expect(formatKeyCampaign({})).toBeNull();
+    expect(formatKeyCampaign(key)).toBe("Google Ads 24672400208 · No successful request yet");
+    expect(formatKeyCampaign({ ...key, firstUsedAt: "2026-12-26T07:01:00Z" }))
+      .toMatch(/^Google Ads 24672400208 · First success /);
+  });
+
+  it("distinguishes an older overview from an empty key cohort", () => {
+    expect(formatKeyActivation(undefined)).toBeNull();
+    expect(formatKeyActivation({ created: 0, activated: 0, pending: 0 })).toEqual({
+      value: "—",
+      hint: "No keys created in this range",
+    });
+  });
+
+  it("shows all newly created keys and reports pending keys separately", () => {
+    expect(formatKeyActivation({ created: 21, activated: 8, pending: 3 })).toEqual({
+      value: "8 of 21",
+      hint: "New keys in range · 3 still pending",
+    });
+  });
+
   it.each([
     [85, "85 tok/s"],
     [84.6, "85 tok/s"],

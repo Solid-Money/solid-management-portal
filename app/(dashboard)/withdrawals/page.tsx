@@ -3,12 +3,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownToLine, Loader2, RefreshCw } from "lucide-react";
 
+import MoveFundsPanel from "@/components/withdraw-queues/move-funds-panel";
 import QueueCard from "@/components/withdraw-queues/queue-card";
 import { WITHDRAW_QUEUES_KEY } from "@/components/withdraw-queues/query-keys";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/utils";
-import { getWithdrawQueues } from "@/lib/withdraw-queues";
+import { getWithdrawQueues, vaultFundsByToken } from "@/lib/withdraw-queues";
 
 /** While a withdraw or bridge runs, refresh often enough to see it end. */
 const ACTIVE_REFRESH_MS = 15_000;
@@ -19,7 +20,9 @@ const IDLE_REFRESH_MS = 60_000;
  * and whether the vault on that chain holds enough to pay them. When it does,
  * Propose reads the queue again, runs the solve against the chain from the
  * Safe, and proposes it for signatures. When it does not, the page offers the
- * protocols to withdraw from and the idle funds to bridge.
+ * protocols to withdraw from and the idle funds to bridge. Below the queues,
+ * each vault spread over several chains can move idle funds between them at
+ * any time.
  *
  * Solves are no longer proposed on a timer: a batch that waited hours for a
  * signer reverted whole when any user cancelled in the meantime.
@@ -35,6 +38,10 @@ export default function WithdrawalsPage() {
         ? ACTIVE_REFRESH_MS
         : IDLE_REFRESH_MS,
   });
+  // Once per token: soFUSE's Fuse and Base queues share one vault token.
+  const movable = data
+    ? vaultFundsByToken(data.queues).filter((funds) => funds.chains.length > 1)
+    : [];
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 pb-16">
@@ -109,6 +116,13 @@ export default function WithdrawalsPage() {
               <QueueCard key={queue.solverId} queue={queue} canAct={data.canAct} />
             ))
           )}
+          {movable.map((funds) => (
+            <MoveFundsPanel
+              key={funds.tokenId}
+              funds={funds}
+              canAct={data.canAct}
+            />
+          ))}
         </>
       )}
     </div>
