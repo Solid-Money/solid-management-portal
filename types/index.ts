@@ -867,9 +867,53 @@ export interface ChainBalance {
    * the estimate needs (see `savedFullRole`).
    */
   forecasts?: Partial<Record<WalletAsset, WalletForecastReading>>;
+  /**
+   * On the Cashback Asset Payout Wallet's FUSE row: card cashback credited in
+   * FUSE yesterday and today so far (UTC), for the daily FUSE buy. Absent
+   * from an older backend.
+   */
+  fuseCardCashback?: WalletFuseCardCashback;
   needsTopUp: boolean;
   topUpRecommendation?: string;
 }
+
+/**
+ * Card cashback users were credited in FUSE over one UTC day: what it came
+ * to, and what is left to buy on the exchange once claims buy their Aero
+ * share. Amounts are decimal strings.
+ */
+export interface WalletFuseCardCashbackDay {
+  /** The UTC day, YYYY-MM-DD. */
+  day: string;
+  /** True for today, which is still running. */
+  partial: boolean;
+  count: number;
+  usd: string;
+  /** In FUSE: priced rewards at their price, ones still converting at the price now. */
+  fuse: string;
+  /** The part of `usd` still waiting for a price. */
+  unpricedUsd: string;
+  /** The percent claims buy on Aero (100 for a route that buys it all). */
+  aeroSharePercent: number;
+  /** What is left to buy elsewhere, in FUSE and USD. */
+  buyFuse: string;
+  buyUsd: string;
+  /** The exchange pair FUSE is priced at (FUSEUSDT), or "". */
+  exchangePair: string;
+  /**
+   * True when a skipped Aero buy is paid from this wallet's FUSE: `buyFuse`
+   * assumes every buy runs. Missing from a backend that does not send it.
+   */
+  aeroSkipsPaidFromBalance?: boolean;
+}
+
+export type WalletFuseCardCashback =
+  | {
+      available: true;
+      yesterday: WalletFuseCardCashbackDay;
+      today: WalletFuseCardCashbackDay;
+    }
+  | { available: false; reason: string };
 
 /**
  * What a payout estimate predicts: cashback asset claims (the Cashback Asset
@@ -1830,6 +1874,12 @@ export interface FuseStakingConfig {
   tier2Amount: number;
   /** FUSE that must sit in the soFUSE vault to hold Ultra. */
   tier3Amount: number;
+  /**
+   * Hours a user's last good soFUSE reading still counts toward their tier
+   * when the Fuse network cannot be read (0–720); 0 counts an unreadable
+   * balance as none. Absent from an older backend.
+   */
+  lastKnownHours?: number;
 }
 
 export interface ReferralConfig {
@@ -3172,6 +3222,19 @@ export interface CashbackAssetRoute {
    * from an older backend.
    */
   payFromBalance?: boolean;
+  /**
+   * The MEXC spot pair the asset is priced at (FUSEUSDT), checked against
+   * its CoinGecko price; "" prices it at the Aero pool. Absent from an older
+   * backend.
+   */
+  exchangePair?: string;
+  /**
+   * On a route paid from the wallet's balance: the percent (0–100) of each
+   * claim's card cashback bought on Aero with USDC first; the rest is paid
+   * from the balance. A buy that cannot run is skipped and paid from the
+   * balance. Absent from an older backend.
+   */
+  buyShare?: number;
 }
 
 /** How a stock reward earned outside US market hours is priced. */
@@ -3193,6 +3256,12 @@ export interface CashbackAssetPayoutSettings {
   offHoursRule: CashbackAssetOffHoursRule;
   /** How far a pool may be from the market price before pricing and payouts wait, in percent (0.1–50). */
   maxPriceGapPercent: number;
+  /**
+   * How far an exchange price (MEXC) may be from the market price (CoinGecko)
+   * before rewards priced at it wait, in percent (0.1–50). Absent from an
+   * older backend.
+   */
+  maxExchangeGapPercent?: number;
   /** The most FUSE one claim pays, USD; 0 is no cap. */
   fuseMaxClaimUsd: number;
   /**
@@ -3643,6 +3712,14 @@ export interface CashbackAssetRouteCheck {
   referenceUsd: number | null;
   /** The pool's price against the market's, in percent. */
   gapPercent: number | null;
+  /**
+   * USD per payout token on the route's exchange pair (MEXC); null when it
+   * could not be read. Absent for a route with no pair, or from an older
+   * backend.
+   */
+  exchangeUsd?: number | null;
+  /** The exchange price against the market's, in percent. */
+  exchangeGapPercent?: number | null;
   /** What the example amount is owed as today, in the payout token. */
   exampleTokenAmount: string | null;
   /** The stock market is closed now, so the off-hours rule applies. */

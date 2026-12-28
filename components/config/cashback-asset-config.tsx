@@ -2458,6 +2458,17 @@ function PayoutSection({
           error={errors["payout.maxPriceGapPercent"]}
           help="How far a pool may be from the market price (CoinGecko). Further: new rewards wait to be priced and claims wait to be paid."
         />
+        {payout.supportsExchangeGap && (
+          <NumberBox
+            id="cashback-asset-max-exchange-gap"
+            label={CASHBACK_ASSET_PAYOUT_LABELS.maxExchangeGapPercent}
+            value={payout.maxExchangeGapPercent}
+            onChange={(value) => setPayout("maxExchangeGapPercent", value)}
+            suffix="%"
+            error={errors["payout.maxExchangeGapPercent"]}
+            help="For an asset priced at an exchange pair (FUSE on MEXC): how far that price may be from the market price (CoinGecko). Further: new rewards wait to be priced."
+          />
+        )}
         <NumberBox
           id="cashback-asset-fuse-cap"
           label={CASHBACK_ASSET_PAYOUT_LABELS.fuseMaxClaimUsd}
@@ -2758,6 +2769,28 @@ function RouteRow({
           error={errors[`${at}.referenceId`]}
           help="CoinGecko id. Empty: the pool price is not checked."
         />
+        {route.exchangePair !== undefined && (
+          <>
+            <Input
+              value={route.exchangePair}
+              onChange={(event) =>
+                onChange((prev) => ({
+                  ...prev,
+                  exchangePair: event.target.value,
+                }))
+              }
+              placeholder="e.g. FUSEUSDT"
+              className="font-mono text-xs uppercase"
+              maxLength={20}
+              aria-label={`${name} exchange pair (MEXC)`}
+              aria-invalid={errors[`${at}.exchangePair`] ? true : undefined}
+            />
+            <FieldHelp
+              error={errors[`${at}.exchangePair`]}
+              help="MEXC spot pair rewards are priced at, checked against CoinGecko. Empty: priced at the Aero pool."
+            />
+          </>
+        )}
         <div className="flex items-center gap-2">
           <Switch
             id={`cashback-asset-market-hours-${entry.key}`}
@@ -2779,7 +2812,14 @@ function RouteRow({
               id={`cashback-asset-pay-from-balance-${entry.key}`}
               checked={route.payFromBalance}
               onCheckedChange={(value) =>
-                onChange((prev) => ({ ...prev, payFromBalance: value }))
+                onChange((prev) => ({
+                  ...prev,
+                  payFromBalance: value,
+                  // The share is only for a route paid from the balance: off,
+                  // it goes back to 0 rather than staying hidden and invalid.
+                  ...(!value &&
+                    prev.buyShare !== undefined && { buyShare: "0" }),
+                }))
               }
               aria-describedby={
                 route.payFromBalance
@@ -2803,19 +2843,54 @@ function RouteRow({
             {route.vault.trim() === "" ? (
               <>
                 Claims send the {entry.payoutToken} the payout wallet holds;
-                none is bought with USDC. Top it up with {entry.payoutToken} on
-                Base.
+                none is bought with USDC beyond the Aero buy share below. Top
+                it up with {entry.payoutToken} on Base.
               </>
             ) : (
               <>
                 Claims send the {entry.payoutToken} the payout wallet holds and
                 mint the rest through the vault from its{" "}
                 {cashbackAssetTopUpToken({ ...entry, route })}, at the
-                vault&apos;s rate; none is bought with USDC. Top it up with{" "}
+                vault&apos;s rate; none is bought with USDC beyond the Aero buy
+                share below. Top it up with{" "}
                 {cashbackAssetTopUpToken({ ...entry, route })} on Base.
               </>
             )}
           </p>
+        )}
+        {route.payFromBalance && route.buyShare !== undefined && (
+          <div className="space-y-1">
+            <Label
+              htmlFor={`cashback-asset-buy-share-${entry.key}`}
+              className="text-xs"
+            >
+              Aero buy share
+            </Label>
+            <div className="flex items-center gap-2">
+              <Input
+                id={`cashback-asset-buy-share-${entry.key}`}
+                type="number"
+                inputMode="numeric"
+                min={CASHBACK_ASSET_BOUNDS.buyShare[0]}
+                max={CASHBACK_ASSET_BOUNDS.buyShare[1]}
+                step={1}
+                value={route.buyShare}
+                onChange={(event) =>
+                  onChange((prev) => ({
+                    ...prev,
+                    buyShare: event.target.value,
+                  }))
+                }
+                className="text-xs"
+                aria-invalid={errors[`${at}.buyShare`] ? true : undefined}
+              />
+              <span className="text-sm text-gray-500">%</span>
+            </div>
+            <FieldHelp
+              error={errors[`${at}.buyShare`]}
+              help="Of each claim's card cashback, bought on Aero with the wallet's USDC; the rest is paid from its balance. Referral and AI API rewards are always paid from the balance. A buy that cannot run (pool too far from the market price, too little USDC) is skipped and paid from the balance. 0: none bought."
+            />
+          </div>
         )}
       </TableCell>
     </TableRow>
@@ -2926,6 +3001,10 @@ function CutoffImpact({ impact }: { impact: CashbackAssetCutoffImpact }) {
 
 function RouteChecks({ preview }: { preview: CashbackAssetPreview }) {
   const checks = preview.routeChecks ?? [];
+  // Shown once any route is priced at an exchange pair (FUSE on MEXC).
+  const anyExchange = preview.proposed.assets.some(
+    (entry) => !!entry.route?.exchangePair,
+  );
   const tokenOf = (key: CashbackAssetKey) =>
     preview.proposed.assets.find((entry) => entry.key === key)?.payoutToken ??
     "";
@@ -2955,6 +3034,11 @@ function RouteChecks({ preview }: { preview: CashbackAssetPreview }) {
               <TableHead className="text-right">Pool price</TableHead>
               <TableHead className="text-right">Market price</TableHead>
               <TableHead className="text-right">Gap</TableHead>
+              {anyExchange && (
+                <TableHead className="text-right">
+                  Exchange price (MEXC)
+                </TableHead>
+              )}
               <TableHead className="text-right">
                 ${preview.proposed.exampleUsd} is
               </TableHead>
@@ -2992,6 +3076,28 @@ function RouteChecks({ preview }: { preview: CashbackAssetPreview }) {
                     ? "—"
                     : `${formatNumber(check.gapPercent, 2, 0)}%`}
                 </TableCell>
+                {anyExchange && (
+                  <TableCell className="text-right whitespace-nowrap">
+                    {check.exchangeUsd === undefined ||
+                    (check.exchangeUsd === null &&
+                      !preview.proposed.assets.find(
+                        (entry) => entry.key === check.asset,
+                      )?.route?.exchangePair) ? (
+                      "—"
+                    ) : (
+                      <>
+                        {formatCashbackAssetPrice(check.exchangeUsd)}
+                        {check.exchangeGapPercent !== null &&
+                          check.exchangeGapPercent !== undefined && (
+                            <div className="text-xs text-gray-500">
+                              {formatNumber(check.exchangeGapPercent, 2, 0)}%
+                              from market
+                            </div>
+                          )}
+                      </>
+                    )}
+                  </TableCell>
+                )}
                 <TableCell className="text-right whitespace-nowrap">
                   {check.exampleTokenAmount === null ? (
                     "—"

@@ -1315,7 +1315,11 @@ describe("cashback asset FUSE-only rewards and FUSE paid from the balance", () =
         payoutToken: "soFUSE",
         tokenAmount: "1200",
         walletHolds: "1100.25",
-        walletUnderlying: { symbol: "FUSE", balance: "1200", asShares: "1090.25" },
+        walletUnderlying: {
+          symbol: "FUSE",
+          balance: "1200",
+          asShares: "1090.25",
+        },
       });
       // Still in FUSE: it waits to be converted, and is in no need.
       view.assets.push({
@@ -1414,5 +1418,159 @@ describe("cashbackAssetTopUpToken", () => {
         route: { vault: "0xvault" },
       }),
     ).toBe("soAAPL or the token it is minted from");
+  });
+});
+
+describe("cashback asset exchange pricing and Aero buy share", () => {
+  const fuseRoute = routed.assets[0].route!;
+  const priced: CashbackAssetConfig = {
+    ...routed,
+    assets: [
+      {
+        ...routed.assets[0],
+        route: {
+          ...fuseRoute,
+          payFromBalance: true,
+          exchangePair: "FUSEUSDT",
+          buyShare: 0,
+        },
+      },
+      routed.assets[1],
+      routed.assets[2],
+    ],
+    payout: routed.payout && { ...routed.payout, maxExchangeGapPercent: 5 },
+  };
+
+  it("opens the pair, share and exchange gap, and sends nothing while left alone", () => {
+    const draft = toCashbackAssetDraft(priced);
+    expect(draft.assets[0].route?.exchangePair).toBe("FUSEUSDT");
+    expect(draft.assets[0].route?.buyShare).toBe("0");
+    expect(draft.payout?.maxExchangeGapPercent).toBe("5");
+    expect(draft.payout?.supportsExchangeGap).toBe(true);
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    expect(cashbackAssetPatch(priced, fromCashbackAssetDraft(draft))).toEqual(
+      {},
+    );
+  });
+
+  it("sends a changed share and gap, and the pair in capitals", () => {
+    const draft = toCashbackAssetDraft(priced);
+    if (!draft.payout || !draft.assets[0].route) throw new Error("no route");
+    draft.assets[0].route.buyShare = "50";
+    draft.assets[0].route.exchangePair = " fuseusdt ";
+    draft.payout.maxExchangeGapPercent = "8";
+    expect(cashbackAssetFieldErrors(draft)).toEqual({});
+    const next = fromCashbackAssetDraft(draft);
+    expect(next.assets[0].route).toMatchObject({
+      exchangePair: "FUSEUSDT",
+      buyShare: 50,
+    });
+    expect(next.payout?.maxExchangeGapPercent).toBe(8);
+  });
+
+  it("refuses a share out of range, or on a route that buys it all on Aero", () => {
+    const draft = toCashbackAssetDraft(priced);
+    const route = draft.assets[0].route!;
+    for (const bad of ["101", "-1", "12.5", ""]) {
+      route.buyShare = bad;
+      expect(
+        cashbackAssetFieldErrors(draft)["assets.FUSE.route.buyShare"],
+      ).toBe("A whole percent from 0 to 100.");
+    }
+    route.buyShare = "50";
+    route.payFromBalance = false;
+    expect(
+      cashbackAssetFieldErrors(draft)["assets.FUSE.route.buyShare"],
+    ).toMatch(/^Only for a route paid from the wallet's balance/);
+  });
+
+  it("refuses a malformed pair, or one with nothing to check it against", () => {
+    const draft = toCashbackAssetDraft(priced);
+    const route = draft.assets[0].route!;
+    route.exchangePair = "FUSE/USDT";
+    expect(
+      cashbackAssetFieldErrors(draft)["assets.FUSE.route.exchangePair"],
+    ).toMatch(/^A MEXC spot pair/);
+    route.exchangePair = "FUSEUSDT";
+    route.referenceId = "";
+    expect(
+      cashbackAssetFieldErrors(draft)["assets.FUSE.route.exchangePair"],
+    ).toBe("Needs a CoinGecko id to check the exchange price against.");
+  });
+
+  it("sends each changed field in the Preview patch", () => {
+    const patchAfter = (
+      edit: (draft: ReturnType<typeof toCashbackAssetDraft>) => void,
+    ) => {
+      const draft = toCashbackAssetDraft(priced);
+      edit(draft);
+      expect(cashbackAssetFieldErrors(draft)).toEqual({});
+      return cashbackAssetPatch(priced, fromCashbackAssetDraft(draft));
+    };
+    expect(
+      patchAfter((draft) => {
+        draft.payout!.maxExchangeGapPercent = "8";
+      }),
+    ).toEqual({ payout: { maxExchangeGapPercent: 8 } });
+    const share = patchAfter((draft) => {
+      draft.assets[0].route!.buyShare = "50";
+    });
+    expect(share.assets?.[0].route).toMatchObject({ buyShare: 50 });
+    const pair = patchAfter((draft) => {
+      draft.assets[0].route!.exchangePair = "";
+    });
+    expect(pair.assets?.[0].route).toMatchObject({ exchangePair: "" });
+  });
+
+  it("drops an edited field the latest backend no longer sends when rebasing", () => {
+    const base = toCashbackAssetDraft(priced);
+    const draft = toCashbackAssetDraft(priced);
+    draft.assets[0].route!.buyShare = "50";
+    draft.assets[0].route!.exchangePair = "FUSEUSDC";
+    const older = toCashbackAssetDraft({
+      ...priced,
+      assets: [
+        { ...priced.assets[0], route: fuseRoute },
+        priced.assets[1],
+        priced.assets[2],
+      ],
+    });
+    const { draft: rebased } = rebaseCashbackAssetDraft(base, older, draft);
+    expect(rebased.assets[0].route).not.toHaveProperty("buyShare");
+    expect(rebased.assets[0].route).not.toHaveProperty("exchangePair");
+    expect(fromCashbackAssetDraft(rebased).assets[0].route).not.toHaveProperty(
+      "buyShare",
+    );
+  });
+
+  it("never sends the new fields to a backend that does not know them", () => {
+    const draft = toCashbackAssetDraft(routed);
+    expect(draft.payout?.supportsExchangeGap).toBe(false);
+    expect(draft.assets[0].route).not.toHaveProperty("buyShare");
+    const next = fromCashbackAssetDraft(draft);
+    expect(next.payout).not.toHaveProperty("maxExchangeGapPercent");
+    expect(next.assets[0].route).not.toHaveProperty("exchangePair");
+    expect(next.assets[0].route).not.toHaveProperty("buyShare");
+  });
+
+  it("names and shows the changes", () => {
+    expect(describeCashbackAssetField("assets.FUSE.route.buyShare")).toBe(
+      "FUSE · Route aero buy share",
+    );
+    expect(describeCashbackAssetField("payout.maxExchangeGapPercent")).toBe(
+      "Max gap, exchange to market price",
+    );
+    expect(formatCashbackAssetValue("assets.FUSE.route.buyShare", 50)).toBe(
+      "50% bought on Aero",
+    );
+    expect(formatCashbackAssetValue("assets.FUSE.route.buyShare", 0)).toBe(
+      "0% Aero buy share",
+    );
+    expect(formatCashbackAssetValue("assets.FUSE.route.exchangePair", "")).toBe(
+      "None (priced at the Aero pool)",
+    );
+    expect(formatCashbackAssetValue("payout.maxExchangeGapPercent", 5)).toBe(
+      "5%",
+    );
   });
 });

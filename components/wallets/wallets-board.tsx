@@ -60,6 +60,8 @@ import {
   WalletFilter,
   WalletForecastEstimate,
   WalletForecastReading,
+  WalletFuseCardCashback,
+  WalletFuseCardCashbackDay,
   WalletInfo,
   WalletStatusResponse,
 } from "@/types";
@@ -341,11 +343,13 @@ function WalletCard({
                   reading.asset
                 );
                 const forecast = forecastOf(chain, reading.asset);
+                const dailyBuy =
+                  reading.asset === "FUSE" ? chain.fuseCardCashback : undefined;
                 return (
                   <Fragment key={`${chain.chainId}:${reading.asset}`}>
                     <TableRow
                       id={id}
-                      className={`scroll-mt-24 ${forecast ? "border-b-0" : ""} ${
+                      className={`scroll-mt-24 ${forecast || dailyBuy ? "border-b-0" : ""} ${
                         anchor === id
                           ? pinging
                             ? "treasury-ping"
@@ -401,6 +405,19 @@ function WalletCard({
                             forecast={forecast}
                             symbol={reading.label}
                             chain={chain}
+                          />
+                        </TableCell>
+                      </TableRow>
+                    )}
+                    {dailyBuy && (
+                      <TableRow className="hover:bg-transparent">
+                        <TableCell
+                          colSpan={5}
+                          className="pt-0 pl-4 whitespace-normal"
+                        >
+                          <FuseDailyBuyLine
+                            reading={dailyBuy}
+                            symbol={reading.label}
                           />
                         </TableCell>
                       </TableRow>
@@ -559,6 +576,106 @@ function ForecastLine({
         />
       )}
     </div>
+  );
+}
+
+/**
+ * The daily FUSE buy: card cashback credited in FUSE yesterday (UTC), and
+ * what to buy on the exchange once claims buy their Aero share.
+ */
+function FuseDailyBuyLine({
+  reading,
+  symbol,
+}: {
+  reading: WalletFuseCardCashback;
+  symbol: string;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!reading.available) {
+    return (
+      <p className="text-xs text-gray-500" title={reading.reason}>
+        Card cashback in {symbol} yesterday could not be read just now.
+      </p>
+    );
+  }
+  const { yesterday, today } = reading;
+  const where = yesterday.exchangePair
+    ? `on MEXC (${yesterday.exchangePair})`
+    : "elsewhere";
+  return (
+    <div className="text-sm">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="text-gray-700">
+          Card cashback in {symbol} yesterday:{" "}
+          <span className="font-medium text-gray-900">
+            {formatAmount(yesterday.fuse)} {symbol}
+          </span>{" "}
+          (${formatAmount(yesterday.usd)})
+        </span>
+        {yesterday.aeroSharePercent < 100 && Number(yesterday.buyFuse) > 0 && (
+          <span
+            className="inline-flex items-center gap-1 font-medium text-gray-900"
+            title={
+              yesterday.aeroSkipsPaidFromBalance
+                ? "Assumes every Aero buy runs. See Details."
+                : undefined
+            }
+          >
+            Buy {formatAmount(yesterday.buyFuse)} {symbol} {where}
+            <CopyButton
+              value={plainDecimal(yesterday.buyFuse)}
+              label={`${symbol} to buy`}
+            />
+          </span>
+        )}
+        <button
+          type="button"
+          className="text-xs text-indigo-600 hover:underline"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? "Hide" : "Details"}
+        </button>
+      </div>
+      {open && (
+        <ul className="mt-1 space-y-0.5 text-xs text-gray-600">
+          <FuseDailyBuyDetail day={yesterday} symbol={symbol} />
+          <FuseDailyBuyDetail day={today} symbol={symbol} />
+          <li>
+            {yesterday.aeroSharePercent >= 100
+              ? `Claims buy all of it on Aero with USDC: none to buy ${where}.`
+              : yesterday.aeroSharePercent > 0
+                ? `Claims buy ${yesterday.aeroSharePercent}% of it on Aero with USDC (Aero buy share in Config, Cashback asset); the rest is paid from this wallet's ${symbol}.`
+                : `Claims pay all of it from this wallet's ${symbol}. Set an Aero buy share in Config, Cashback asset to buy part of it on Aero instead.`}{" "}
+            {yesterday.aeroSkipsPaidFromBalance &&
+              `The amount to buy assumes every Aero buy runs: a claim whose buy is skipped (the pool too far from the market price, too little USDC) is paid from this wallet's ${symbol} instead, so it may need up to ${formatAmount(yesterday.fuse)} ${symbol}. `}
+            Days are UTC.
+          </li>
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** One day's card cashback in FUSE, and how much of it is still converting. */
+function FuseDailyBuyDetail({
+  day,
+  symbol,
+}: {
+  day: WalletFuseCardCashbackDay;
+  symbol: string;
+}) {
+  return (
+    <li>
+      {day.partial ? `Today so far (${day.day})` : `Yesterday (${day.day})`}:{" "}
+      {day.count} {day.count === 1 ? "reward" : "rewards"},{" "}
+      {formatAmount(day.fuse)} {symbol} (${formatAmount(day.usd)})
+      {Number(day.unpricedUsd) > 0 &&
+        `, of which $${formatAmount(day.unpricedUsd)} is still converting and counted at the ${symbol} price now`}
+      {day.aeroSharePercent < 100 &&
+        `. To buy: ${formatAmount(day.buyFuse)} ${symbol} ($${formatAmount(day.buyUsd)})`}
+      .
+    </li>
   );
 }
 

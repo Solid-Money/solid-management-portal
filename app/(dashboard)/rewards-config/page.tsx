@@ -436,8 +436,30 @@ export default function RewardsConfigPage() {
     );
   };
 
-  const saveFuseStakingConfig = async () => {
-    if (!config) return;
+  // Resolves to false when the save is refused, so a caller saving more
+  // stops there instead of going on to show a success.
+  const saveFuseStakingConfig = async (): Promise<boolean> => {
+    if (!config) return false;
+
+    // An emptied box would go out as Number("") = 0, which stops counting a
+    // user's last known balance during an outage. Refused, as the other
+    // sections refuse a blank: 0 has to be typed.
+    const lastKnownHours = config.fuseStaking.lastKnownHours as unknown;
+    if (lastKnownHours === "") {
+      toast.error(
+        "Set Keep Last Known FUSE Balance (0 turns it off) before saving",
+      );
+      return false;
+    }
+    if (lastKnownHours !== undefined) {
+      const hours = Number(lastKnownHours);
+      if (!Number.isInteger(hours) || hours < 0 || hours > 720) {
+        toast.error(
+          "Keep Last Known FUSE Balance must be a whole number of hours from 0 to 720",
+        );
+        return false;
+      }
+    }
 
     await saveSection(
       "FUSE Staking",
@@ -446,9 +468,14 @@ export default function RewardsConfigPage() {
         enabled: config.fuseStaking.enabled,
         tier2Amount: Number(config.fuseStaking.tier2Amount),
         tier3Amount: Number(config.fuseStaking.tier3Amount),
+        // Sent only to a backend that sends it.
+        ...(config.fuseStaking.lastKnownHours !== undefined && {
+          lastKnownHours: Number(config.fuseStaking.lastKnownHours),
+        }),
       },
       "fuseStaking",
     );
+    return true;
   };
 
   /**
@@ -490,7 +517,8 @@ export default function RewardsConfigPage() {
       return;
     }
 
-    if (hasChanges("fuseStaking")) await saveFuseStakingConfig();
+    // A refused FUSE save stops this one: no success follows a refusal.
+    if (hasChanges("fuseStaking") && !(await saveFuseStakingConfig())) return;
 
     await saveSection(
       "Tier Membership",
@@ -2308,6 +2336,18 @@ export default function RewardsConfigPage() {
               suffix="FUSE"
               tooltip="FUSE that must sit in the soFUSE vault to hold Ultra. 0 disables this rung — it never unlocks."
             />
+            {config.fuseStaking.lastKnownHours !== undefined && (
+              <InputField
+                label="Keep Last Known FUSE Balance"
+                value={config.fuseStaking.lastKnownHours}
+                onChange={(v) =>
+                  handleNumericUpdate("fuseStaking", "lastKnownHours", v)
+                }
+                type="number"
+                suffix="hours"
+                tooltip="When the Fuse network cannot be read, a user's last good soFUSE balance still counts toward their tier for this long, so Prime and Ultra holders keep their tier through an outage. 0: an unreadable balance counts as none. Up to 720 (30 days)."
+              />
+            )}
           </div>
           <button
             onClick={saveFuseStakingConfig}
