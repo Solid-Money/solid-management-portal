@@ -1,10 +1,40 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   ADMIN_SIGN_IN_PROVIDER,
+  isAllowedDomain,
   isAllowedSignInProvider,
   isTransientAuthError,
   latestRun,
 } from "@/lib/auth";
+
+// lib/auth reads the domain once, on import, so set it before the imports run.
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_ALLOWED_DOMAIN = "fuse.io";
+});
+
+describe("isAllowedDomain", () => {
+  it("allows a plain address on the domain, whatever its case", () => {
+    expect(isAllowedDomain("ops@fuse.io")).toBe(true);
+    expect(isAllowedDomain("Ops@Fuse.io")).toBe(true);
+  });
+
+  it("refuses an address that only contains the domain", () => {
+    for (const email of [
+      "a@fuse.io@example.org",
+      "ops@fuse.io.example.org",
+      "ops@example.org",
+      "@fuse.io",
+      " @fuse.io",
+      "ops@fuse.io ",
+      "ops\n@fuse.io",
+      "",
+      null,
+      undefined,
+    ]) {
+      expect(isAllowedDomain(email)).toBe(false);
+    }
+  });
+});
 
 describe("isAllowedSignInProvider", () => {
   it("allows only a Google sign-in", () => {
