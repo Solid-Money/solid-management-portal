@@ -24,8 +24,8 @@ import { FeeFlatCharge, FeeRates, ProductFeesConfig } from "@/types";
 /**
  * Flattens one product's rates into the field names the endpoint expects.
  *
- * `PATCH card-fees` takes all six products in one payload, so every save has to
- * send all six — see {@link FeesConfigPage} for why the other five come from the
+ * `PATCH card-fees` takes every product in one payload, so every save has to
+ * send them all — see {@link FeesConfigPage} for why the others come from the
  * saved copy rather than the working one.
  */
 function productFields(
@@ -77,8 +77,8 @@ function onboardingFields(
  * the five you are not. The stored config still carries a program flag, which
  * this page keeps on — the per-product toggles are the real gate.
  *
- * Because all six products share one endpoint, a save has to send all six. It
- * sends the OTHER five from the last copy the server confirmed, so saving Swaps
+ * Because the products share one endpoint, a save has to send them all. It
+ * sends the OTHERS from the last copy the server confirmed, so saving Swaps
  * cannot publish half-finished edits sitting in the Stocks section.
  */
 export default function FeesConfigPage() {
@@ -211,9 +211,9 @@ export default function FeesConfigPage() {
           what happens when a user is short: an on-chain fee cannot fail, a
           withheld fee never touches a balance, and a billed fee can push one
           negative. Fees apply only at the edges, so holding a card and spending
-          in USD is free on every tier, Core included. Rates taper down the
-          tiers, so at Ultra every fee drops to zero, however the tier was
-          reached.
+          a USD balance is free on every tier, Core included. Rates taper down
+          the tiers to zero at Ultra, however the tier was reached, except the
+          credit purchase fee, which starts the same on every tier.
         </p>
       </div>
 

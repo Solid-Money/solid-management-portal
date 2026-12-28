@@ -2002,8 +2002,8 @@ export interface FeeRates {
  * Per-tier product fees — the revenue side of the tier system.
  *
  * Fees apply only at the edges of the product: swapping tokens, converting
- * currency, and moving money in or out. Holding and spending in USD is free on
- * every tier, and there is deliberately no monthly-fee field — no competitor in
+ * currency, moving money in or out, and spending on Credit. Holding and
+ * spending a USD balance is free on every tier, and there is deliberately no monthly-fee field — no competitor in
  * the benchmark charges its free tier one, and the tier story is "stake FUSE
  * and every fee drops to zero".
  */
@@ -2023,10 +2023,14 @@ export interface ProductFeesConfig {
    * started as the card off-ramp before it grew to cover every withdrawal rail.
    */
   offRamp: FeeRates;
+  /** What the backend calls {@link offRamp} when it reads the config out. */
+  bankWithdrawal?: FeeRates;
   /** Charged on fiat arriving from a bank, withheld from the amount credited. */
   bankDeposit: FeeRates;
   /** Charged on a settled TransFi buy-crypto order. */
   transfi: FeeRates;
+  /** Charged on a card purchase that borrows, added to the debt it opens. */
+  creditSpend: FeeRates;
   /** One-time charge for opening a Rain card. */
   rainCardOnboarding: FeeFlatCharge;
   /** One-time charge for opening a Rain USD virtual account. */
