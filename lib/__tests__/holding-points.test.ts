@@ -18,6 +18,7 @@ import {
   backfillWindow,
   lastBackfillDay,
   seasonOneEndOf,
+  msUntilBackfillExpiry,
 } from "@/lib/holding-points";
 import type {
   HoldingBackfillRun,
@@ -311,6 +312,52 @@ describe("backfill runs", () => {
   it("asks for the stretch count to confirm", () => {
     expect(backfillPhraseMatches(" backfill 8 ", 8)).toBe(true);
     expect(backfillPhraseMatches("CREDIT 8", 8)).toBe(false);
+  });
+
+  describe("msUntilBackfillExpiry", () => {
+    const now = new Date("2026-12-28T12:00:00.000Z");
+    const ready = (expiresAt: string | null, confirmable = true) => ({
+      status: "ready" as const,
+      confirmable,
+      expiresAt,
+    });
+
+    it("waits for the soonest confirmable preview to expire, then a second more", () => {
+      expect(
+        msUntilBackfillExpiry(
+          [
+            ready("2026-12-28T12:30:00.000Z"),
+            ready("2026-12-28T12:10:00.000Z"),
+          ],
+          now,
+        ),
+      ).toBe(10 * 60 * 1_000 + 1_000);
+    });
+
+    it("waits at most an hour, and is asked again after each read", () => {
+      expect(
+        msUntilBackfillExpiry([ready("2026-12-30T12:00:00.000Z")], now),
+      ).toBe(60 * 60 * 1_000);
+    });
+
+    it("has nothing to wait for once no preview can expire", () => {
+      expect(msUntilBackfillExpiry([], now)).toBeNull();
+      expect(
+        msUntilBackfillExpiry(
+          [
+            ready("2026-12-28T11:00:00.000Z"),
+            ready("2026-12-28T12:10:00.000Z", false),
+            ready(null),
+            {
+              status: "confirmed",
+              confirmable: false,
+              expiresAt: "2026-12-28T13:00:00.000Z",
+            },
+          ],
+          now,
+        ),
+      ).toBeNull();
+    });
   });
 });
 

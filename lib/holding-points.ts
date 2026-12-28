@@ -443,6 +443,32 @@ export function backfillProgress(run: HoldingBackfillRun): number {
   return Math.min(100, Math.floor((done / total) * 100));
 }
 
+/** Re-read a run this long after its preview expires, so the server has. */
+const EXPIRY_REFRESH_MARGIN_MS = 1_000;
+/** The longest wait before re-reading runs that are waiting on an expiry. */
+const MAX_EXPIRY_REFRESH_MS = 60 * 60 * 1_000;
+
+/**
+ * How long until the backfills should be read again because a confirmable
+ * preview reaches its expiry, or null when none will. Whether a run can still
+ * be confirmed is the server's call (a confirm that started before the expiry
+ * can be finished after it), so this only says when to ask again.
+ */
+export function msUntilBackfillExpiry(
+  runs: Pick<HoldingBackfillRun, "status" | "confirmable" | "expiresAt">[],
+  now: Date = new Date(),
+): number | null {
+  const waits = runs
+    .filter((run) => run.status === "ready" && run.confirmable && run.expiresAt)
+    .map((run) => Date.parse(run.expiresAt as string) - now.getTime())
+    .filter((wait) => Number.isFinite(wait) && wait > 0);
+  if (!waits.length) return null;
+  return Math.min(
+    Math.min(...waits) + EXPIRY_REFRESH_MARGIN_MS,
+    MAX_EXPIRY_REFRESH_MS,
+  );
+}
+
 /** What the admin types to confirm crediting a backfill. */
 export function backfillConfirmPhrase(gaps: number): string {
   return `BACKFILL ${gaps}`;

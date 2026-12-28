@@ -11,7 +11,10 @@ import {
   listHoldingBackfills,
   startHoldingBackfill,
 } from "@/lib/api";
-import { isCorrectionWorking } from "@/lib/holding-points";
+import {
+  isCorrectionWorking,
+  msUntilBackfillExpiry,
+} from "@/lib/holding-points";
 import type {
   HoldingBackfillItemPage,
   HoldingBackfillRun,
@@ -29,16 +32,21 @@ const WORKING_POLL_MS = 3_000;
  * Recent missed holding points backfills, newest first. Polls while any of
  * them is previewing or crediting, so progress moves on its own. An older
  * ready run can be confirmed after a newer preview started, so the newest run
- * alone does not say whether one is working.
+ * alone does not say whether one is working. Otherwise reads them again just
+ * after a confirmable preview expires, so a page left open stops offering a
+ * confirm the server would refuse.
  */
 export function useHoldingBackfills() {
   return useQuery<HoldingBackfillRun[]>({
     queryKey: HOLDING_BACKFILLS_QUERY_KEY,
     queryFn: async () => (await listHoldingBackfills()).data.data,
-    refetchInterval: (query) =>
-      query.state.data?.some((run) => isCorrectionWorking(run.status))
-        ? WORKING_POLL_MS
-        : false,
+    refetchInterval: (query) => {
+      const runs = query.state.data ?? [];
+      if (runs.some((run) => isCorrectionWorking(run.status))) {
+        return WORKING_POLL_MS;
+      }
+      return msUntilBackfillExpiry(runs) ?? false;
+    },
   });
 }
 
