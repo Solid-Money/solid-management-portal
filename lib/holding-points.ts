@@ -447,26 +447,44 @@ export function backfillProgress(run: HoldingBackfillRun): number {
 const EXPIRY_REFRESH_MARGIN_MS = 1_000;
 /** The longest wait before re-reading runs that are waiting on an expiry. */
 const MAX_EXPIRY_REFRESH_MS = 60 * 60 * 1_000;
+/** How often to re-read a preview that has expired here but not yet there. */
+const STALE_EXPIRY_RETRY_MS = 5_000;
+/** How long after an expiry to keep re-reading a run still shown as confirmable. */
+const STALE_EXPIRY_RETRY_WINDOW_MS = 2 * 60 * 1_000;
 
 /**
  * How long until the backfills should be read again because a confirmable
  * preview reaches its expiry, or null when none will. Whether a run can still
- * be confirmed is the server's call (a confirm that started before the expiry
- * can be finished after it), so this only says when to ask again.
+ * be confirmed is the server's call, so this only says when to ask again.
+ *
+ * A preview that has expired here but was last read as confirmable may have
+ * been read just before its expiry (or read again inside the margin), so it is
+ * re-read every few seconds for a short while: long enough to cover a small
+ * clock difference, and never forever. A run a confirm has started on stays
+ * confirmable after its expiry on purpose (the confirm can be finished), so it
+ * is not re-read for that.
  */
 export function msUntilBackfillExpiry(
-  runs: Pick<HoldingBackfillRun, "status" | "confirmable" | "expiresAt">[],
+  runs: Pick<
+    HoldingBackfillRun,
+    "status" | "confirmable" | "expiresAt" | "confirmStartedAt"
+  >[],
   now: Date = new Date(),
 ): number | null {
   const waits = runs
     .filter((run) => run.status === "ready" && run.confirmable && run.expiresAt)
-    .map((run) => Date.parse(run.expiresAt as string) - now.getTime())
-    .filter((wait) => Number.isFinite(wait) && wait > 0);
+    .map((run) => {
+      const wait = Date.parse(run.expiresAt as string) - now.getTime();
+      if (!Number.isFinite(wait)) return null;
+      if (wait > 0) return wait + EXPIRY_REFRESH_MARGIN_MS;
+      if (run.confirmStartedAt) return null;
+      return -wait <= STALE_EXPIRY_RETRY_WINDOW_MS
+        ? STALE_EXPIRY_RETRY_MS
+        : null;
+    })
+    .filter((wait): wait is number => wait !== null);
   if (!waits.length) return null;
-  return Math.min(
-    Math.min(...waits) + EXPIRY_REFRESH_MARGIN_MS,
-    MAX_EXPIRY_REFRESH_MS,
-  );
+  return Math.min(Math.min(...waits), MAX_EXPIRY_REFRESH_MS);
 }
 
 /** What the admin types to confirm crediting a backfill. */

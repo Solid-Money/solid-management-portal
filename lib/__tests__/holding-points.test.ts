@@ -316,10 +316,15 @@ describe("backfill runs", () => {
 
   describe("msUntilBackfillExpiry", () => {
     const now = new Date("2026-12-28T12:00:00.000Z");
-    const ready = (expiresAt: string | null, confirmable = true) => ({
+    const ready = (
+      expiresAt: string | null,
+      confirmable = true,
+      confirmStartedAt: string | null = null,
+    ) => ({
       status: "ready" as const,
       confirmable,
       expiresAt,
+      confirmStartedAt,
     });
 
     it("waits for the soonest confirmable preview to expire, then a second more", () => {
@@ -340,18 +345,48 @@ describe("backfill runs", () => {
       ).toBe(60 * 60 * 1_000);
     });
 
+    it("re-reads a preview that expired here but was read as confirmable, for a short while", () => {
+      // Read just before its expiry, or re-rendered inside the margin.
+      expect(
+        msUntilBackfillExpiry([ready("2026-12-28T11:59:59.500Z")], now),
+      ).toBe(5_000);
+      expect(
+        msUntilBackfillExpiry(
+          [
+            ready("2026-12-28T11:58:30.000Z"),
+            ready("2026-12-28T12:10:00.000Z"),
+          ],
+          now,
+        ),
+      ).toBe(5_000);
+      // Not forever: two minutes past its expiry, it is left to the next read.
+      expect(
+        msUntilBackfillExpiry([ready("2026-12-28T11:57:59.000Z")], now),
+      ).toBeNull();
+    });
+
+    it("does not re-read a run kept confirmable by a confirm that started", () => {
+      expect(
+        msUntilBackfillExpiry(
+          [ready("2026-12-28T11:59:00.000Z", true, "2026-12-28T11:50:00.000Z")],
+          now,
+        ),
+      ).toBeNull();
+    });
+
     it("has nothing to wait for once no preview can expire", () => {
       expect(msUntilBackfillExpiry([], now)).toBeNull();
       expect(
         msUntilBackfillExpiry(
           [
-            ready("2026-12-28T11:00:00.000Z"),
             ready("2026-12-28T12:10:00.000Z", false),
             ready(null),
+            ready("not a date"),
             {
               status: "confirmed",
               confirmable: false,
               expiresAt: "2026-12-28T13:00:00.000Z",
+              confirmStartedAt: "2026-12-28T11:00:00.000Z",
             },
           ],
           now,

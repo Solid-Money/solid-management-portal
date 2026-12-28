@@ -34,7 +34,9 @@ const WORKING_POLL_MS = 3_000;
  * ready run can be confirmed after a newer preview started, so the newest run
  * alone does not say whether one is working. Otherwise reads them again just
  * after a confirmable preview expires, so a page left open stops offering a
- * confirm the server would refuse.
+ * confirm the server would refuse. A preview still read as confirmable after
+ * its expiry here (read just before it, or re-rendered inside the margin) is
+ * re-read every few seconds for a short while, then left to the next read.
  */
 export function useHoldingBackfills() {
   return useQuery<HoldingBackfillRun[]>({
