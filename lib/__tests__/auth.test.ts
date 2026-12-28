@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   ADMIN_SIGN_IN_PROVIDER,
   isAllowedDomain,
@@ -6,6 +6,11 @@ import {
   isTransientAuthError,
   latestRun,
 } from "@/lib/auth";
+
+// lib/auth reads the domain once, on import, so set it before the imports run.
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_ALLOWED_DOMAIN = "fuse.io";
+});
 
 describe("isAllowedDomain", () => {
   it("allows a plain address on the domain, whatever its case", () => {
@@ -19,6 +24,9 @@ describe("isAllowedDomain", () => {
       "ops@fuse.io.example.org",
       "ops@example.org",
       "@fuse.io",
+      " @fuse.io",
+      "ops@fuse.io ",
+      "ops\n@fuse.io",
       "",
       null,
       undefined,

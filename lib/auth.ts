@@ -15,7 +15,11 @@ export function isAllowedDomain(email: string | null | undefined): boolean {
   
   const [local, emailDomain, ...rest] = email.toLowerCase().split('@');
   const allowedDomain = ALLOWED_DOMAIN.toLowerCase();
-  const isValid = !!local && emailDomain === allowedDomain && rest.length === 0;
+  const isValid =
+    !/[\s\p{Cc}]/u.test(email) &&
+    !!local &&
+    emailDomain === allowedDomain &&
+    rest.length === 0;
   
   console.log('[Auth Utils] Email domain:', emailDomain, '| Allowed domain:', allowedDomain, '| Valid:', isValid);
   
