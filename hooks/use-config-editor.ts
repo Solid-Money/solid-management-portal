@@ -143,6 +143,8 @@ export const PRODUCT_FEES_DEFAULTS: ProductFeesConfig = {
   offRamp: { ...DEFAULT_RATES },
   bankDeposit: { ...DEFAULT_RATES },
   transfi: { ...DEFAULT_RATES },
+  // On by default and the same on every tier, unlike the rest.
+  creditSpend: { enabled: true, tier1: 0.005, tier2: 0.005, tier3: 0.005 },
   // $10 is the number the product shipped on, and the same number the savings
   // gate this replaced asked applicants to hold.
   rainCardOnboarding: { enabled: false, amountUsd: 10, countryOverrides: {} },
@@ -358,12 +360,22 @@ export function withConfigDefaults(
       swap: { ...PRODUCT_FEES_DEFAULTS.swap, ...fees?.swap },
       stocks: { ...PRODUCT_FEES_DEFAULTS.stocks, ...fees?.stocks },
       fx: { ...PRODUCT_FEES_DEFAULTS.fx, ...fees?.fx },
-      offRamp: { ...PRODUCT_FEES_DEFAULTS.offRamp, ...fees?.offRamp },
+      // The backend reads this out as `bankWithdrawal` but takes it back as
+      // `offRamp`. Every save on the fees page sends every product, so missing
+      // it here would publish the defaults over the live rates.
+      offRamp: {
+        ...PRODUCT_FEES_DEFAULTS.offRamp,
+        ...(fees?.offRamp ?? fees?.bankWithdrawal),
+      },
       bankDeposit: {
         ...PRODUCT_FEES_DEFAULTS.bankDeposit,
         ...fees?.bankDeposit,
       },
       transfi: { ...PRODUCT_FEES_DEFAULTS.transfi, ...fees?.transfi },
+      creditSpend: {
+        ...PRODUCT_FEES_DEFAULTS.creditSpend,
+        ...fees?.creditSpend,
+      },
       rainCardOnboarding: {
         ...PRODUCT_FEES_DEFAULTS.rainCardOnboarding,
         ...fees?.rainCardOnboarding,
