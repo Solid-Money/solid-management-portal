@@ -436,8 +436,10 @@ export default function RewardsConfigPage() {
     );
   };
 
-  const saveFuseStakingConfig = async () => {
-    if (!config) return;
+  // Resolves to false when the save is refused, so a caller saving more
+  // stops there instead of going on to show a success.
+  const saveFuseStakingConfig = async (): Promise<boolean> => {
+    if (!config) return false;
 
     // An emptied box would go out as Number("") = 0, which stops counting a
     // user's last known balance during an outage. Refused, as the other
@@ -447,7 +449,7 @@ export default function RewardsConfigPage() {
       toast.error(
         "Set Keep Last Known FUSE Balance (0 turns it off) before saving",
       );
-      return;
+      return false;
     }
     if (lastKnownHours !== undefined) {
       const hours = Number(lastKnownHours);
@@ -455,7 +457,7 @@ export default function RewardsConfigPage() {
         toast.error(
           "Keep Last Known FUSE Balance must be a whole number of hours from 0 to 720",
         );
-        return;
+        return false;
       }
     }
 
@@ -473,6 +475,7 @@ export default function RewardsConfigPage() {
       },
       "fuseStaking",
     );
+    return true;
   };
 
   /**
@@ -514,7 +517,8 @@ export default function RewardsConfigPage() {
       return;
     }
 
-    if (hasChanges("fuseStaking")) await saveFuseStakingConfig();
+    // A refused FUSE save stops this one: no success follows a refusal.
+    if (hasChanges("fuseStaking") && !(await saveFuseStakingConfig())) return;
 
     await saveSection(
       "Tier Membership",
