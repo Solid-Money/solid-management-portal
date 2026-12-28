@@ -1498,6 +1498,51 @@ describe("cashback asset exchange pricing and Aero buy share", () => {
     ).toBe("Needs a CoinGecko id to check the exchange price against.");
   });
 
+  it("sends each changed field in the Preview patch", () => {
+    const patchAfter = (
+      edit: (draft: ReturnType<typeof toCashbackAssetDraft>) => void,
+    ) => {
+      const draft = toCashbackAssetDraft(priced);
+      edit(draft);
+      expect(cashbackAssetFieldErrors(draft)).toEqual({});
+      return cashbackAssetPatch(priced, fromCashbackAssetDraft(draft));
+    };
+    expect(
+      patchAfter((draft) => {
+        draft.payout!.maxExchangeGapPercent = "8";
+      }),
+    ).toEqual({ payout: { maxExchangeGapPercent: 8 } });
+    const share = patchAfter((draft) => {
+      draft.assets[0].route!.buyShare = "50";
+    });
+    expect(share.assets?.[0].route).toMatchObject({ buyShare: 50 });
+    const pair = patchAfter((draft) => {
+      draft.assets[0].route!.exchangePair = "";
+    });
+    expect(pair.assets?.[0].route).toMatchObject({ exchangePair: "" });
+  });
+
+  it("drops an edited field the latest backend no longer sends when rebasing", () => {
+    const base = toCashbackAssetDraft(priced);
+    const draft = toCashbackAssetDraft(priced);
+    draft.assets[0].route!.buyShare = "50";
+    draft.assets[0].route!.exchangePair = "FUSEUSDC";
+    const older = toCashbackAssetDraft({
+      ...priced,
+      assets: [
+        { ...priced.assets[0], route: fuseRoute },
+        priced.assets[1],
+        priced.assets[2],
+      ],
+    });
+    const { draft: rebased } = rebaseCashbackAssetDraft(base, older, draft);
+    expect(rebased.assets[0].route).not.toHaveProperty("buyShare");
+    expect(rebased.assets[0].route).not.toHaveProperty("exchangePair");
+    expect(fromCashbackAssetDraft(rebased).assets[0].route).not.toHaveProperty(
+      "buyShare",
+    );
+  });
+
   it("never sends the new fields to a backend that does not know them", () => {
     const draft = toCashbackAssetDraft(routed);
     expect(draft.payout?.supportsExchangeGap).toBe(false);
@@ -1517,6 +1562,9 @@ describe("cashback asset exchange pricing and Aero buy share", () => {
     );
     expect(formatCashbackAssetValue("assets.FUSE.route.buyShare", 50)).toBe(
       "50% bought on Aero",
+    );
+    expect(formatCashbackAssetValue("assets.FUSE.route.buyShare", 0)).toBe(
+      "0% Aero buy share",
     );
     expect(formatCashbackAssetValue("assets.FUSE.route.exchangePair", "")).toBe(
       "None (priced at the Aero pool)",

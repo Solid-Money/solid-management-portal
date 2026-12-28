@@ -2812,7 +2812,14 @@ function RouteRow({
               id={`cashback-asset-pay-from-balance-${entry.key}`}
               checked={route.payFromBalance}
               onCheckedChange={(value) =>
-                onChange((prev) => ({ ...prev, payFromBalance: value }))
+                onChange((prev) => ({
+                  ...prev,
+                  payFromBalance: value,
+                  // The share is only for a route paid from the balance: off,
+                  // it goes back to 0 rather than staying hidden and invalid.
+                  ...(!value &&
+                    prev.buyShare !== undefined && { buyShare: "0" }),
+                }))
               }
               aria-describedby={
                 route.payFromBalance

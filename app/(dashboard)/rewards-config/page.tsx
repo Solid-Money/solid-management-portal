@@ -439,6 +439,26 @@ export default function RewardsConfigPage() {
   const saveFuseStakingConfig = async () => {
     if (!config) return;
 
+    // An emptied box would go out as Number("") = 0, which stops counting a
+    // user's last known balance during an outage. Refused, as the other
+    // sections refuse a blank: 0 has to be typed.
+    const lastKnownHours = config.fuseStaking.lastKnownHours as unknown;
+    if (lastKnownHours === "") {
+      toast.error(
+        "Set Keep Last Known FUSE Balance (0 turns it off) before saving",
+      );
+      return;
+    }
+    if (lastKnownHours !== undefined) {
+      const hours = Number(lastKnownHours);
+      if (!Number.isInteger(hours) || hours < 0 || hours > 720) {
+        toast.error(
+          "Keep Last Known FUSE Balance must be a whole number of hours from 0 to 720",
+        );
+        return;
+      }
+    }
+
     await saveSection(
       "FUSE Staking",
       "fuse-staking",

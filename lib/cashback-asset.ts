@@ -1131,6 +1131,23 @@ export function isCashbackAssetNotDeployed(error: unknown): boolean {
   return status === 404 || status === 405 || status === 501;
 }
 
+/**
+ * A route as the latest backend serves it: a field it does not send (the
+ * exchange pair, the Aero buy share) is dropped, even from this admin's
+ * edited route, so it is neither shown nor sent to a backend that would
+ * refuse it.
+ */
+function withServedRouteFields(
+  route: CashbackAssetRouteDraft | null,
+  latest: CashbackAssetRouteDraft | null,
+): CashbackAssetRouteDraft | null {
+  if (!route || !latest) return route;
+  const next = { ...route };
+  if (latest.exchangePair === undefined) delete next.exchangePair;
+  if (latest.buyShare === undefined) delete next.buyShare;
+  return next;
+}
+
 /** What the admin changed in the form, against what it was opened on. */
 const formChanged = (a: unknown, b: unknown) =>
   JSON.stringify(a) !== JSON.stringify(b);
@@ -1225,6 +1242,7 @@ export function rebaseCashbackAssetDraft(
         now[field],
       );
     }
+    out.route = withServedRouteFields(out.route, entry.route);
     return out;
   });
   const keysOf = (list: { key: CashbackAssetKey }[]) => list.map((e) => e.key);
@@ -1989,7 +2007,7 @@ export function formatCashbackAssetValue(
     return "None (priced at the Aero pool)";
   }
   if (/^assets\.[A-Z]+\.route\.buyShare$/.test(field)) {
-    if (value === 0) return "0% (all paid from the wallet's balance)";
+    if (value === 0) return "0% Aero buy share";
     if (typeof value === "number") return `${value}% bought on Aero`;
   }
   if (value === "") return "None";
