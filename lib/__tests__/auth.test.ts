@@ -1,10 +1,32 @@
 import { describe, expect, it } from "vitest";
 import {
   ADMIN_SIGN_IN_PROVIDER,
+  isAllowedDomain,
   isAllowedSignInProvider,
   isTransientAuthError,
   latestRun,
 } from "@/lib/auth";
+
+describe("isAllowedDomain", () => {
+  it("allows a plain address on the domain, whatever its case", () => {
+    expect(isAllowedDomain("ops@fuse.io")).toBe(true);
+    expect(isAllowedDomain("Ops@Fuse.io")).toBe(true);
+  });
+
+  it("refuses an address that only contains the domain", () => {
+    for (const email of [
+      "a@fuse.io@example.org",
+      "ops@fuse.io.example.org",
+      "ops@example.org",
+      "@fuse.io",
+      "",
+      null,
+      undefined,
+    ]) {
+      expect(isAllowedDomain(email)).toBe(false);
+    }
+  });
+});
 
 describe("isAllowedSignInProvider", () => {
   it("allows only a Google sign-in", () => {
