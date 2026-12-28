@@ -57,7 +57,7 @@ type Tab = LiquidationState | "history";
  *
  * The solver service stamps the grace clock with `pokeHealth` when its keeper
  * is on and prices a plan for every loan under 1.0. An operator proposes a
- * liquidatable loan's plan to the Liquidation Safe on its chain; two owners
+ * liquidatable loan's plan to the Liquidation Safe on its chain; two people
  * sign and execute it in the Safe app, and the page follows it from there.
  */
 export default function LiquidationsPage() {
@@ -145,7 +145,7 @@ export default function LiquidationsPage() {
               A loan under 1.0 waits 24 hours from its grace stamp before part
               of it can be sold; the plan shows what a liquidation would take,
               lowest (1 + bonus) × threshold first, aiming for health 1.10. A
-              proposal goes to the Liquidation Safe, where two owners sign it.
+              proposal goes to the Liquidation Safe, where two people sign it.
             </p>
           </div>
         </div>

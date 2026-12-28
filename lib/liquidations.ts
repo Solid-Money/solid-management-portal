@@ -16,7 +16,8 @@ import type {
  * Admin → Treasury → Liquidations: every card credit loan on the cash cores.
  * The solver service reads the chain every two minutes; the overview returns
  * its latest read, and one loan can be read again live. A liquidatable loan
- * is proposed to the Liquidation Safe; two owners sign it there.
+ * is proposed to the Liquidation Safe, where the service's own signature is the
+ * first and two people add theirs.
  */
 const BASE = "/admin/v1/liquidations";
 
@@ -135,7 +136,7 @@ export const STATE_VARIANT: Record<
 /** What each tab means, for the line under the tabs. */
 export const STATE_HELP: Record<LiquidationState, string> = {
   liquidatable:
-    "The core would accept a liquidation now. Open a loan to propose its liquidation to the Liquidation Safe; two owners sign it there.",
+    "The core would accept a liquidation now. Open a loan to propose its liquidation to the Liquidation Safe; two people sign it there.",
   "below-line":
     "Under 1.0 with no grace stamp: nothing can be sold and the user's 24 hours have not started. The keeper should stamp these within minutes; anything here for long means it is off or failing.",
   blocked:

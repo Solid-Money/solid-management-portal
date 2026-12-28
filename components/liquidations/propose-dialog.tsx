@@ -170,7 +170,8 @@ export default function ProposeDialog({
                 </span>{" "}
                 is read again now, the Safe&apos;s float and queue are checked,
                 and the batch is run from the Liquidation Safe. Only then is it
-                proposed for two owners to sign.
+                proposed. The service signs as one owner; two people sign after
+                it.
               </p>
               <ol className="list-decimal space-y-1 pl-5">
                 <li>
@@ -261,9 +262,9 @@ export default function ProposeDialog({
               ) : null}
               {confirm.sent ? (
                 <p className="text-amber-800">
-                  The first attempt got no answer, so it may have been
-                  proposed. Confirm resends exactly the same request: it is
-                  proposed once at most.
+                  The first attempt got no answer, so it may have been proposed.
+                  Confirm resends exactly the same request: it is proposed once
+                  at most.
                 </p>
               ) : null}
               {propose.error ? (
@@ -340,9 +341,9 @@ export default function ProposeDialog({
             <div className="space-y-2 text-sm text-gray-700">
               {result.action.replacedNonce !== null ? (
                 <p className="text-amber-800">
-                  Replaces the unsigned proposal at nonce{" "}
-                  {result.action.replacedNonce}: sign and execute this one.
-                  Do not reject the old one on-chain: a rejection uses up the
+                  Replaces the proposal waiting at nonce{" "}
+                  {result.action.replacedNonce}: sign and execute this one. Do
+                  not reject the old one on-chain: a rejection uses up the
                   nonce, and this proposal shares it. Deleting the old one from
                   the queue (off-chain) is fine.
                 </p>

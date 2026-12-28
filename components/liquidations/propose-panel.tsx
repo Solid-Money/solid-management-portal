@@ -88,7 +88,7 @@ export default function ProposePanel({
       ) : null}
       {waiting.length > signedWaiting.length ? (
         <p className="text-xs text-amber-800">
-          An unsigned proposal for this loan waits at Safe nonce{" "}
+          A proposal for this loan already waits at Safe nonce{" "}
           {waiting.map((a) => a.nonce).join(", ")}. A new proposal takes that
           nonce, so only one of them can ever execute.
         </p>
