@@ -613,7 +613,14 @@ function FuseDailyBuyLine({
           (${formatAmount(yesterday.usd)})
         </span>
         {yesterday.aeroSharePercent < 100 && Number(yesterday.buyFuse) > 0 && (
-          <span className="inline-flex items-center gap-1 font-medium text-gray-900">
+          <span
+            className="inline-flex items-center gap-1 font-medium text-gray-900"
+            title={
+              yesterday.aeroSkipsPaidFromBalance
+                ? "Assumes every Aero buy runs. See Details."
+                : undefined
+            }
+          >
             Buy {formatAmount(yesterday.buyFuse)} {symbol} {where}
             <CopyButton
               value={plainDecimal(yesterday.buyFuse)}
@@ -640,6 +647,8 @@ function FuseDailyBuyLine({
               : yesterday.aeroSharePercent > 0
                 ? `Claims buy ${yesterday.aeroSharePercent}% of it on Aero with USDC (Aero buy share in Config, Cashback asset); the rest is paid from this wallet's ${symbol}.`
                 : `Claims pay all of it from this wallet's ${symbol}. Set an Aero buy share in Config, Cashback asset to buy part of it on Aero instead.`}{" "}
+            {yesterday.aeroSkipsPaidFromBalance &&
+              `The amount to buy assumes every Aero buy runs: a claim whose buy is skipped (the pool too far from the market price, too little USDC) is paid from this wallet's ${symbol} instead, so it may need up to ${formatAmount(yesterday.fuse)} ${symbol}. `}
             Days are UTC.
           </li>
         </ul>

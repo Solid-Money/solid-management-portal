@@ -900,6 +900,11 @@ export interface WalletFuseCardCashbackDay {
   buyUsd: string;
   /** The exchange pair FUSE is priced at (FUSEUSDT), or "". */
   exchangePair: string;
+  /**
+   * True when a skipped Aero buy is paid from this wallet's FUSE: `buyFuse`
+   * assumes every buy runs. Missing from a backend that does not send it.
+   */
+  aeroSkipsPaidFromBalance?: boolean;
 }
 
 export type WalletFuseCardCashback =
