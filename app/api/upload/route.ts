@@ -1,7 +1,7 @@
 import { put } from "@vercel/blob";
 import { NextResponse } from "next/server";
 
-import { isAdminRequest } from "@/lib/admin-request";
+import { checkAdminRequest } from "@/lib/admin-request";
 import {
   detectImageType,
   UPLOAD_IMAGE_MAX_BYTES,
@@ -18,7 +18,17 @@ import {
  * was free public hosting for anyone who found it.
  */
 export async function POST(request: Request): Promise<NextResponse> {
-  if (!(await isAdminRequest(request.headers.get("authorization"), "upload"))) {
+  const check = await checkAdminRequest(
+    request.headers.get("authorization"),
+    "upload",
+  );
+  if (check === "unavailable") {
+    return NextResponse.json(
+      { error: "Couldn't check your sign-in. Try again in a minute." },
+      { status: 503 },
+    );
+  }
+  if (check !== "admin") {
     return NextResponse.json(
       { error: "Sign in as an admin to upload files" },
       { status: 401 },
