@@ -2166,11 +2166,11 @@ export interface FeeRates {
 /**
  * Per-tier product fees — the revenue side of the tier system.
  *
- * Fees apply only at the edges of the product: swapping tokens, converting
- * currency, moving money in or out, and spending on Credit. Holding and
- * spending a USD balance is free on every tier, and there is deliberately no monthly-fee field — no competitor in
- * the benchmark charges its free tier one, and the tier story is "stake FUSE
- * and every fee drops to zero".
+ * Fees apply when money moves: swapping tokens, converting currency, moving
+ * money in or out, and paying by card (from the balance or on Credit). Holding a
+ * balance is free on every tier, and there is deliberately no monthly-fee field —
+ * no competitor in the benchmark charges its free tier one, and the tier story is
+ * "stake FUSE and every fee drops to zero".
  */
 export interface ProductFeesConfig {
   /** Master kill-switch: when false, no product fee is ever charged. */
@@ -2194,6 +2194,8 @@ export interface ProductFeesConfig {
   bankDeposit: FeeRates;
   /** Charged on a settled TransFi buy-crypto order. */
   transfi: FeeRates;
+  /** Charged on a card purchase paid from the balance, taken together with it. */
+  cardSpend: FeeRates;
   /** Charged on a card purchase that borrows, added to the debt it opens. */
   creditSpend: FeeRates;
   /** One-time charge for opening a Rain card. */
