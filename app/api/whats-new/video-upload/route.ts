@@ -1,7 +1,7 @@
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { NextResponse } from "next/server";
 
-import { isAdminRequest } from "@/lib/admin-request";
+import { checkAdminRequest } from "@/lib/admin-request";
 import { VIDEO_MAX_BYTES, VIDEO_TYPE } from "@/lib/whats-new";
 
 /** Every What's New video is stored under this prefix. */
@@ -30,12 +30,14 @@ export async function POST(request: Request): Promise<NextResponse> {
         if (!pathname.startsWith(VIDEO_PATH_PREFIX)) {
           throw new Error("Videos are uploaded under whats-new/");
         }
-        if (
-          !(await isAdminRequest(
-            request.headers.get("authorization"),
-            "whats-new/video-upload",
-          ))
-        ) {
+        const check = await checkAdminRequest(
+          request.headers.get("authorization"),
+          "whats-new/video-upload",
+        );
+        if (check === "unavailable") {
+          throw new Error("Couldn't check your sign-in. Try again in a minute.");
+        }
+        if (check !== "admin") {
           throw new Error("Sign in as an admin to upload videos");
         }
 
