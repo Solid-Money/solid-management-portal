@@ -6,6 +6,7 @@ import {
   dormantCardEdit,
   dormantItemsToCsv,
   dormantRunProgress,
+  draftInactiveDays,
   fillDays,
   isDormantRunActive,
   isDormantRunWorking,
@@ -183,6 +184,35 @@ describe("dormantCardEdit", () => {
     const edit = dormantCardEdit(draft, settings, resolved);
     expect(edit.errors[field]).toBeTruthy();
     expect(edit.changes).toEqual({});
+  });
+});
+
+describe("draftInactiveDays", () => {
+  it("is the day count in force while the draft leaves it alone", () => {
+    expect(draftInactiveDays({}, settings, resolved)).toBe(60);
+  });
+
+  it("is the drafted count when it is valid", () => {
+    expect(draftInactiveDays({ inactiveDays: " 90 " }, settings, resolved)).toBe(90);
+  });
+
+  it("stays on the count in force while the draft is out of range or not a number", () => {
+    expect(draftInactiveDays({ inactiveDays: "3" }, settings, resolved)).toBe(60);
+    expect(draftInactiveDays({ inactiveDays: "abc" }, settings, resolved)).toBe(60);
+    expect(draftInactiveDays({ inactiveDays: "" }, settings, resolved)).toBe(60);
+  });
+
+  it("falls back as the server would when a stored count is reset", () => {
+    const stored = (overrides: Partial<DormantCardCancelSetting>) => [
+      setting({ source: "database", stored: "120", effective: "120", ...overrides }),
+    ];
+    const current = { ...resolved, inactiveDays: 120 };
+    expect(
+      draftInactiveDays({ inactiveDays: null }, stored({ environment: "45" }), current),
+    ).toBe(45);
+    expect(draftInactiveDays({ inactiveDays: null }, stored({}), current)).toBe(60);
+    // Nothing stored: a reset changes nothing.
+    expect(draftInactiveDays({ inactiveDays: null }, settings, current)).toBe(120);
   });
 });
 

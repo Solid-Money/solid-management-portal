@@ -121,6 +121,36 @@ export function dormantCardEdit(
   return { changes, errors };
 }
 
+/**
+ * The day count `{days}` would become once the draft is saved: the drafted
+ * number when it is valid, the environment or published default when the
+ * draft resets a stored value, else the one in force.
+ */
+export function draftInactiveDays(
+  draft: DormantCardDraft,
+  settings: DormantCardCancelSetting[],
+  resolved: DormantCardCancelSettings,
+): number {
+  const edited = draft.inactiveDays;
+  const current = resolved.inactiveDays;
+  if (edited === undefined) return current;
+  const setting = settings.find((s) => s.field === "inactiveDays");
+  const valid = (text: string | null | undefined): number | null => {
+    const trimmed = text?.trim() ?? "";
+    if (!/^\d+$/.test(trimmed)) return null;
+    const number = Number(trimmed);
+    if (setting?.min !== undefined && number < setting.min) return null;
+    if (setting?.max !== undefined && number > setting.max) return null;
+    return number;
+  };
+  if (edited === null) {
+    // Only a stored value can be reset; it falls back as the server would.
+    if (setting?.source !== "database") return current;
+    return valid(setting.environment) ?? valid(setting.publishedDefault) ?? current;
+  }
+  return valid(String(edited)) ?? current;
+}
+
 /** A run that still has work in it: the page polls while one is shown. */
 export function isDormantRunWorking(
   status: DormantCardCancelRunStatus,

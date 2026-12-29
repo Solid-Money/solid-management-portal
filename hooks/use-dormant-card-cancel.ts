@@ -77,17 +77,22 @@ export function useDormantCardCancelItems(
   });
 }
 
-/** Every card in a run matching `filter`, page by page, for the CSV export. */
+/**
+ * Every card in a run matching `filter` and `search`, page by page, for the
+ * CSV export: the same cards the list shows.
+ */
 export async function fetchAllDormantCardItems(
   runId: string,
   filter: DormantCardCancelItemFilter = "all",
+  search = "",
 ) {
   const limit = 200;
+  const term = search.trim();
   const items: DormantCardCancelItemPage["items"] = [];
   for (let page = 1; ; page++) {
     const response = await api.get<DormantCardCancelItemPage>(
       `${BASE}/${runId}/items`,
-      { params: { filter, page, limit } },
+      { params: { filter, page, limit, ...(term && { search: term }) } },
     );
     items.push(...response.data.items);
     if (

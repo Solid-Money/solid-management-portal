@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -49,6 +49,7 @@ import {
   describeCriteria,
   dormantCardEdit,
   dormantItemsToCsv,
+  draftInactiveDays,
   dormantRunProgress,
   fillDays,
   isDormantRunActive,
@@ -153,6 +154,11 @@ function DormantCardSettings({
   );
   const changeCount = Object.keys(changes).length;
   const hasErrors = Object.keys(errors).length > 0;
+  // `{days}` in the copy previews as the day count the draft would save.
+  const previewDays = useMemo(
+    () => draftInactiveDays(draft, config.settings, config.resolved),
+    [config.resolved, config.settings, draft],
+  );
 
   const previewMutation = useMutation({
     mutationFn: async (edit: UpdateDormantCardCancelConfig) => ({
@@ -196,7 +202,7 @@ function DormantCardSettings({
                   value={valueOf(setting)}
                   error={errors[setting.field]}
                   locked={locked}
-                  days={config.resolved.inactiveDays}
+                  days={previewDays}
                   onChange={(value) =>
                     setDraft((prev) => ({ ...prev, [setting.field]: value }))
                   }
@@ -694,6 +700,7 @@ const KEEP_REASONS: DormantCardKeepReason[] = [
 function RunSummary({ run }: { run: DormantCardCancelRun }) {
   const { preview, execution } = run;
   const progress = dormantRunProgress(run);
+  const expired = usePreviewExpired(run);
   return (
     <div className="space-y-3">
       <p className="text-xs text-gray-500">
@@ -774,7 +781,7 @@ function RunSummary({ run }: { run: DormantCardCancelRun }) {
           value={
             run.previewExpiresAt ? formatDateTime(run.previewExpiresAt) : "—"
           }
-          hint={isPreviewExpired(run) ? "Expired: preview again" : undefined}
+          hint={expired ? "Expired: preview again" : undefined}
         />
       </div>
 
@@ -830,14 +837,44 @@ function RunSummary({ run }: { run: DormantCardCancelRun }) {
   );
 }
 
+/** The longest delay `setTimeout` takes (about 24.8 days). */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+/**
+ * Whether a ready preview has expired, re-rendering the moment it does, so
+ * an idle page stops offering to confirm it without waiting for a refetch.
+ */
+function usePreviewExpired(
+  run: Pick<DormantCardCancelRun, "status" | "previewExpiresAt">,
+): boolean {
+  const [, setTick] = useState(0);
+  const expiresAt =
+    run.status === "ready" && run.previewExpiresAt
+      ? new Date(run.previewExpiresAt).getTime()
+      : null;
+  useEffect(() => {
+    if (expiresAt === null) return;
+    const wait = expiresAt - Date.now();
+    if (wait <= 0) return;
+    const timer = setTimeout(
+      () => setTick((tick) => tick + 1),
+      Math.min(wait + 50, MAX_TIMEOUT_MS),
+    );
+    return () => clearTimeout(timer);
+  }, [expiresAt]);
+  return isPreviewExpired(run);
+}
+
 function ConfirmPanel({ run }: { run: DormantCardCancelRun }) {
   const confirm = useConfirmDormantCards();
   const [confirming, setConfirming] = useState(false);
   const [typed, setTyped] = useState("");
   const toClose = run.preview.toClose;
-  const expired = isPreviewExpired(run);
+  const expired = usePreviewExpired(run);
 
   const submit = () => {
+    // The server refuses an expired preview too; this keeps the dialog honest.
+    if (expired || !phraseMatches(typed, toClose)) return;
     confirm.mutate(
       { runId: run.id, expectedCount: toClose },
       {
@@ -882,7 +919,9 @@ function ConfirmPanel({ run }: { run: DormantCardCancelRun }) {
         title={`Close ${count(toClose)} dormant Wirex cards?`}
         isDestructive
         confirmText={confirm.isPending ? "Starting…" : "Close cards"}
-        confirmDisabled={!phraseMatches(typed, toClose) || confirm.isPending}
+        confirmDisabled={
+          expired || !phraseMatches(typed, toClose) || confirm.isPending
+        }
         onCancel={() => {
           setConfirming(false);
           setTyped("");
@@ -890,6 +929,12 @@ function ConfirmPanel({ run }: { run: DormantCardCancelRun }) {
         onConfirm={submit}
         message={
           <div className="space-y-3 text-sm">
+            {expired ? (
+              <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-amber-800">
+                This preview has expired and can no longer be confirmed.
+                Cancel, then preview again.
+              </p>
+            ) : null}
             <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-red-900">
               <ShieldAlert
                 className="mt-0.5 h-4 w-4 shrink-0 text-red-600"
@@ -964,14 +1009,16 @@ function RunCards({ run }: { run: DormantCardCancelRun }) {
   const exportCsv = async () => {
     setExporting(true);
     try {
-      const items = await fetchAllDormantCardItems(run.id, filter);
+      // The list as shown: the same tab and the same search.
+      const term = debouncedSearch.trim();
+      const items = await fetchAllDormantCardItems(run.id, filter, term);
       const blob = new Blob([dormantItemsToCsv(items, run)], {
         type: "text/csv;charset=utf-8",
       });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `dormant-cards-${run.id}-${filter}.csv`;
+      link.download = `dormant-cards-${run.id}-${filter}${term ? "-search" : ""}.csv`;
       link.click();
       URL.revokeObjectURL(url);
     } catch (err) {
