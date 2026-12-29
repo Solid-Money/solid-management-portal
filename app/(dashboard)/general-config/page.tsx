@@ -8,11 +8,13 @@ import {
   IdCard,
   Link2,
   Loader2,
+  Moon,
   Smartphone,
 } from "lucide-react";
 
 import { CardNameRetrySection } from "@/components/config/card-name-retry-config";
 import { ConfigSection } from "@/components/config/config-fields";
+import { DormantCardCancelSection } from "@/components/config/dormant-card-cancel";
 import { MinAppVersionSection } from "@/components/config/min-app-version-config";
 import { RainRtfConfigSection } from "@/components/config/rain-rtf-config";
 import { RainSunsetConfigSection } from "@/components/config/rain-sunset-config";
@@ -118,6 +120,17 @@ export default function GeneralConfigPage() {
         defaultOpen
       >
         <CardNameRetrySection />
+      </ConfigSection>
+
+      {/* Its own read: a failure here leaves the rest of the page working. */}
+      <ConfigSection
+        id="dormant-cards"
+        title="Dormant cards"
+        description="Close Wirex cards nobody uses: every rule is a setting here, and nothing closes before a preview is confirmed"
+        icon={<Moon className="h-5 w-5 text-indigo-600" />}
+        defaultOpen
+      >
+        <DormantCardCancelSection />
       </ConfigSection>
 
       {data ? (
