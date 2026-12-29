@@ -9,6 +9,7 @@ import {
   walletTopupPayoutUrl,
   walletTopupPayoutVariant,
   walletTopupReceives,
+  walletTopupSolidFee,
   walletTopupStatusLabel,
   walletTopupStatusVariant,
   walletTopupWirexOutcome,
@@ -112,6 +113,27 @@ describe("amounts", () => {
   it("falls back to the bare amount when it cannot format the money", () => {
     expect(formatTopupMoney("50.00", null)).toBe("50.00");
     expect(formatTopupMoney("", "EUR")).toBe("—");
+  });
+});
+
+describe("walletTopupSolidFee", () => {
+  it("shows Solid's fee, its rate and what the payout sends", () => {
+    expect(
+      walletTopupSolidFee(
+        topup({
+          solidFeeAmount: "0.25",
+          solidFeeRate: 0.005,
+          receiveAmount: "49.75",
+        })
+      )
+    ).toBe("Solid fee €0.25 (0.5%), pays out €49.75");
+  });
+
+  it("is null when no fee was priced, or it was waived to zero", () => {
+    expect(walletTopupSolidFee(topup())).toBeNull();
+    expect(
+      walletTopupSolidFee(topup({ solidFeeAmount: "0.00", solidFeeRate: 0 }))
+    ).toBeNull();
   });
 });
 

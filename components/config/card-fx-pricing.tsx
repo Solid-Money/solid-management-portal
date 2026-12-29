@@ -128,7 +128,7 @@ export default function CardFxPricingSection() {
   );
 }
 
-function LoadFailed({
+export function LoadFailed({
   what,
   retrying,
   onRetry,

@@ -1,3 +1,4 @@
+import { fractionToPercent } from "@/lib/card-fx-pricing";
 import { formatCurrency, getExplorerTxUrl } from "@/lib/utils";
 import {
   WALLET_TOPUP_STATUSES,
@@ -96,6 +97,24 @@ export function formatTopupMoney(
 export function walletTopupReceives(topup: WalletTopup): string {
   const money = formatTopupMoney(topup.amount, topup.currency);
   return topup.payoutToken ? `${money} as ${topup.payoutToken}` : money;
+}
+
+/**
+ * Solid's own fee and what the payout sends after it: "Solid fee €0.25 (0.5%),
+ * pays out €49.75". Null when no fee was priced (the fee was off, the app did
+ * not show it, or the tier is free).
+ */
+export function walletTopupSolidFee(topup: WalletTopup): string | null {
+  if (!topup.solidFeeAmount || Number(topup.solidFeeAmount) === 0) return null;
+  const fee = formatTopupMoney(topup.solidFeeAmount, topup.currency);
+  const rate =
+    typeof topup.solidFeeRate === "number"
+      ? ` (${fractionToPercent(topup.solidFeeRate)}%)`
+      : "";
+  const paysOut = topup.receiveAmount
+    ? `, pays out ${formatTopupMoney(topup.receiveAmount, topup.currency)}`
+    : "";
+  return `Solid fee ${fee}${rate}${paysOut}`;
 }
 
 /**
