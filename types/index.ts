@@ -7346,3 +7346,192 @@ export interface WirexBankAccountsAdminRefresh {
   listed?: number;
   state: WirexBankAccountsAdminState;
 }
+
+// ─── Dormant Wirex cards (Config → General → Dormant cards) ─────────────────
+
+export type DormantCardCancelRunStatus =
+  | "previewing"
+  | "ready"
+  | "cancelling"
+  | "completed"
+  | "stopped"
+  | "discarded";
+
+/** Why a previewed card is kept open. */
+export type DormantCardKeepReason =
+  | "recent_purchase"
+  | "recent_app_open"
+  | "balance"
+  | "credit"
+  | "run_limit";
+
+export type DormantCardDecision = "close" | "keep";
+
+/** What closing a picked card came to. */
+export type DormantCardCancelOutcome =
+  | "closed"
+  | "already_closed"
+  | "kept_on_recheck"
+  | "skipped_changed"
+  | "failed";
+
+/** The dormant card settings as they resolve (database, environment, default). */
+export interface DormantCardCancelSettings {
+  inactiveDays: number;
+  minCardAgeDays: number;
+  recentAppOpenDays: number;
+  keepWithBalance: boolean;
+  keepMinBalanceUsd: number;
+  keepWithCredit: boolean;
+  includeFrozen: boolean;
+  maxCardsPerRun: number;
+  previewMaxAgeHours: number;
+  concurrency: number;
+  batchPauseMs: number;
+  notifyUser: boolean;
+  notifyTitle: string;
+  notifyBody: string;
+  appMessage: string;
+}
+
+export type DormantCardCancelField = keyof DormantCardCancelSettings;
+
+/** One dormant card setting, with every layer it could come from. */
+export interface DormantCardCancelSetting extends RainRtfSetting {
+  field: DormantCardCancelField;
+  kind: "number" | "boolean" | "text";
+  /** Selection is frozen on a run at preview; pace and message apply live. */
+  group: "selection" | "pace" | "message";
+  min?: number;
+  max?: number;
+  maxLength?: number;
+}
+
+/** An edit, by field: a field left out stays; `null` hands it back. */
+export type UpdateDormantCardCancelConfig = Partial<
+  Record<DormantCardCancelField, number | boolean | string | null>
+>;
+
+/** The selection a run was previewed with, kept for its whole life. */
+export type DormantCardCancelCriteria = Omit<
+  DormantCardCancelSettings,
+  "concurrency" | "batchPauseMs" | "appMessage"
+>;
+
+export interface DormantCardCancelResults {
+  closed: number;
+  alreadyClosed: number;
+  keptOnRecheck: number;
+  skippedChanged: number;
+  failed: number;
+  /** Picked cards with no outcome yet. */
+  pending: number;
+}
+
+export interface DormantCardCancelRun {
+  id: string;
+  status: DormantCardCancelRunStatus;
+  criteria: DormantCardCancelCriteria;
+  cutoffs: {
+    asOf: string;
+    inactiveSince: string;
+    issuedBefore: string;
+    appOpenSince: string | null;
+  };
+  createdBy: string;
+  createdAt: string;
+  previewFinishedAt: string | null;
+  previewExpiresAt: string | null;
+  confirmedBy: string | null;
+  confirmedAt: string | null;
+  stoppedBy: string | null;
+  stoppedAt: string | null;
+  finishedAt: string | null;
+  preview: {
+    scanned: number;
+    tooNew: number | null;
+    toClose: number;
+    users: number;
+    kept: Record<DormantCardKeepReason, number>;
+  };
+  execution: (DormantCardCancelResults & { processed: number }) | null;
+}
+
+export interface DormantCardCancelRunSummary {
+  id: string;
+  status: DormantCardCancelRunStatus;
+  createdBy: string;
+  createdAt: string;
+  confirmedBy: string | null;
+  finishedAt: string | null;
+  toClose: number;
+  results: DormantCardCancelResults | null;
+}
+
+export interface DormantCardCancelOverview {
+  settings: DormantCardCancelSetting[];
+  resolved: DormantCardCancelSettings;
+  run: DormantCardCancelRun | null;
+  recentRuns: DormantCardCancelRunSummary[];
+}
+
+export interface DormantCardCancelSettingChange {
+  field: DormantCardCancelField;
+  label: string;
+  before: string;
+  after: string;
+  cleared: boolean;
+}
+
+export interface DormantCardCancelSettingsPreview {
+  changes: DormantCardCancelSettingChange[];
+  before: DormantCardCancelSettings;
+  after: DormantCardCancelSettings;
+  notes: string[];
+  previewToken: string;
+}
+
+export interface DormantCardCancelSettingsSaved
+  extends DormantCardCancelOverview {
+  auditRecorded: boolean;
+  warning: string | null;
+}
+
+export type DormantCardCancelItemFilter =
+  | "all"
+  | "close"
+  | "kept"
+  | "closed"
+  | "pending"
+  | "skipped"
+  | "failed";
+
+export interface DormantCardCancelItem {
+  id: string;
+  cardId: string;
+  userId: string;
+  username: string | null;
+  email: string | null;
+  accountDeleted: boolean;
+  cardStatus: string;
+  cardCreatedAt: string | null;
+  lastPurchaseAt: string | null;
+  lastAppOpenAt: string | null;
+  balanceUsd: number | null;
+  creditUsd: number | null;
+  decision: DormantCardDecision;
+  keepReason: DormantCardKeepReason | null;
+  outcome: DormantCardCancelOutcome | null;
+  outcomeError: string | null;
+  recheckReason: DormantCardKeepReason | null;
+  attempts: number;
+  processedAt: string | null;
+  notifiedAt: string | null;
+}
+
+export interface DormantCardCancelItemPage {
+  items: DormantCardCancelItem[];
+  total: number;
+  page: number;
+  limit: number;
+}

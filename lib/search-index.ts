@@ -395,6 +395,10 @@ const CONFIG_ENTRIES: SearchEntry[] = [
     description: "When a card refused for a missing name reopens Activate by itself",
     keywords: ["missing verified name", "first name must not be empty", "wirex", "activation", "retry", "card error", "name"],
   }),
+  section("/general-config#dormant-cards", "Dormant cards", "Config › General", CreditCard, {
+    description: "Preview and close Wirex cards nobody uses, with every rule as a setting",
+    keywords: ["dormant", "inactive", "unused", "close card", "cancel card", "wirex", "card fees", "bulk close"],
+  }),
   section("/general-config#wirex-questionnaire", "Wirex questionnaire", "Config › General", ClipboardList, {
     description: "Wirex's KYC questionnaire: import, rollout, sends and reminders",
     keywords: ["wirex", "questionnaire", "onboarding survey", "kyc", "sumsub", "questionary", "reminder"],
