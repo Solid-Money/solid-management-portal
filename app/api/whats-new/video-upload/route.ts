@@ -7,6 +7,9 @@ import { VIDEO_MAX_BYTES, VIDEO_TYPE } from "@/lib/whats-new";
 /** Every What's New video is stored under this prefix. */
 const VIDEO_PATH_PREFIX = "whats-new/";
 
+/** The caller's sign-in could not be checked: ours to fix, not the caller's. */
+class SignInCheckUnavailable extends Error {}
+
 /**
  * Hands the browser a short-lived token to upload a What's New video straight
  * to Vercel Blob. `/api/upload` streams files through this server, which
@@ -35,7 +38,9 @@ export async function POST(request: Request): Promise<NextResponse> {
           "whats-new/video-upload",
         );
         if (check === "unavailable") {
-          throw new Error("Couldn't check your sign-in. Try again in a minute.");
+          throw new SignInCheckUnavailable(
+            "Couldn't check your sign-in. Try again in a minute.",
+          );
         }
         if (check !== "admin") {
           throw new Error("Sign in as an admin to upload videos");
@@ -54,7 +59,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     console.error("[whats-new/video-upload] Upload refused:", error);
     return NextResponse.json(
       { error: (error as Error).message },
-      { status: 400 },
+      { status: error instanceof SignInCheckUnavailable ? 503 : 400 },
     );
   }
 }

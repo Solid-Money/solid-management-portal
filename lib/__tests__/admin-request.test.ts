@@ -15,22 +15,25 @@ let google: KeyPair;
 let stranger: KeyPair;
 const fetchMock = vi.fn();
 
+const now = () => Math.floor(Date.now() / 1000);
+
 const token = (
   claims: Record<string, unknown> = {},
-  { key = google, issuer = `https://securetoken.google.com/${PROJECT}`, audience = PROJECT, expires = "1h" } = {},
+  { key = google, issuer = `https://securetoken.google.com/${PROJECT}`, audience = PROJECT, expires = "1h", issuedAt = now() - 7200 } = {},
 ) =>
   new SignJWT({
     email: "ops@fuse.io",
     email_verified: true,
+    auth_time: now() - 7200,
     firebase: { sign_in_provider: "google.com" },
     ...claims,
   })
     .setProtectedHeader({ alg: "RS256", kid: "k1" })
     .setSubject("uid-1")
-    .setIssuedAt(Math.floor(Date.now() / 1000) - 7200)
+    .setIssuedAt(issuedAt)
     .setIssuer(issuer)
     .setAudience(audience)
-    .setExpirationTime(expires === "1h" ? "1h" : Math.floor(Date.now() / 1000) - 60)
+    .setExpirationTime(expires === "1h" ? "1h" : now() - 60)
     .sign(key.privateKey);
 
 // A fresh module each time, so no test sees another's cached Google keys.
@@ -101,8 +104,24 @@ describe("checkAdminRequest", () => {
     ["an unverified email", { email_verified: false }],
     ["a password sign-in", { firebase: { sign_in_provider: "password" } }],
     ["no sign-in provider", { firebase: undefined }],
+    ["a sign-in time in the future", { auth_time: now() + 600 }],
+    ["no sign-in time", { auth_time: undefined }],
   ])("refuses %s", async (_name, claims) => {
     expect(await check(`Bearer ${await token(claims)}`)).toBe("refused");
+  });
+
+  it("refuses a token issued in the future, allowing a little clock skew", async () => {
+    expect(await check(`Bearer ${await token({}, { issuedAt: now() + 600 })}`)).toBe("refused");
+    expect(await check(`Bearer ${await token({}, { issuedAt: now() + 20 })}`)).toBe("admin");
+  });
+
+  it("never logs the caller's email", async () => {
+    await check(`Bearer ${await token()}`);
+    await check(`Bearer ${await token({ email: "someone@example.org" })}`);
+    const logged = [console.log, console.warn, console.error].flatMap((method) =>
+      vi.mocked(method).mock.calls.flat().map(String),
+    );
+    expect(logged.join(" ")).not.toMatch(/ops@|someone@/);
   });
 
   it("says unavailable, not refused, when Google's keys can't be read", async () => {

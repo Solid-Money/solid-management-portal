@@ -6,8 +6,6 @@ const ALLOWED_DOMAIN = process.env.NEXT_PUBLIC_ALLOWED_DOMAIN || 'fuse.io';
  * Checks if an email is one plain address on exactly the allowed domain.
  */
 export function isAllowedDomain(email: string | null | undefined): boolean {
-  console.log('[Auth Utils] Checking domain for email:', email);
-  
   if (!email) {
     console.log('[Auth Utils] No email provided, returning false');
     return false;

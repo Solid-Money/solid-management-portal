@@ -26,6 +26,13 @@ const googleKeys = createRemoteJWKSet(
  */
 export type AdminCheck = "admin" | "refused" | "unavailable";
 
+/** How far ahead of ours Google's clock may be, in seconds. */
+const CLOCK_SKEW_SECONDS = 60;
+
+/** Firebase requires `iat` and `auth_time` to be in the past; jose doesn't check. */
+const isPast = (time: unknown): boolean =>
+  typeof time === "number" && time <= Date.now() / 1000 + CLOCK_SKEW_SECONDS;
+
 /** jose's errors for a token that is itself bad, not for keys it can't read. */
 const isBadToken = (error: unknown): boolean =>
   error instanceof errors.JWTExpired ||
@@ -62,6 +69,8 @@ export const checkAdminRequest = async (
 
     const isAdmin =
       !!payload.sub &&
+      isPast(payload.iat) &&
+      isPast(payload.auth_time) &&
       typeof email === "string" &&
       emailVerified === true &&
       isAllowedDomain(email) &&
