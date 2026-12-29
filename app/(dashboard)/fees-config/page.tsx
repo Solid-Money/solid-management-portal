@@ -229,10 +229,12 @@ export default function FeesConfigPage() {
           — the line under each toggle says which — and that difference decides
           what happens when a user is short: an on-chain fee cannot fail, a
           withheld fee never touches a balance, and a billed fee can push one
-          negative. Fees apply only at the edges, so holding a card and spending
-          a USD balance is free on every tier, Core included. Rates taper down
-          the tiers to zero at Ultra, however the tier was reached, except the
-          credit purchase fee, which starts the same on every tier.
+          negative. Holding a card and a balance is free on every tier, Core
+          included. Card Payments, below, is charged on every card purchase.
+          Credit Purchases gives those paid with Credit their own rates while it
+          is on; while it is off they pay Card Payments. Rates taper down the
+          tiers to zero at Ultra, however the tier was reached; the two card
+          purchase fees are the same on Core and Prime.
         </p>
       </div>
 

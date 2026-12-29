@@ -161,8 +161,10 @@ export const PRODUCT_FEES_DEFAULTS: ProductFeesConfig = {
   offRamp: { ...DEFAULT_RATES },
   bankDeposit: { ...DEFAULT_RATES },
   transfi: { ...DEFAULT_RATES },
-  // On by default and the same on every tier, unlike the rest.
-  creditSpend: { enabled: true, tier1: 0.005, tier2: 0.005, tier3: 0.005 },
+  // The two card purchase fees: the same on Core and Prime, free on Ultra. Only the Credit one is on
+  // by default.
+  cardSpend: { enabled: false, tier1: 0.005, tier2: 0.005, tier3: 0 },
+  creditSpend: { enabled: true, tier1: 0.005, tier2: 0.005, tier3: 0 },
   // $10 is the number the product shipped on, and the same number the savings
   // gate this replaced asked applicants to hold.
   rainCardOnboarding: { enabled: false, amountUsd: 10, countryOverrides: {} },
@@ -404,6 +406,7 @@ export function withConfigDefaults(
         ...fees?.bankDeposit,
       },
       transfi: { ...PRODUCT_FEES_DEFAULTS.transfi, ...fees?.transfi },
+      cardSpend: { ...PRODUCT_FEES_DEFAULTS.cardSpend, ...fees?.cardSpend },
       creditSpend: {
         ...PRODUCT_FEES_DEFAULTS.creditSpend,
         ...fees?.creditSpend,
