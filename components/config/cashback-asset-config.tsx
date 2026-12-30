@@ -1241,7 +1241,8 @@ function OwedCard({
   const short = needs.usdcShort === true;
   const fromBalance = owed.assets.some((row) => row.payFromBalance);
   const walletTokens = owed.wallet.tokens ?? [];
-  // Rewards in a token their asset no longer pays (FUSE once it pays soFUSE).
+  // Rewards in a token their asset no longer pays (FUSE once it pays soFUSE,
+  // or soFUSE once it pays FUSE again).
   const unconverted = owed.assets.filter((row) => row.paidNowAs);
   // The last column also carries the convert note of a retired token's rows.
   const showPaidFrom = fromBalance || unconverted.length > 0;
@@ -1496,9 +1497,10 @@ function OwedCard({
 }
 
 /**
- * Convert rewards owed in a token their asset no longer pays (FUSE) to the
- * one it pays now (soFUSE), at the vault's rate: what the server would move,
- * then Confirm. Ready rewards are converted by amount, waiting ones by token;
+ * Convert rewards owed in a token their asset no longer pays to the one it
+ * pays now, at the vault's rate, either way: FUSE into soFUSE, or soFUSE back
+ * into FUSE once FUSE pays FUSE again. What the server would move, then
+ * Confirm. Ready rewards are converted by amount, waiting ones by token;
  * those being claimed are left for the next one.
  */
 function ConversionDialog({
@@ -1598,7 +1600,7 @@ function ConversionDialog({
               value={reason}
               onChange={(event) => setReason(event.target.value)}
               maxLength={500}
-              placeholder="e.g. FUSE cashback now pays soFUSE"
+              placeholder="e.g. FUSE cashback pays FUSE again"
               disabled={mutation.isPending}
             />
             <p className="text-muted-foreground text-xs">
@@ -1724,7 +1726,11 @@ function ConversionPlan({ plan }: { plan: CashbackAssetConversionPreview }) {
             ],
             [
               "Rate now",
-              `1 ${group.toToken} = ${formatCashbackAssetTokenAmount(group.rate)} ${group.fromToken}`,
+              // The rate is the token per share: the share is `fromToken`
+              // on the way back, `toToken` on the way in.
+              group.direction === "to_principal"
+                ? `1 ${group.fromToken} = ${formatCashbackAssetTokenAmount(group.rate)} ${group.toToken}`
+                : `1 ${group.toToken} = ${formatCashbackAssetTokenAmount(group.rate)} ${group.fromToken}`,
             ],
             [
               "Ready to claim",

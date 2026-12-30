@@ -3267,6 +3267,166 @@ export interface CashbackBandsUserView {
    * Absent from servers that predate it.
    */
   purchaseLimit?: CashbackPurchaseLimitUserView | null;
+  /**
+   * Postponed terms: the previous terms a rule keeps them on, per tier, and
+   * whether the tier they hold now is one of them (then the figures above
+   * are those terms). Null when none; absent from older servers.
+   */
+  postponedTerms?: CashbackPostponedTermsUserView | null;
+}
+
+/** A member's postponed terms, on the user page. */
+export interface CashbackPostponedTermsUserView {
+  /** Whether the tier they hold now is covered. */
+  activeNow: boolean;
+  /** Until when, at the tier they hold now (ISO); null when not covered. */
+  until: string | null;
+  tiers: Array<{
+    tier: CashbackBandsTier;
+    until: string;
+    ruleId: string | null;
+  }>;
+  /** The previous terms at the tier they hold now (fractions). */
+  previous: {
+    fullRate: number;
+    limitUsd: number;
+    baseRate: number;
+    cardPaymentFeeRate: number;
+  };
+}
+
+// --- Postponed terms (cashback bands + card payment fee) ---------------------
+
+/** The bands' rates and limits (fractions and dollars). */
+export interface TermsBandSettings {
+  tier1Rate: number;
+  tier2Rate: number;
+  tier3Rate: number;
+  baseRate: number;
+  tier1LimitUsd: number;
+  tier2LimitUsd: number;
+  tier3LimitUsd: number;
+}
+
+/** The card payment fee: its switch and each tier's rate (fractions). */
+export interface TermsCardPaymentFee {
+  enabled: boolean;
+  tier1: number;
+  tier2: number;
+  tier3: number;
+}
+
+export type PreviousTermsSource = "admin" | "first-rule" | "terms-change";
+
+/** The previous terms (or today's, unsaved: no savedAt). */
+export interface PreviousTermsView {
+  band: TermsBandSettings;
+  cardPaymentFee: TermsCardPaymentFee;
+  savedAt: string | null;
+  savedBy: string | null;
+  source: PreviousTermsSource | null;
+}
+
+export type PostponementKind = "users" | "referrals";
+export type PostponementRoute = "subscription" | "lock" | "balance";
+
+/** A rule as the dashboard lists it. */
+export interface TermsPostponementRule {
+  id: string;
+  kind: PostponementKind;
+  userCount: number;
+  referrer: { userId: string; username: string | null } | null;
+  includeReferrer: boolean;
+  tiers: CashbackBandsTier[];
+  hadTierBefore: string | null;
+  hadTierRoutes: PostponementRoute[];
+  until: string;
+  note: string;
+  status: "active" | "removed" | "ended";
+  createdAt: string;
+  createdBy: string;
+  removedAt: string | null;
+  removedBy: string | null;
+  matchedCount: number;
+  matchedAt: string | null;
+  confirmation: string;
+}
+
+export interface TermsPostponementOverview {
+  previous: PreviousTermsView | null;
+  current: { band: TermsBandSettings; cardPaymentFee: TermsCardPaymentFee };
+  differs: boolean;
+  rules: TermsPostponementRule[];
+  postponedMembers: number;
+  /**
+   * After a change only: false when it was saved but its admin audit log
+   * entry could not be written.
+   */
+  audited?: boolean;
+}
+
+/** A rule as typed in the form. */
+export interface TermsPostponementInput {
+  kind: PostponementKind;
+  identifiers?: string;
+  referrer?: string;
+  includeReferrer?: boolean;
+  tiers: Array<1 | 2 | 3>;
+  hadTierBefore?: string | null;
+  hadTierRoutes?: PostponementRoute[];
+  until: string;
+  note?: string;
+}
+
+export interface TermsPostponementPreviewMember {
+  userId: string;
+  username: string | null;
+  tier: CashbackBandsTier | null;
+  coveredNow: boolean;
+  until: string;
+  excluded?: string;
+}
+
+export interface TermsPostponementPreview {
+  rule: {
+    kind: PostponementKind;
+    referrer: { userId: string; username: string | null } | null;
+    includeReferrer: boolean;
+    tiers: CashbackBandsTier[];
+    hadTierBefore: string | null;
+    hadTierRoutes: PostponementRoute[];
+    until: string;
+    note: string;
+  };
+  matchedCount: number;
+  byTier: Record<CashbackBandsTier, number>;
+  coveredNowCount: number;
+  excludedCount: number;
+  notFound: string[];
+  members: TermsPostponementPreviewMember[];
+  savesPreviousTerms: boolean;
+  previousTerms: PreviousTermsView;
+  warnings: string[];
+  confirmation: string;
+}
+
+export interface TermsPostponementRemovePreview {
+  rule: TermsPostponementRule;
+  membersReturning: number;
+  confirmation: string;
+}
+
+export interface PreviousTermsPreview {
+  stored: PreviousTermsView | null;
+  proposed: PreviousTermsView;
+  changes: Array<{
+    field: string;
+    from: number | boolean;
+    to: number | boolean;
+  }>;
+  postponedMembers: number;
+  warnings: string[];
+  confirmation: string;
 }
 
 // --- Cashback asset (T-505) -------------------------------------------------
@@ -3709,7 +3869,11 @@ export interface CashbackAssetOwedAsset {
    * the shares are minted from (FUSE), what the wallet holds of it and the
    * shares that would mint now. Null unreadable; absent otherwise.
    */
-  walletUnderlying?: { symbol: string; balance: string; asShares: string } | null;
+  walletUnderlying?: {
+    symbol: string;
+    balance: string;
+    asShares: string;
+  } | null;
   /**
    * Set on rewards still in a token their asset no longer pays: the one it
    * pays now. Not claimable until converted (or the token is named back).
@@ -3736,8 +3900,15 @@ export interface CashbackAssetWalletToken {
 }
 
 /**
+ * Which way owed rewards move at a vault's rate: `to_vault` into its shares
+ * (FUSE to soFUSE), `to_principal` back into the token it mints from (soFUSE
+ * to FUSE, once FUSE pays FUSE again).
+ */
+export type CashbackAssetConversionDirection = "to_vault" | "to_principal";
+
+/**
  * What converting rewards owed in a token their asset no longer pays to the
- * one it pays now (FUSE to soFUSE) would do, shown before Confirm.
+ * one it pays now (FUSE to soFUSE, or back) would do, shown before Confirm.
  */
 export interface CashbackAssetConversionPreview {
   groups: {
@@ -3745,10 +3916,20 @@ export interface CashbackAssetConversionPreview {
     label: string;
     fromToken: string;
     toToken: string;
-    /** How much `fromToken` one `toToken` is worth at the vault's rate now. */
+    /** Absent from servers before the way back: always `to_vault` there. */
+    direction?: CashbackAssetConversionDirection;
+    /**
+     * The vault's rate now: how much of the token it mints from one share is
+     * worth (FUSE per soFUSE), whichever way the rewards move.
+     */
     rate: string;
     users: number;
-    claimable: { rows: number; fromAmount: string; toAmount: string; usd: number };
+    claimable: {
+      rows: number;
+      fromAmount: string;
+      toAmount: string;
+      usd: number;
+    };
     pending: { rows: number; usd: number };
     /** Held by a claim now, so not converted this time. */
     claiming: number;
@@ -4300,7 +4481,12 @@ export interface CardCountryExceptionState {
 }
 
 export type CardCountryExceptionChange =
-  | { action: "grant"; countryCode: string; durationDays: number; reason: string }
+  | {
+      action: "grant";
+      countryCode: string;
+      durationDays: number;
+      reason: string;
+    }
   | { action: "revoke"; grantId: string; reason: string };
 
 /** What clearing a card error answers with. */
@@ -7493,8 +7679,7 @@ export interface DormantCardCancelSettingsPreview {
   previewToken: string;
 }
 
-export interface DormantCardCancelSettingsSaved
-  extends DormantCardCancelOverview {
+export interface DormantCardCancelSettingsSaved extends DormantCardCancelOverview {
   auditRecorded: boolean;
   warning: string | null;
 }

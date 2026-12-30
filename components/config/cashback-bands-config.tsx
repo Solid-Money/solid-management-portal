@@ -115,6 +115,7 @@ import {
   utcInputToIso,
 } from "@/lib/referral-v4";
 import { navigateTo } from "@/lib/section-navigation";
+import { TERMS_POSTPONEMENT_OVERVIEW_KEY } from "@/lib/terms-postponement";
 import { cn, formatDateTime, formatNumber, formatUsd } from "@/lib/utils";
 import type {
   CashbackBandsAudience,
@@ -138,7 +139,10 @@ function figure(
   return typeof value === "number" && Number.isFinite(value) ? (
     format(value)
   ) : (
-    <span className="font-normal text-gray-400" title="Could not be read just now">
+    <span
+      className="font-normal text-gray-400"
+      title="Could not be read just now"
+    >
       Unavailable
     </span>
   );
@@ -401,8 +405,8 @@ export default function CashbackBandsConfigSection() {
           {overview.isError && !overview.isFetching && (
             <div className="flex flex-wrap items-center gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
               <AlertTriangle className="h-4 w-4 shrink-0" />
-              The bands could not be refreshed; showing the last loaded
-              settings and status.
+              The bands could not be refreshed; showing the last loaded settings
+              and status.
               <Button
                 size="sm"
                 variant="outline"
@@ -428,6 +432,11 @@ export default function CashbackBandsConfigSection() {
                 .cancelQueries({ queryKey: CASHBACK_BANDS_OVERVIEW_KEY })
                 .then(() => {
                   queryClient.setQueryData(CASHBACK_BANDS_OVERVIEW_KEY, next);
+                  // Today's terms changed: the postponed terms section
+                  // compares against them.
+                  void queryClient.invalidateQueries({
+                    queryKey: TERMS_POSTPONEMENT_OVERVIEW_KEY,
+                  });
                   // Drop what the save covered; keep edits made while the
                   // preview was open, which were not part of it.
                   setEdits((prev) =>
@@ -592,7 +601,9 @@ function CashbackBandsBody({
           {saved.audience === "everyone" ? "Released to everyone" : "Team only"}
         </Badge>
         {saved.startsAt && (
-          <Badge variant="info">Purchases from {formatUtc(saved.startsAt)}</Badge>
+          <Badge variant="info">
+            Purchases from {formatUtc(saved.startsAt)}
+          </Badge>
         )}
         {limitSupported && (
           <Badge
@@ -688,12 +699,14 @@ function CashbackBandsBody({
               <p>
                 {releases.includes("audience") ? (
                   <>
-                    <strong>Saving this puts every cardholder on the bands.</strong>{" "}
+                    <strong>
+                      Saving this puts every cardholder on the bands.
+                    </strong>{" "}
                     {startsAtIso
                       ? `From ${formatUtc(startsAtIso)}`
                       : "Once saved"}
-                    , their purchases earn on the bands instead of being held
-                    to the monthly caps — not only tagged team members
+                    , their purchases earn on the bands instead of being held to
+                    the monthly caps — not only tagged team members
                     {keepsMembersOnCaps(proposed)
                       ? " — except those kept on the caps below"
                       : ""}
@@ -756,9 +769,9 @@ function CashbackBandsBody({
                   </>
                 ) : (
                   <>
-                    <strong>The audience is everyone.</strong> Turning the
-                    bands on puts every cardholder on them, not only tagged
-                    team members.
+                    <strong>The audience is everyone.</strong> Turning the bands
+                    on puts every cardholder on them, not only tagged team
+                    members.
                   </>
                 )}
               </p>
@@ -783,39 +796,41 @@ function CashbackBandsBody({
               />
             </div>
             <TierGrid>
-              {CASHBACK_BANDS_TIERS.map(({ tier, key, rateField, limitField }) => {
-                const label = CASHBACK_BANDS_TIER_LABELS[tier];
-                const limit = errors[limitField]
-                  ? null
-                  : Number(form[limitField]);
-                return (
-                  <TierCard key={key} tier={key.replace("tier", "Tier ")}>
-                    <NumberField
-                      field={rateField}
-                      value={form[rateField]}
-                      onChange={(value) => set(rateField, value)}
-                      onBlur={() => settle(rateField)}
-                      error={errors[rateField]}
-                      suffix="%"
-                      help={`What ${label} earns inside its band.`}
-                    />
-                    <NumberField
-                      field={limitField}
-                      value={form[limitField]}
-                      onChange={(value) => set(limitField, value)}
-                      onBlur={() => settle(limitField)}
-                      error={errors[limitField]}
-                      suffix="USD"
-                      help={`${label} earns ${rateText(
-                        rateField,
-                        "its band rate",
-                      )} on the first ${
-                        limit === null ? "part" : formatBandUsd(limit)
-                      } of eligible spend each month, then ${baseText}.`}
-                    />
-                  </TierCard>
-                );
-              })}
+              {CASHBACK_BANDS_TIERS.map(
+                ({ tier, key, rateField, limitField }) => {
+                  const label = CASHBACK_BANDS_TIER_LABELS[tier];
+                  const limit = errors[limitField]
+                    ? null
+                    : Number(form[limitField]);
+                  return (
+                    <TierCard key={key} tier={key.replace("tier", "Tier ")}>
+                      <NumberField
+                        field={rateField}
+                        value={form[rateField]}
+                        onChange={(value) => set(rateField, value)}
+                        onBlur={() => settle(rateField)}
+                        error={errors[rateField]}
+                        suffix="%"
+                        help={`What ${label} earns inside its band.`}
+                      />
+                      <NumberField
+                        field={limitField}
+                        value={form[limitField]}
+                        onChange={(value) => set(limitField, value)}
+                        onBlur={() => settle(limitField)}
+                        error={errors[limitField]}
+                        suffix="USD"
+                        help={`${label} earns ${rateText(
+                          rateField,
+                          "its band rate",
+                        )} on the first ${
+                          limit === null ? "part" : formatBandUsd(limit)
+                        } of eligible spend each month, then ${baseText}.`}
+                      />
+                    </TierCard>
+                  );
+                },
+              )}
             </TierGrid>
           </div>
         </Group>
@@ -1013,10 +1028,9 @@ function CashbackBandsBody({
                           : "Once saved"}
                         , the limit reaches every cardholder, not only tagged
                         team members: only the first part of each purchase
-                        earns.{" "}
-                        {describePurchaseLimitExceptions(proposed)}{" "}
-                        Announce it ahead, and update the help center, Solid
-                        AI and the app copy at the same time. The preview shows
+                        earns. {describePurchaseLimitExceptions(proposed)}{" "}
+                        Announce it ahead, and update the help center, Solid AI
+                        and the app copy at the same time. The preview shows
                         what it would have saved last month.
                         {limitReleases.includes("exemption") && (
                           <>
@@ -1046,8 +1060,7 @@ function CashbackBandsBody({
                               ? "moved to a time already passed"
                               : "cleared"}
                             : every cardholder&apos;s purchases from now on are
-                            limited.{" "}
-                            {describePurchaseLimitExceptions(proposed)}
+                            limited. {describePurchaseLimitExceptions(proposed)}
                           </>
                         )}
                         {limitReleases.includes("exemption") && (
@@ -1475,8 +1488,8 @@ function ConfigPreviewDialog({
                 {preview.proposed.startsAt
                   ? `From ${formatUtc(preview.proposed.startsAt)}`
                   : "From now on"}
-                , their purchases earn on the bands instead of being held to
-                the monthly caps — not only tagged team members
+                , their purchases earn on the bands instead of being held to the
+                monthly caps — not only tagged team members
                 {keepsMembersOnCaps(preview.proposed)
                   ? " — except those kept on the caps"
                   : ""}
@@ -1546,8 +1559,8 @@ function ConfigPreviewDialog({
                 , the limit reaches every cardholder, not only tagged team
                 members: only the first{" "}
                 {formatBandUsd(preview.proposed.purchaseLimitUsd)} of each
-                purchase ({formatLimitEur(preview.proposed.purchaseLimitEur)}{" "}
-                on a euro card) earns cashback.{" "}
+                purchase ({formatLimitEur(preview.proposed.purchaseLimitEur)} on
+                a euro card) earns cashback.{" "}
                 {describePurchaseLimitExceptions(preview.proposed)} Make sure
                 members were told, and the help center, Solid AI and the app
                 copy say so.
@@ -1575,10 +1588,7 @@ function ConfigPreviewDialog({
                     ? "This narrows the exemption of paid members."
                     : "This ends the exemption of paid members."}
                 </strong>{" "}
-                {describeExemptionRelease(
-                  preview.proposed,
-                  new Date(saveAt),
-                )}
+                {describeExemptionRelease(preview.proposed, new Date(saveAt))}
               </p>
             )}
             <div className="flex items-center gap-2">
@@ -1627,7 +1637,8 @@ function ConfigPreviewDialog({
                 preview.changes.map((change) => (
                   <TableRow key={change.field}>
                     <TableCell className="font-medium">
-                      {CASHBACK_BANDS_FIELD_LABELS[change.field] ?? change.field}
+                      {CASHBACK_BANDS_FIELD_LABELS[change.field] ??
+                        change.field}
                     </TableCell>
                     <TableCell className="text-gray-500">
                       {formatCashbackBandsValue(change.field, change.from)}
@@ -1661,8 +1672,7 @@ function ConfigPreviewDialog({
               {impact.estimatedTierUsers === 1
                 ? "cardholder's tier"
                 : "cardholders' tiers"}{" "}
-              that month had to be estimated, so their figures are
-              approximate.
+              that month had to be estimated, so their figures are approximate.
             </p>
           )}
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-md border border-gray-100 bg-gray-50 p-3 md:grid-cols-4">
@@ -1690,14 +1700,8 @@ function ConfigPreviewDialog({
               }
             />
             <Stat label="Over their band" value={count(impact.usersOverBand)} />
-            <Stat
-              label="Earning less"
-              value={count(impact.usersEarningLess)}
-            />
-            <Stat
-              label="Earning more"
-              value={count(impact.usersEarningMore)}
-            />
+            <Stat label="Earning less" value={count(impact.usersEarningLess)} />
+            <Stat label="Earning more" value={count(impact.usersEarningMore)} />
           </dl>
           {impact.byTier.length > 0 && (
             <div className="mt-3 overflow-x-auto rounded-md border">
@@ -1766,11 +1770,10 @@ function ConfigPreviewDialog({
                 <p className="mb-3 text-xs text-gray-600">
                   The same purchases with only the first{" "}
                   {formatBandUsd(limitImpact.limitUsd)} (
-                  {formatLimitEur(limitImpact.limitEur)} on a euro card) of
-                  each purchase earning, as the{" "}
-                  {hasChanges ? "proposed" : "saved"}{" "}
-                  settings limit them. Paid members who would be exempt are
-                  not left out, so the saving is the most it could be.
+                  {formatLimitEur(limitImpact.limitEur)} on a euro card) of each
+                  purchase earning, as the {hasChanges ? "proposed" : "saved"}{" "}
+                  settings limit them. Paid members who would be exempt are not
+                  left out, so the saving is the most it could be.
                 </p>
                 <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-md border border-gray-100 bg-gray-50 p-3 md:grid-cols-4">
                   <Stat
@@ -1807,8 +1810,8 @@ function ConfigPreviewDialog({
               </>
             ) : (
               <p className="text-xs text-gray-600">
-                The limit is off in these settings: every purchase earns on
-                the whole of it.
+                The limit is off in these settings: every purchase earns on the
+                whole of it.
               </p>
             )}
           </div>
