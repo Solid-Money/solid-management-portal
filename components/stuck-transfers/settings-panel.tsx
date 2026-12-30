@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 
+import { useSettingsReview } from "@/components/settings-review/settings-review-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -13,6 +14,7 @@ import {
   settingsChanges,
   updateStuckTransfersSettings,
 } from "@/lib/stuck-transfers";
+import { settingChanges as changesToReview } from "@/lib/setting-changes";
 import { formatUsd } from "@/lib/utils";
 import type { StuckTransfersSettingKey } from "@/types/stuck-transfers";
 
@@ -25,6 +27,7 @@ type Draft = Partial<Record<StuckTransfersSettingKey, string | boolean>>;
  */
 export default function SettingsPanel({ canOperate }: { canOperate: boolean }) {
   const queryClient = useQueryClient();
+  const review = useSettingsReview();
   const { data, isLoading, error } = useQuery({
     queryKey: ["stuck-transfers", "settings"],
     queryFn: getStuckTransfersSettings,
@@ -50,6 +53,20 @@ export default function SettingsPanel({ canOperate }: { canOperate: boolean }) {
       toast.success("Saved. Applies to the next preview.");
     },
   });
+
+  const reviewAndSave = async () => {
+    const edited = (data?.fields ?? []).filter((field) => field.key in changes);
+    const confirmed = await review({
+      title: "Payout limits",
+      changes: changesToReview(
+        Object.fromEntries(edited.map((field) => [field.key, field.value])),
+        changes,
+        { labels: Object.fromEntries(edited.map((field) => [field.key, field.label])) },
+      ),
+      note: "Applies to the next preview.",
+    });
+    if (confirmed) save.mutate();
+  };
 
   if (isLoading) {
     return (
@@ -137,7 +154,7 @@ export default function SettingsPanel({ canOperate }: { canOperate: boolean }) {
       </div>
       {canOperate && (
         <div className="flex gap-2">
-          <Button disabled={!dirty || invalid || save.isPending} onClick={() => save.mutate()}>
+          <Button disabled={!dirty || invalid || save.isPending} onClick={() => void reviewAndSave()}>
             {save.isPending && <Loader2 className="size-4 animate-spin" />}
             Save changes
           </Button>

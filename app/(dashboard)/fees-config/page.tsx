@@ -148,12 +148,12 @@ export default function FeesConfigPage() {
           ...overrides,
         },
         "productFees",
-        field,
+        { field },
       );
     } finally {
       // The top-up fee section reads the program's minimum charge and switch
       // from its own query, which this save does not refresh. After every
-      // attempt, since saveSection does not say whether it saved. An unsaved
+      // attempt, as a failed save may still have been stored. An unsaved
       // top-up draft survives: that editor remounts only when the top-up's own
       // settings change, and this save never sends them.
       void queryClient.invalidateQueries({

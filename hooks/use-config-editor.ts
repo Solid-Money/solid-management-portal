@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { useAuth } from "@/components/auth-provider";
+import { useSettingsReview } from "@/components/settings-review/settings-review-provider";
 import api from "@/lib/api";
+import { configSectionChanges } from "@/lib/config-changes";
 import { ALL_HOLDING_POINTS_VAULTS } from "@/lib/holding-points";
 import {
   FullRewardsConfig,
@@ -446,6 +448,24 @@ export function withConfigDefaults(
   };
 }
 
+export interface SaveSectionOptions {
+  /**
+   * The nested field that was actually published. Omit to re-baseline the
+   * whole section; pass one when several fields share an endpoint, so the
+   * others' Save buttons keep reflecting their own unsaved edits.
+   */
+  field?: string;
+  /**
+   * The section as the save published it, when that differs from the draft
+   * (trimmed text, numbers parsed): both the draft and the pristine copy take
+   * it, so later checks compare against what is actually stored. Whole
+   * sections only; ignored with `field`.
+   */
+  published?: unknown;
+  /** The page has already shown these changes and had them confirmed. */
+  reviewed?: boolean;
+}
+
 export interface ConfigEditor {
   config: FullRewardsConfig | null;
   /**
@@ -485,25 +505,18 @@ export interface ConfigEditor {
     isPercentage?: boolean,
   ) => void;
   setConfig: React.Dispatch<React.SetStateAction<FullRewardsConfig | null>>;
+  /**
+   * Shows what the save changes, saves once the admin confirms, and answers
+   * whether it was saved: false when they cancelled, nothing differed, or the
+   * save failed (already said in a toast).
+   */
   saveSection: (
     section: string,
     endpoint: string,
     data: Record<string, unknown>,
     configKey: keyof FullRewardsConfig,
-    /**
-     * The nested field that was actually published. Omit to re-baseline the
-     * whole section; pass one when several fields share an endpoint, so the
-     * others' Save buttons keep reflecting their own unsaved edits.
-     */
-    field?: string,
-    /**
-     * The section as the save published it, when that differs from the draft
-     * (trimmed text, numbers parsed): both the draft and the pristine copy take
-     * it, so later checks compare against what is actually stored. Whole
-     * sections only; ignored with `field`.
-     */
-    published?: unknown,
-  ) => Promise<void>;
+    options?: SaveSectionOptions,
+  ) => Promise<boolean>;
   clearCache: () => Promise<void>;
   refetch: () => Promise<void>;
 }
@@ -519,6 +532,7 @@ export interface ConfigEditor {
  */
 export function useConfigEditor(): ConfigEditor {
   const { user } = useAuth();
+  const review = useSettingsReview();
   const [config, setConfig] = useState<FullRewardsConfig | null>(null);
   const [originalConfig, setOriginalConfig] =
     useState<FullRewardsConfig | null>(null);
@@ -649,9 +663,21 @@ export function useConfigEditor(): ConfigEditor {
       endpoint: string,
       data: Record<string, unknown>,
       configKey: keyof FullRewardsConfig,
-      field?: string,
-      published?: unknown,
+      { field, published, reviewed = false }: SaveSectionOptions = {},
     ) => {
+      if (!reviewed) {
+        const changes = configSectionChanges(
+          configKey,
+          originalConfig?.[configKey],
+          published !== undefined && !field ? published : config?.[configKey],
+          field,
+        );
+        if (changes.length === 0) {
+          toast.info("Nothing to save.");
+          return false;
+        }
+        if (!(await review({ title: section, changes }))) return false;
+      }
       try {
         setSaving(true);
         await api.patch(`/admin/v1/rewards-config/${endpoint}`, data);
@@ -702,14 +728,16 @@ export function useConfigEditor(): ConfigEditor {
               : prev,
           );
         }
+        return true;
       } catch (error) {
         console.error(`Failed to save ${section} config:`, error);
         toast.error(`Failed to save ${section} configuration`);
+        return false;
       } finally {
         setSaving(false);
       }
     },
-    [config],
+    [config, originalConfig, review],
   );
 
   const clearCache = useCallback(async () => {

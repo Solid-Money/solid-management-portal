@@ -15,6 +15,7 @@ import {
 } from "@/components/config/config-fields";
 import PointsSeasonRunPanel from "@/components/config/points-season-runs";
 import { NotAvailableYet } from "@/components/referral-v4/not-available";
+import { ChangeList } from "@/components/settings-review/change-list";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,6 +29,7 @@ import {
 import type { ConfigEditor } from "@/hooks/use-config-editor";
 import { useMinuteClock } from "@/hooks/use-minute-clock";
 import { POINTS_SEASON_KEYS } from "@/hooks/use-points-season";
+import { configSectionChanges } from "@/lib/config-changes";
 import {
   BONUSES,
   POINTS_PROGRAM_NUMBER_BOUNDS,
@@ -142,7 +144,8 @@ export default function PointsProgramConfigSection({
     ((program.startAt || null) !== (saved.startAt || null) ||
       (program.endAt || null) !== (saved.endAt || null));
 
-  const save = async () => {
+  // `reviewed` once the dialog below has shown what changes.
+  const save = async (reviewed = false) => {
     if (!program) return;
     setConfirmOpen(false);
     // The baseline takes the program as published (trimmed id and name,
@@ -153,8 +156,7 @@ export default function PointsProgramConfigSection({
       "points-program",
       payload as unknown as Record<string, unknown>,
       "pointsProgram",
-      undefined,
-      payload,
+      { published: payload, reviewed },
     );
     // Live / scheduled and the first balance day follow the saved program.
     void queryClient.invalidateQueries({ queryKey: POINTS_SEASON_KEYS.status });
@@ -588,6 +590,15 @@ export default function PointsProgramConfigSection({
                   )}
                 </ul>
               )}
+              <div className="max-h-[40vh] overflow-y-auto">
+                <ChangeList
+                  changes={configSectionChanges(
+                    "pointsProgram",
+                    saved,
+                    pointsProgramPayload(program),
+                  )}
+                />
+              </div>
               <DialogFooter>
                 <Button
                   variant="outline"
@@ -597,7 +608,7 @@ export default function PointsProgramConfigSection({
                   Cancel
                 </Button>
                 <Button
-                  onClick={() => void save()}
+                  onClick={() => void save(true)}
                   disabled={saving}
                   className="cursor-pointer"
                 >

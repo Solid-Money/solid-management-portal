@@ -3,9 +3,15 @@
 import { useState } from "react";
 import { AlertTriangle, Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
+import { useSettingsReview } from "@/components/settings-review/settings-review-provider";
 import { useCostsConfig, useUpdateCostsConfig } from "@/hooks/use-analytics";
 import { COST_INPUT_FIELDS, type CostsConfig } from "@/types/analytics";
+import { settingChanges } from "@/lib/setting-changes";
 import { cn, formatDateTime } from "@/lib/utils";
+
+const COST_LABELS = Object.fromEntries(
+  COST_INPUT_FIELDS.map((field) => [field.key, field.label]),
+);
 
 /**
  * The cost inputs behind every unit-economics number.
@@ -19,6 +25,7 @@ import { cn, formatDateTime } from "@/lib/utils";
 export default function CostsConfigPage() {
   const { data, isLoading, error } = useCostsConfig();
   const update = useUpdateCostsConfig();
+  const review = useSettingsReview();
 
   /**
    * Only the fields the operator has actually edited.
@@ -33,19 +40,21 @@ export default function CostsConfigPage() {
   const isPercent = (key: keyof CostsConfig) =>
     COST_INPUT_FIELDS.find((field) => field.key === key)?.unit === "percent";
 
+  // Rates are stored as fractions and shown as percentages; rounded so 0.5%
+  // reads as 0.5 rather than 0.49999999999999994.
+  const shown = (key: keyof CostsConfig, stored: number): string =>
+    isPercent(key)
+      ? String(Number((stored * 100).toPrecision(12)))
+      : String(stored);
+
   const displayed = (key: keyof CostsConfig): string => {
     const edited = edits[key];
     if (edited !== undefined) return edited;
     const saved = data?.config[key];
-    if (saved == null) return "";
-    // Rates are stored as fractions and shown as percentages; rounded so 0.5%
-    // reads as 0.5 rather than 0.49999999999999994.
-    return isPercent(key)
-      ? String(Number((saved * 100).toPrecision(12)))
-      : String(saved);
+    return saved == null ? "" : shown(key, saved);
   };
 
-  const save = () => {
+  const save = async () => {
     const changes: Partial<CostsConfig> = {};
 
     for (const field of COST_INPUT_FIELDS) {
@@ -76,6 +85,26 @@ export default function CostsConfigPage() {
       toast.info("Nothing to save.");
       return;
     }
+
+    const saved = Object.fromEntries(
+      Object.keys(changes).map((key) => [
+        key,
+        data?.config[key as keyof CostsConfig],
+      ]),
+    );
+    const confirmed = await review({
+      title: "Cost inputs",
+      changes: settingChanges(saved, changes, {
+        labels: COST_LABELS,
+        format: ([key], value) => {
+          const field = key as keyof CostsConfig;
+          const text = shown(field, value as number);
+          return isPercent(field) ? `${text}%` : `$${text}`;
+        },
+      }),
+      note: "Every margin and payback number is worked out from these.",
+    });
+    if (!confirmed) return;
 
     update.mutate(changes, {
       onSuccess: () => {
@@ -195,7 +224,7 @@ export default function CostsConfigPage() {
         </p>
         <button
           type="button"
-          onClick={save}
+          onClick={() => void save()}
           disabled={update.isPending || isLoading}
           className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
         >

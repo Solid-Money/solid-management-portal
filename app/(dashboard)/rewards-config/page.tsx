@@ -439,8 +439,8 @@ export default function RewardsConfigPage() {
     );
   };
 
-  // Resolves to false when the save is refused, so a caller saving more
-  // stops there instead of going on to show a success.
+  // Resolves to false when the save is refused, cancelled or failed, so a
+  // caller saving more stops there instead of going on to show a success.
   const saveFuseStakingConfig = async (): Promise<boolean> => {
     if (!config) return false;
 
@@ -464,7 +464,7 @@ export default function RewardsConfigPage() {
       }
     }
 
-    await saveSection(
+    return saveSection(
       "FUSE Staking",
       "fuse-staking",
       {
@@ -478,7 +478,6 @@ export default function RewardsConfigPage() {
       },
       "fuseStaking",
     );
-    return true;
   };
 
   /**
@@ -520,8 +519,10 @@ export default function RewardsConfigPage() {
       return;
     }
 
-    // A refused FUSE save stops this one: no success follows a refusal.
+    // A refused FUSE save stops this one: no success follows a refusal. Each
+    // is its own save, so each has its own review.
     if (hasChanges("fuseStaking") && !(await saveFuseStakingConfig())) return;
+    if (!hasChanges("tierMembership")) return;
 
     await saveSection(
       "Tier Membership",
@@ -639,6 +640,8 @@ export default function RewardsConfigPage() {
           config.points.holdingBackfillEarnsReferralRewards,
       },
       "points",
+      // The Review Points Changes dialog comes first.
+      { reviewed: true },
     );
   };
 

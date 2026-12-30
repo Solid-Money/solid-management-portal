@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Settings } from "lucide-react";
 import { toast } from "sonner";
 
+import { useSettingsReview } from "@/components/settings-review/settings-review-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -32,6 +33,7 @@ import {
   TreasurySettingsUpdate,
   updateTreasurySettings,
 } from "@/lib/wallets";
+import { settingChanges } from "@/lib/setting-changes";
 import {
   WalletForecastPreview,
   WalletForecastReading,
@@ -57,6 +59,20 @@ const numericFields = (settings: WalletTreasurySettings) => [
   ...AUTO_REFILL_SETTING_FIELDS,
   ...(hasForecast(settings) ? FORECAST_SETTING_FIELDS : []),
 ];
+
+/** What each setting is called, on its input and in the review before a save. */
+const SETTING_LABELS = {
+  pingOnUrgent: "Mention Mark Smargon on red alerts",
+  autoRefillEnabled: "Auto-refill on",
+  forecastEnabled: "Estimate what payout wallets need",
+  ...(Object.fromEntries(
+    [
+      ...ALERT_SETTING_FIELDS,
+      ...AUTO_REFILL_SETTING_FIELDS,
+      ...FORECAST_SETTING_FIELDS,
+    ].map((field) => [field.key, field.label])
+  ) as Record<NumericSettingKey, string>),
+};
 
 const toDraft = (settings: WalletTreasurySettings): Draft => ({
   pingOnUrgent: settings.pingOnUrgent,
@@ -123,6 +139,7 @@ function changesOf(
  * same values are read on every status read, alert and run.
  */
 export default function TreasurySettings() {
+  const review = useSettingsReview();
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
   const {
@@ -202,6 +219,20 @@ export default function TreasurySettings() {
     // Failures are toasted by the API client with the backend's reason.
   });
 
+  const reviewAndSave = async () => {
+    const saved = Object.fromEntries(
+      Object.keys(changes).map((key) => [
+        key,
+        baseline?.[key as keyof WalletTreasurySettings],
+      ])
+    );
+    const confirmed = await review({
+      title: "Wallet settings",
+      changes: settingChanges(saved, changes, { labels: SETTING_LABELS }),
+    });
+    if (confirmed) save.mutate();
+  };
+
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((current) => (current ? { ...current, [key]: value } : current));
 
@@ -264,7 +295,7 @@ export default function TreasurySettings() {
               ))}
               <SwitchField
                 id="ping-on-urgent"
-                label="Mention Mark Smargon on red alerts"
+                label={SETTING_LABELS.pingOnUrgent}
                 help="Off keeps the alert in the channel without a mention."
                 checked={draft.pingOnUrgent}
                 onChange={(value) => set("pingOnUrgent", value)}
@@ -277,7 +308,7 @@ export default function TreasurySettings() {
               </h3>
               <SwitchField
                 id="auto-refill-enabled"
-                label="Auto-refill on"
+                label={SETTING_LABELS.autoRefillEnabled}
                 help="Off, the Auto-refill button can still show the master wallet but can't preview or send."
                 checked={draft.autoRefillEnabled}
                 onChange={(value) => set("autoRefillEnabled", value)}
@@ -299,7 +330,7 @@ export default function TreasurySettings() {
                 </h3>
                 <SwitchField
                   id="forecast-enabled"
-                  label="Estimate what payout wallets need"
+                  label={SETTING_LABELS.forecastEnabled}
                   help="On, the Cashback Asset Payout Wallet's USDC and FUSE are judged by what users will claim, and the Card Refund Payout Wallet's USDC and EURC by the refunds waiting and the busiest stretch of the last 14 days. Their Refill amounts follow, and so does auto-refill (FUSE is sent by hand). Off, they are judged by their full amounts alone."
                   checked={draft.forecastEnabled}
                   onChange={(value) => set("forecastEnabled", value)}
@@ -344,7 +375,7 @@ export default function TreasurySettings() {
             </p>
           )}
           <Button
-            onClick={() => save.mutate()}
+            onClick={() => void reviewAndSave()}
             disabled={
               !changed || Boolean(error) || !previewed || save.isPending
             }

@@ -15,6 +15,7 @@ import {
   ToggleField,
 } from "@/components/config/config-fields";
 import { NotAvailableYet } from "@/components/referral-v4/not-available";
+import { ChangeList } from "@/components/settings-review/change-list";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,6 +28,7 @@ import {
 } from "@/components/ui/dialog";
 import type { ConfigEditor } from "@/hooks/use-config-editor";
 import { REFERRAL_V4_KEYS, useReferralV4Access } from "@/hooks/use-referral-v4";
+import { configSectionChanges } from "@/lib/config-changes";
 import {
   REFERRAL_V4_NUMBER_BOUNDS,
   WEEKDAYS,
@@ -370,7 +372,8 @@ export default function ReferralV4ConfigSection({
     (v4.monthTwoToDays as unknown) !== "" &&
     Number(v4.monthTwoToDays) <= Number(v4.monthTwoFromDays);
 
-  const save = async () => {
+  // `reviewed` once the dialog below has shown what changes.
+  const save = async (reviewed = false) => {
     if (!v4) return;
     setConfirmOpen(false);
 
@@ -389,6 +392,7 @@ export default function ReferralV4ConfigSection({
         excludedCountries: v4.excludedCountries,
       },
       "referralV4",
+      { reviewed },
     );
     // Boosts, review and analytics read the saved schedule and limits.
     void queryClient.invalidateQueries({ queryKey: REFERRAL_V4_KEYS.config });
@@ -861,6 +865,11 @@ export default function ReferralV4ConfigSection({
                   </li>
                 )}
               </ul>
+              <div className="max-h-[40vh] overflow-y-auto">
+                <ChangeList
+                  changes={configSectionChanges("referralV4", saved, v4)}
+                />
+              </div>
               <DialogFooter>
                 <Button
                   variant="outline"
@@ -870,7 +879,7 @@ export default function ReferralV4ConfigSection({
                   Cancel
                 </Button>
                 <Button
-                  onClick={() => void save()}
+                  onClick={() => void save(true)}
                   disabled={saving}
                   className="cursor-pointer"
                 >

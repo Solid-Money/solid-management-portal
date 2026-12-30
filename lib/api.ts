@@ -125,6 +125,8 @@ import {
   StartHoldingBackfill,
 } from "@/types";
 
+import type { AuditLogFilterOptions, AuditLogPage } from "@/types/audit-log";
+
 declare module "axios" {
   interface AxiosRequestConfig {
     /**
@@ -1114,6 +1116,14 @@ export const refreshWirexBankAccounts = (userId: string) =>
 /** Every admin action taken on this user, newest first. */
 export const getUserAuditLog = (userId: string) =>
   api.get<{ data: AdminAuditEntry[] }>(`/admin/v1/users/${userId}/audit-log`);
+
+/** One page of everything admins have changed, newest first. */
+export const getAuditLog = (params: Record<string, string>) =>
+  api.get<AuditLogPage>("/admin/v1/audit-log", { params });
+
+/** The admins, actions and areas the audit log can be filtered by. */
+export const getAuditLogFilterOptions = () =>
+  api.get<AuditLogFilterOptions>("/admin/v1/audit-log/filters");
 
 /**
  * Whether this user can get back in on their own, and what is stopping them.
