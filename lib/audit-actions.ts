@@ -680,7 +680,7 @@ const METHOD_LABELS: Record<
   POST: { label: "Submitted", variant: "info" },
 };
 
-/** The badge an entry gets. An action with no label yet shows its raw name. */
+/** The badge an entry gets. An action with no label yet reads as its own name. */
 export function auditActionLabel(entry: AuditedAction): {
   label: string;
   variant: AuditBadgeVariant;
@@ -691,7 +691,7 @@ export function auditActionLabel(entry: AuditedAction): {
   }
   return (
     AUDIT_ACTION_LABELS[entry.action] ?? {
-      label: entry.action,
+      label: humanizeSetting(entry.action),
       variant: "muted",
     }
   );

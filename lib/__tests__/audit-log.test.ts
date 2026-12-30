@@ -112,7 +112,7 @@ describe("portal changes", () => {
 describe("other actions", () => {
   it("keep their own label, or their raw name until they have one", () => {
     expect(auditActionLabel({ action: "card_frozen" }).label).toBe("Card frozen");
-    expect(auditActionLabel({ action: "new_thing" }).label).toBe("new_thing");
+    expect(auditActionLabel({ action: "new_thing" }).label).toBe("New thing");
     expect(auditActionName("portal_change")).toBe("Portal change");
     expect(auditActionName("new_thing")).toBe("New thing");
   });
