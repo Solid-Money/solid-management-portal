@@ -5,6 +5,7 @@ import {
   describeCardSplitNotice,
   describeSplit,
   formatUsd,
+  valueAfterClearing,
 } from "@/lib/card-split-notice";
 import type { CardSplitNoticeResolved, CardSplitNoticeSetting } from "@/types";
 
@@ -128,5 +129,58 @@ describe("wording", () => {
     );
     expect(describeSplit(null)).toBe("Not shown");
     expect(formatUsd(1234.5)).toBe("$1,234.50");
+  });
+});
+
+describe("valueAfterClearing", () => {
+  const enabled = (overrides: Partial<CardSplitNoticeSetting>) =>
+    setting("CARD_SPLIT_NOTICE_ENABLED", {
+      kind: "boolean",
+      source: "database",
+      stored: "false",
+      ...overrides,
+    });
+  const minUsd = (overrides: Partial<CardSplitNoticeSetting>) =>
+    setting("CARD_SPLIT_NOTICE_MIN_USD", {
+      min: 0,
+      max: 1000,
+      source: "database",
+      stored: "25",
+      ...overrides,
+    });
+
+  it("shows the environment's value, not the stored one being cleared", () => {
+    expect(
+      valueAfterClearing(
+        enabled({ environment: "TRUE", publishedDefault: "false" }),
+      ),
+    ).toBe(true);
+    expect(
+      valueAfterClearing(minUsd({ environment: " 5 ", publishedDefault: "1" })),
+    ).toBe("5");
+  });
+
+  it("falls to the published default when the environment is unset or unusable", () => {
+    expect(valueAfterClearing(enabled({ publishedDefault: "true" }))).toBe(
+      true,
+    );
+    expect(
+      valueAfterClearing(
+        enabled({ environment: "yes", publishedDefault: "true" }),
+      ),
+    ).toBe(true);
+    expect(
+      valueAfterClearing(
+        minUsd({ environment: "5000", publishedDefault: "1" }),
+      ),
+    ).toBe("1");
+    expect(
+      valueAfterClearing(minUsd({ environment: "2.5", publishedDefault: "1" })),
+    ).toBe("1");
+  });
+
+  it("is null when no layer below the dashboard is usable", () => {
+    expect(valueAfterClearing(enabled({}))).toBeNull();
+    expect(valueAfterClearing(minUsd({ publishedDefault: "" }))).toBeNull();
   });
 });

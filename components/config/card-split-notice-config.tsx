@@ -32,6 +32,7 @@ import {
   describeCardSplitNotice,
   describeSplit,
   formatUsd,
+  valueAfterClearing,
   type CardSplitNoticeDraft,
   type CardSplitNoticeField,
 } from "@/lib/card-split-notice";
@@ -116,7 +117,9 @@ function CardSplitNoticeSettings({
     setting: CardSplitNoticeSetting,
   ) => {
     const edited = draft[field];
-    if (edited === null) return "";
+    // A cleared value shows what saving the clear puts in force, not the
+    // stored value being cleared (which `resolved` still reflects).
+    if (edited === null) return valueAfterClearing(setting) ?? "";
     if (edited !== undefined) return edited;
     return setting.kind === "boolean"
       ? config.resolved.enabled

@@ -102,3 +102,29 @@ export function cardSplitNoticeEdit(
   }
   return { changes, errors };
 }
+
+/**
+ * What a setting falls back to once its stored value is cleared: the
+ * environment's value when it is usable, else the published default. The
+ * same rule the server applies, so the editor shows what saving the clear
+ * will put in force rather than an empty control.
+ */
+export function valueAfterClearing(
+  setting: CardSplitNoticeSetting,
+): boolean | string | null {
+  const usable = (raw: string | null): boolean | string | null => {
+    const value = (raw ?? "").trim();
+    if (setting.kind === "boolean") {
+      const lowered = value.toLowerCase();
+      if (lowered === "true") return true;
+      if (lowered === "false") return false;
+      return null;
+    }
+    if (!/^\d+$/.test(value)) return null;
+    const number = Number(value);
+    const min = setting.min ?? 0;
+    const max = setting.max ?? Number.MAX_SAFE_INTEGER;
+    return number >= min && number <= max ? String(number) : null;
+  };
+  return usable(setting.environment) ?? usable(setting.publishedDefault);
+}

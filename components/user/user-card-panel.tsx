@@ -150,6 +150,17 @@ function SpendByNetwork({ spend }: { spend: WirexSpendContext }) {
       </p>
     );
   }
+  // An accounts-service from before the per-network figures sends no scope,
+  // and its figure was always Fuse's alone.
+  if (spend.spendableScope === undefined) {
+    return (
+      <p className="rounded border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-800">
+        Spendable now is Fuse&apos;s figure only. Other networks are not
+        included, so the app may show more if the cardholder holds money on
+        Base.
+      </p>
+    );
+  }
   const networks = spend.byNetwork ?? [];
   if (networks.length < 2) return null;
   const split = spend.splitAcrossNetworks;
