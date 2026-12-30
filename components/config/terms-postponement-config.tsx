@@ -55,8 +55,10 @@ import {
   POSTPONEMENT_TIERS,
   describeTermsField,
   formatTermsValue,
+  TERMS_POSTPONEMENT_OVERVIEW_KEY,
   postponementInputErrors,
   postponementRequest,
+  sameRequest,
   type PostponementForm,
 } from "@/lib/terms-postponement";
 import { formatUtc, isNotAvailable, statusOf } from "@/lib/referral-v4";
@@ -68,13 +70,14 @@ import type {
   PreviousTermsView,
   TermsBandSettings,
   TermsCardPaymentFee,
+  TermsPostponementInput,
   TermsPostponementOverview,
   TermsPostponementPreview,
   TermsPostponementRemovePreview,
   TermsPostponementRule,
 } from "@/types";
 
-const OVERVIEW_KEY = ["terms-postponements"] as const;
+const OVERVIEW_KEY = TERMS_POSTPONEMENT_OVERVIEW_KEY;
 
 const EMPTY_FORM: PostponementForm = {
   kind: "users",
@@ -145,6 +148,12 @@ function PostponementBody({
 }) {
   const queryClient = useQueryClient();
   const onSaved = (next: TermsPostponementOverview) => {
+    if (next.audited === false) {
+      toast.warning(
+        "Saved, but the admin audit log entry could not be written. Don't repeat the change; let the dev team know.",
+        { duration: 15000 },
+      );
+    }
     void queryClient
       .cancelQueries({ queryKey: OVERVIEW_KEY })
       .then(() => queryClient.setQueryData(OVERVIEW_KEY, next));
@@ -348,7 +357,12 @@ function PreviousTermsDialog({
     preview.stored !== null && preview.changes.length === 0;
 
   return (
-    <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
+    <Dialog
+      open
+      // Not while saving: its completion would land on whatever the form
+      // holds by then.
+      onOpenChange={(open) => (open || save.isPending ? null : onClose())}
+    >
       <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
@@ -430,18 +444,26 @@ function AddRuleGroup({
   onSaved: (next: TermsPostponementOverview) => void;
 }) {
   const [form, setForm] = useState<PostponementForm>(EMPTY_FORM);
-  const [preview, setPreview] = useState<TermsPostponementPreview | null>(null);
+  // A preview with the request it was read for: confirming saves exactly
+  // that request, never the form as it is by then.
+  const [preview, setPreview] = useState<{
+    result: TermsPostponementPreview;
+    request: TermsPostponementInput;
+  } | null>(null);
   const errors = postponementInputErrors(form);
+  const request = postponementRequest(form);
   const set = <K extends keyof PostponementForm>(
     key: K,
     value: PostponementForm[K],
   ) => setForm((prev) => ({ ...prev, [key]: value }));
   const load = useMutation({
-    mutationFn: async () =>
-      (await previewTermsPostponement(postponementRequest(form))).data.data,
-    onSuccess: setPreview,
+    mutationFn: async (input: TermsPostponementInput) =>
+      (await previewTermsPostponement(input)).data.data,
+    onSuccess: (result, input) => setPreview({ result, request: input }),
     onError: (error) => toast.error(describeApiError(error)),
   });
+  // Edited while the preview was loading: it is not this rule's.
+  const stale = preview !== null && !sameRequest(preview.request, request);
 
   const toggleTier = (rank: 1 | 2 | 3, on: boolean) =>
     set(
@@ -623,7 +645,7 @@ function AddRuleGroup({
 
         <div className="flex flex-wrap items-center gap-2">
           <Button
-            onClick={() => load.mutate()}
+            onClick={() => load.mutate(request)}
             disabled={load.isPending || Object.keys(errors).length > 0}
             className="cursor-pointer"
           >
@@ -638,18 +660,26 @@ function AddRuleGroup({
             <X />
             Clear
           </Button>
+          {stale && (
+            <span className="text-xs text-amber-700">
+              The rule changed while its preview loaded: preview again.
+            </span>
+          )}
         </div>
       </div>
 
-      {preview && (
+      {preview && !stale && (
         <RulePreviewDialog
-          preview={preview}
-          form={form}
+          preview={preview.result}
+          request={preview.request}
           onClose={() => setPreview(null)}
-          onSaved={(next) => {
+          onSaved={(next, saved) => {
             onSaved(next);
             setPreview(null);
-            setForm(EMPTY_FORM);
+            // Only the rule just saved: a later draft is kept.
+            setForm((prev) =>
+              sameRequest(postponementRequest(prev), saved) ? EMPTY_FORM : prev,
+            );
           }}
         />
       )}
@@ -659,32 +689,40 @@ function AddRuleGroup({
 
 function RulePreviewDialog({
   preview,
-  form,
+  request,
   onClose,
   onSaved,
 }: {
   preview: TermsPostponementPreview;
-  form: PostponementForm;
+  request: TermsPostponementInput;
   onClose: () => void;
-  onSaved: (next: TermsPostponementOverview) => void;
+  onSaved: (
+    next: TermsPostponementOverview,
+    saved: TermsPostponementInput,
+  ) => void;
 }) {
   const [reason, setReason] = useState("");
   const save = useMutation({
     mutationFn: async () =>
       (
         await saveTermsPostponement({
-          rule: postponementRequest(form),
+          rule: request,
           confirmation: preview.confirmation,
           reason: reason.trim() || undefined,
         })
       ).data.data,
     onSuccess: () => toast.success("Rule added"),
-    onSettled: (next) => next && onSaved(next),
+    onSettled: (next) => next && onSaved(next, request),
   });
   const named = preview.matchedCount + preview.excludedCount;
 
   return (
-    <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
+    <Dialog
+      open
+      // Not while saving: its completion would land on whatever the form
+      // holds by then.
+      onOpenChange={(open) => (open || save.isPending ? null : onClose())}
+    >
       <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>Review the rule</DialogTitle>
@@ -977,7 +1015,12 @@ function RemoveRuleDialog({
   });
 
   return (
-    <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
+    <Dialog
+      open
+      // Not while saving: its completion would land on whatever the form
+      // holds by then.
+      onOpenChange={(open) => (open || save.isPending ? null : onClose())}
+    >
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Remove this rule?</DialogTitle>
@@ -990,8 +1033,9 @@ function RemoveRuleDialog({
           <span>
             {removal.membersReturning} member
             {removal.membersReturning === 1 ? "" : "s"} move to today&apos;s
-            terms from their next purchase. Members another rule also covers
-            keep the previous terms.
+            terms from their next purchase, on the tiers no other rule covers
+            them on. On a tier another rule also covers, they keep the previous
+            terms.
           </span>
         </div>
         <p className="text-sm text-gray-600">

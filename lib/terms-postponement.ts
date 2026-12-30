@@ -9,6 +9,12 @@ import type {
 /** The tiers a rule can cover, by number (1 Core, 2 Prime, 3 Ultra). */
 export const POSTPONEMENT_TIERS = [1, 2, 3] as const;
 
+/**
+ * The postponed terms overview's query key: shared with the cashback bands
+ * section, whose saves change today's terms it compares against.
+ */
+export const TERMS_POSTPONEMENT_OVERVIEW_KEY = ["terms-postponements"] as const;
+
 /** How a member may have held their tier before the date. */
 export const POSTPONEMENT_ROUTE_LABELS: Record<PostponementRoute, string> = {
   subscription: "Subscription",
@@ -100,6 +106,14 @@ const FIELD_LABELS: Record<string, string> = {
   "cardPaymentFee.tier2": "Prime card payment fee",
   "cardPaymentFee.tier3": "Ultra card payment fee",
 };
+
+/** Whether two rule requests are the same rule, field for field. */
+export function sameRequest(
+  a: TermsPostponementInput,
+  b: TermsPostponementInput,
+): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
 
 /** A terms field as people read it. */
 export function describeTermsField(field: string): string {

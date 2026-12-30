@@ -3281,7 +3281,11 @@ export interface CashbackPostponedTermsUserView {
   activeNow: boolean;
   /** Until when, at the tier they hold now (ISO); null when not covered. */
   until: string | null;
-  tiers: Array<{ tier: CashbackBandsTier; until: string; ruleId: string | null }>;
+  tiers: Array<{
+    tier: CashbackBandsTier;
+    until: string;
+    ruleId: string | null;
+  }>;
   /** The previous terms at the tier they hold now (fractions). */
   previous: {
     fullRate: number;
@@ -3354,6 +3358,11 @@ export interface TermsPostponementOverview {
   differs: boolean;
   rules: TermsPostponementRule[];
   postponedMembers: number;
+  /**
+   * After a change only: false when it was saved but its admin audit log
+   * entry could not be written.
+   */
+  audited?: boolean;
 }
 
 /** A rule as typed in the form. */
@@ -3410,7 +3419,11 @@ export interface TermsPostponementRemovePreview {
 export interface PreviousTermsPreview {
   stored: PreviousTermsView | null;
   proposed: PreviousTermsView;
-  changes: Array<{ field: string; from: number | boolean; to: number | boolean }>;
+  changes: Array<{
+    field: string;
+    from: number | boolean;
+    to: number | boolean;
+  }>;
   postponedMembers: number;
   warnings: string[];
   confirmation: string;
@@ -3856,7 +3869,11 @@ export interface CashbackAssetOwedAsset {
    * the shares are minted from (FUSE), what the wallet holds of it and the
    * shares that would mint now. Null unreadable; absent otherwise.
    */
-  walletUnderlying?: { symbol: string; balance: string; asShares: string } | null;
+  walletUnderlying?: {
+    symbol: string;
+    balance: string;
+    asShares: string;
+  } | null;
   /**
    * Set on rewards still in a token their asset no longer pays: the one it
    * pays now. Not claimable until converted (or the token is named back).
@@ -3907,7 +3924,12 @@ export interface CashbackAssetConversionPreview {
      */
     rate: string;
     users: number;
-    claimable: { rows: number; fromAmount: string; toAmount: string; usd: number };
+    claimable: {
+      rows: number;
+      fromAmount: string;
+      toAmount: string;
+      usd: number;
+    };
     pending: { rows: number; usd: number };
     /** Held by a claim now, so not converted this time. */
     claiming: number;
@@ -4459,7 +4481,12 @@ export interface CardCountryExceptionState {
 }
 
 export type CardCountryExceptionChange =
-  | { action: "grant"; countryCode: string; durationDays: number; reason: string }
+  | {
+      action: "grant";
+      countryCode: string;
+      durationDays: number;
+      reason: string;
+    }
   | { action: "revoke"; grantId: string; reason: string };
 
 /** What clearing a card error answers with. */
@@ -7652,8 +7679,7 @@ export interface DormantCardCancelSettingsPreview {
   previewToken: string;
 }
 
-export interface DormantCardCancelSettingsSaved
-  extends DormantCardCancelOverview {
+export interface DormantCardCancelSettingsSaved extends DormantCardCancelOverview {
   auditRecorded: boolean;
   warning: string | null;
 }

@@ -4,6 +4,7 @@ import {
   formatTermsValue,
   postponementInputErrors,
   postponementRequest,
+  sameRequest,
   type PostponementForm,
 } from "@/lib/terms-postponement";
 
@@ -89,5 +90,29 @@ describe("formatTermsValue", () => {
     expect(formatTermsValue("tier2Rate", 0.04)).toBe("4%");
     expect(formatTermsValue("tier2LimitUsd", 2000)).toBe("$2,000");
     expect(formatTermsValue("cardPaymentFee.enabled", false)).toBe("Off");
+  });
+});
+
+describe("sameRequest", () => {
+  it("is the same rule when only fields the server ignores differ", () => {
+    expect(
+      sameRequest(
+        postponementRequest(KOL),
+        postponementRequest({ ...KOL, identifiers: "changed", tiers: [2] }),
+      ),
+    ).toBe(true);
+  });
+
+  it("is another rule once a field sent changes", () => {
+    const before = postponementRequest(KOL);
+    expect(
+      sameRequest(before, postponementRequest({ ...KOL, tiers: [1, 2] })),
+    ).toBe(false);
+    expect(
+      sameRequest(
+        before,
+        postponementRequest({ ...KOL, until: "2027-07-01T00:00" }),
+      ),
+    ).toBe(false);
   });
 });
