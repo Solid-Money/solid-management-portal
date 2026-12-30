@@ -133,6 +133,71 @@ function describeBlocker(
 }
 
 /**
+ * What each network holds toward one payment, and whether the balance is
+ * split across them.
+ *
+ * One card payment is paid from one network, never both, so "Spendable now"
+ * is the largest network's figure, not their sum. A cardholder with $110.56
+ * on Fuse and $9.17 on Base was shown $119.73 in the app and declined at $111
+ * (T-496); this is what support needs in front of them to explain it.
+ */
+function SpendByNetwork({ spend }: { spend: WirexSpendContext }) {
+  if (spend.spendableScope === "fuse_only") {
+    return (
+      <p className="rounded border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-800">
+        Only Fuse could be read: Spendable now is Fuse&apos;s figure, and the
+        app may show more if the cardholder holds money on Base.
+      </p>
+    );
+  }
+  const networks = spend.byNetwork ?? [];
+  if (networks.length < 2) return null;
+  const split = spend.splitAcrossNetworks;
+
+  return (
+    <div className="space-y-1">
+      <table className="w-full text-xs">
+        <thead className="text-left text-[11px] text-gray-500">
+          <tr>
+            <th className="py-0.5 font-medium">Network</th>
+            <th className="py-0.5 text-right font-medium">One payment can use</th>
+          </tr>
+        </thead>
+        <tbody>
+          {networks.map((entry) => (
+            <tr key={entry.chainId}>
+              <td className="py-0.5 text-gray-600">{entry.network}</td>
+              <td className="py-0.5 text-right font-medium text-gray-900">
+                {entry.readable ? usd(entry.usd) : "Could not be read"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="text-[11px] text-gray-500">
+        A payment is paid from one network, so Spendable now is the largest of
+        these
+        {spend.totalUsd !== undefined
+          ? `, not their ${usd(spend.totalUsd)} total`
+          : ""}
+        .
+      </p>
+      {split ? (
+        <p className="rounded border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-800">
+          Split balance: {split.otherNetworks
+            .map((entry) => `${usd(entry.usd)} on ${entry.network}`)
+            .join(", ")}{" "}
+          is not in Available to spend (paid from {split.largestNetwork}). The
+          app tells the cardholder the same. A payment above{" "}
+          {usd(spend.spendableUsd)} declines even though the networks hold more
+          together.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
  * Why a Wirex card can spend what it can — and, more often, why it cannot.
  *
  * A Wirex card holds no balance: it spends the cardholder's own assets where
@@ -215,6 +280,8 @@ function WirexSpendBreakdown({ card }: { card: UserCardOverview }) {
           </dd>
         </div>
       </dl>
+
+      <SpendByNetwork spend={spend} />
 
       <p className="text-[11px] text-gray-500">
         Caps: {cap(spend.dailyLimitUsd)} daily · {cap(spend.monthlyLimitUsd)}{" "}
@@ -680,7 +747,15 @@ export default function UserCardPanel({
                   {card.provider === "wirex" ? "Spendable now" : "Card balance"}
                 </dt>
                 <dd className="mt-1 text-sm font-semibold text-gray-900">
-                  {usd(card.balanceUsd)}
+                  {/* For Wirex, the figure the app shows and the next tap is
+                      decided against: the most one payment can use. The
+                      overview's own balance is the card-balance points
+                      figure, Fuse only, and reads $0 for a v2 Safe. */}
+                  {usd(
+                    card.provider === "wirex" && card.wirexSpend
+                      ? card.wirexSpend.spendableUsd
+                      : card.balanceUsd,
+                  )}
                 </dd>
               </div>
               <div>

@@ -5,6 +5,7 @@ import api from "@/lib/api";
 import { settingsSaveWarning } from "@/lib/wirex-recheck";
 import type {
   CardNameRetryConfig,
+  CardSplitNoticeConfig,
   GeneralConfig,
   SumsubLinkConfig,
   UpdateRainRtfConfig,
@@ -23,6 +24,10 @@ export const WIREX_RECHECK_QUERY_KEY = [
 export const CARD_NAME_RETRY_QUERY_KEY = [
   "general-config",
   "card-name-retry",
+] as const;
+export const CARD_SPLIT_NOTICE_QUERY_KEY = [
+  "general-config",
+  "card-split-notice",
 ] as const;
 
 /**
@@ -183,6 +188,24 @@ export function useCardNameRetryConfig() {
     queryFn: async () => {
       const response = await api.get<CardNameRetryConfig>(
         "/admin/v1/general-config/card-name-retry",
+      );
+      return response.data;
+    },
+  });
+}
+
+/**
+ * The card balance split notice: whether the app, the card panel and Solid AI
+ * say when a card balance is split across Fuse and Base, and from what
+ * amount. Saved through a server preview and a confirm
+ * (`previewCardSplitNoticeConfig` / `saveCardSplitNoticeConfig` in `lib/api`).
+ */
+export function useCardSplitNoticeConfig() {
+  return useQuery<CardSplitNoticeConfig>({
+    queryKey: CARD_SPLIT_NOTICE_QUERY_KEY,
+    queryFn: async () => {
+      const response = await api.get<CardSplitNoticeConfig>(
+        "/admin/v1/general-config/card-split-notice",
       );
       return response.data;
     },

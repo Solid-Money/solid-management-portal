@@ -4289,6 +4289,69 @@ export interface CardNameRetryPreview {
   previewToken: string;
 }
 
+/** One card balance split notice setting, as Config → General shows it. */
+export interface CardSplitNoticeSetting extends RainRtfSetting {
+  kind: "boolean" | "number";
+  min?: number;
+  max?: number;
+}
+
+export interface CardSplitNoticeResolved {
+  /** Whether the app, the card panel and Solid AI say a balance is split. */
+  enabled: boolean;
+  /** Whole US dollars the other networks must hold beyond one payment. */
+  minUsd: number;
+}
+
+export interface CardSplitNoticeConfig {
+  settings: CardSplitNoticeSetting[];
+  resolved: CardSplitNoticeResolved;
+  /** Cardholders with card spending on a network besides Fuse; null if unread. */
+  multiNetworkCardholders: number | null;
+  /** On a save's answer only. */
+  auditRecorded?: boolean;
+  warning?: string | null;
+}
+
+/** An edit: a value sets it; null hands it back to the environment. */
+export interface UpdateCardSplitNoticeConfig {
+  enabled?: boolean | null;
+  minUsd?: number | null;
+}
+
+/** A split notice as the preview shows it. */
+export interface CardSplitNoticeView {
+  strandedUsd: number;
+  largestNetwork: string;
+  otherNetworks: Array<{ network: string; usd: number }>;
+}
+
+export interface CardSplitNoticePreview {
+  changes: Array<{
+    name: string;
+    label: string;
+    before: string;
+    after: string;
+    cleared: boolean;
+  }>;
+  before: CardSplitNoticeResolved;
+  after: CardSplitNoticeResolved;
+  /** Set when the preview was asked for one cardholder. */
+  cardholder: {
+    userId: string;
+    username: string | null;
+    networks: Array<{ network: string; usd: number; readable: boolean }>;
+    /** Available to spend: unchanged by these settings. */
+    onePaymentUsd: number;
+    totalUsd: number;
+    noticeBefore: CardSplitNoticeView | null;
+    noticeAfter: CardSplitNoticeView | null;
+  } | null;
+  multiNetworkCardholders: number | null;
+  summary: string;
+  previewToken: string;
+}
+
 export interface CardCountryExceptionState {
   canGrant: boolean;
   exception: {
@@ -4360,12 +4423,34 @@ export interface CardSpendBlock {
  */
 export interface WirexSpendContext {
   /**
-   * What the card can spend right now: the live value of every allowlisted
-   * asset the Safe holds (USDC, USDT, soUSD), already clamped by the rolling
-   * caps and net of unsettled authorizations. The next tap is decided
-   * against this number.
+   * What the card can spend right now: the most ONE payment can use. Each
+   * network the cardholder spends from (Fuse, and Base when on) is measured
+   * as the card spends — allowlisted assets, clamped by caps, net of
+   * unsettled authorizations — and the largest stands, because one payment
+   * is paid from one network. The next tap is decided against this number,
+   * and it is the app's Available to spend.
    */
   spendableUsd: number;
+  /**
+   * `fuse_only` when the other networks could not be read and
+   * `spendableUsd` is Fuse's alone (the app may show more). Missing on an
+   * older accounts-service, where it was always Fuse's alone.
+   */
+  spendableScope?: "all_networks" | "fuse_only";
+  /** What each network can put toward one payment, Fuse first. */
+  byNetwork?: Array<{
+    chainId: number;
+    network: string;
+    usd: number;
+    readable: boolean;
+  }>;
+  /** Every network together: held for the card, not spendable in one go. */
+  totalUsd?: number;
+  /**
+   * Set when the balance is split enough to tell the cardholder (Config →
+   * General → Card balance split notice): the app shows the same note.
+   */
+  splitAcrossNetworks?: CardSplitNoticeView;
   /** Committed to authorizations Wirex has not settled yet. */
   heldUsd: number;
   /**

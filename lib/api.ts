@@ -33,6 +33,9 @@ import {
   CardNameRetryConfig,
   CardNameRetryPreview,
   UpdateCardNameRetryConfig,
+  CardSplitNoticeConfig,
+  CardSplitNoticePreview,
+  UpdateCardSplitNoticeConfig,
   CardCountryExceptionChange,
   CardCountryExceptionState,
   RainRtfStatus,
@@ -457,6 +460,37 @@ export const saveCardNameRetryConfig = (
     previewToken,
     ...(reason ? { reason } : {}),
   });
+
+/**
+ * What saving a card balance split notice edit would do, worked out by the
+ * server; for one cardholder (username or user id) when named. Read-only.
+ */
+export const previewCardSplitNoticeConfig = (
+  changes: UpdateCardSplitNoticeConfig,
+  cardholder?: string,
+) =>
+  api.post<CardSplitNoticePreview>(
+    "/admin/v1/general-config/card-split-notice/preview",
+    { ...changes, ...(cardholder ? { cardholder } : {}) },
+  );
+
+/**
+ * Save a previewed split notice edit. Refused (409) when the stored settings
+ * changed since the preview; audited with the optional note.
+ */
+export const saveCardSplitNoticeConfig = (
+  changes: UpdateCardSplitNoticeConfig,
+  previewToken: string,
+  reason?: string,
+) =>
+  api.patch<CardSplitNoticeConfig>(
+    "/admin/v1/general-config/card-split-notice",
+    {
+      ...changes,
+      previewToken,
+      ...(reason ? { reason } : {}),
+    },
+  );
 
 /**
  * Freeze or unfreeze a user's card. The admin identity is taken from the
