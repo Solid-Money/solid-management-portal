@@ -37,6 +37,7 @@ import CashbackBandsConfigSection, {
   CASHBACK_BANDS_OVERVIEW_KEY,
   CashbackBandsCapsNote,
 } from "@/components/config/cashback-bands-config";
+import TermsPostponementConfigSection from "@/components/config/terms-postponement-config";
 import GiftPacketsConfigSection from "@/components/config/gift-packets-config";
 import PointsProgramConfigSection from "@/components/config/points-program-config";
 import ReferralV4ConfigSection from "@/components/config/referral-v4-config";
@@ -1830,6 +1831,11 @@ export default function RewardsConfigPage() {
         {/* Spend bands in place of the caps above (T-284). Their own
             endpoints, with a server preview before every save. */}
         <CashbackBandsConfigSection />
+
+        {/* Chosen members, or a referrer's referrals, kept on the previous
+            card terms (bands and card payment fee) until a date. Its own
+            endpoints, previewed by the server before every change. */}
+        <TermsPostponementConfigSection />
 
         {/* The asset cashback and referral rewards are paid in (T-505): its
             own endpoints, previewed by the server before every save. */}

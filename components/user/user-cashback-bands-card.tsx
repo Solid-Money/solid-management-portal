@@ -136,6 +136,9 @@ function CashbackBandsDetails({ view }: { view: CashbackBandsUserView }) {
       {view.purchaseLimit !== undefined && (
         <PurchaseLimitLine limit={view.purchaseLimit} />
       )}
+      {view.postponedTerms && (
+        <PostponedTermsLine terms={view.postponedTerms} />
+      )}
 
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 @lg:grid-cols-5">
         <TierBalanceStat
@@ -283,6 +286,55 @@ function PurchaseLimitLine({
           Tag on Internal team
         </Link>
       )}
+    </div>
+  );
+}
+
+/**
+ * Postponed terms: the rule that keeps them on the previous terms, until when,
+ * and what those terms give at the tier they hold now. The figures above are
+ * those terms while it covers their tier.
+ */
+function PostponedTermsLine({
+  terms,
+}: {
+  terms: NonNullable<CashbackBandsUserView["postponedTerms"]>;
+}) {
+  return (
+    <div className="rounded-md border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-900">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant={terms.activeNow ? "info" : "muted"}>
+          {terms.activeNow
+            ? "Previous terms"
+            : "Previous terms on another tier"}
+        </Badge>
+        {terms.activeNow && terms.until ? (
+          <span>
+            Until {formatUtc(terms.until)}:{" "}
+            {formatCashbackRate(terms.previous.fullRate)} on{" "}
+            {formatBandUsd(terms.previous.limitUsd)}, then{" "}
+            {formatCashbackRate(terms.previous.baseRate)}; card payment fee{" "}
+            {terms.previous.cardPaymentFeeRate > 0
+              ? formatCashbackRate(terms.previous.cardPaymentFeeRate)
+              : "none"}
+            .
+          </span>
+        ) : (
+          <span>
+            Covered on{" "}
+            {terms.tiers
+              .map((entry) => `${entry.tier} until ${formatUtc(entry.until)}`)
+              .join(", ")}
+            ; on their tier now they get today&apos;s terms.
+          </span>
+        )}
+        <Link
+          href="/rewards-config#postponed-terms"
+          className="font-medium text-indigo-600 hover:underline"
+        >
+          Rules
+        </Link>
+      </div>
     </div>
   );
 }

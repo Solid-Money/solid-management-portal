@@ -117,6 +117,11 @@ import {
   CashbackBandsPreview,
   CashbackBandsPreviewRequest,
   CashbackBandsUserView,
+  PreviousTermsPreview,
+  TermsPostponementInput,
+  TermsPostponementOverview,
+  TermsPostponementPreview,
+  TermsPostponementRemovePreview,
   HoldingCorrectionItemPage,
   HoldingCorrectionRun,
   StartHoldingCorrection,
@@ -1617,6 +1622,71 @@ export const getUserCashbackBands = (userId: string) =>
   api.get<{ data: CashbackBandsUserView }>(
     `/admin/v1/cashback-bands/users/${encodeURIComponent(userId)}`,
     { quietErrors: true },
+  );
+
+// --- Config → Rewards: Postponed terms --------------------------------------
+
+/**
+ * The previous terms (the bands' rates and limits and the card payment fee
+ * before a change), today's, and every rule keeping members on the previous
+ * terms. Quiet: the section says so itself when the backend does not serve it.
+ */
+export const getTermsPostponements = () =>
+  api.get<{ data: TermsPostponementOverview }>(
+    "/admin/v1/cashback-bands/postponements",
+    { quietErrors: true },
+  );
+
+/** Who a new rule would keep on the previous terms. Saves nothing. */
+export const previewTermsPostponement = (rule: TermsPostponementInput) =>
+  api.post<{ data: TermsPostponementPreview }>(
+    "/admin/v1/cashback-bands/postponements/preview",
+    { rule },
+  );
+
+/** Add a rule a preview showed. 409: who it covers moved since; preview again. */
+export const saveTermsPostponement = (body: {
+  rule: TermsPostponementInput;
+  confirmation: string;
+  reason?: string;
+}) =>
+  api.post<{ data: TermsPostponementOverview }>(
+    "/admin/v1/cashback-bands/postponements",
+    body,
+  );
+
+/** What removing a rule would do. Saves nothing. */
+export const previewRemoveTermsPostponement = (id: string) =>
+  api.post<{ data: TermsPostponementRemovePreview }>(
+    `/admin/v1/cashback-bands/postponements/${encodeURIComponent(id)}/remove-preview`,
+    {},
+  );
+
+/** Remove a rule a preview showed: its members get today's terms. */
+export const removeTermsPostponement = (
+  id: string,
+  body: { confirmation: string; reason?: string },
+) =>
+  api.post<{ data: TermsPostponementOverview }>(
+    `/admin/v1/cashback-bands/postponements/${encodeURIComponent(id)}/remove`,
+    body,
+  );
+
+/** What keeping today's terms as the previous terms would do. Saves nothing. */
+export const previewPreviousTerms = () =>
+  api.post<{ data: PreviousTermsPreview }>(
+    "/admin/v1/cashback-bands/previous-terms/preview",
+    {},
+  );
+
+/** Keep today's terms as the previous terms, as a preview showed. */
+export const savePreviousTerms = (body: {
+  confirmation: string;
+  reason?: string;
+}) =>
+  api.post<{ data: TermsPostponementOverview }>(
+    "/admin/v1/cashback-bands/previous-terms",
+    body,
   );
 
 // --- Config → Rewards: Cashback asset (T-505) -------------------------------

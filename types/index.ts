@@ -3267,6 +3267,153 @@ export interface CashbackBandsUserView {
    * Absent from servers that predate it.
    */
   purchaseLimit?: CashbackPurchaseLimitUserView | null;
+  /**
+   * Postponed terms: the previous terms a rule keeps them on, per tier, and
+   * whether the tier they hold now is one of them (then the figures above
+   * are those terms). Null when none; absent from older servers.
+   */
+  postponedTerms?: CashbackPostponedTermsUserView | null;
+}
+
+/** A member's postponed terms, on the user page. */
+export interface CashbackPostponedTermsUserView {
+  /** Whether the tier they hold now is covered. */
+  activeNow: boolean;
+  /** Until when, at the tier they hold now (ISO); null when not covered. */
+  until: string | null;
+  tiers: Array<{ tier: CashbackBandsTier; until: string; ruleId: string | null }>;
+  /** The previous terms at the tier they hold now (fractions). */
+  previous: {
+    fullRate: number;
+    limitUsd: number;
+    baseRate: number;
+    cardPaymentFeeRate: number;
+  };
+}
+
+// --- Postponed terms (cashback bands + card payment fee) ---------------------
+
+/** The bands' rates and limits (fractions and dollars). */
+export interface TermsBandSettings {
+  tier1Rate: number;
+  tier2Rate: number;
+  tier3Rate: number;
+  baseRate: number;
+  tier1LimitUsd: number;
+  tier2LimitUsd: number;
+  tier3LimitUsd: number;
+}
+
+/** The card payment fee: its switch and each tier's rate (fractions). */
+export interface TermsCardPaymentFee {
+  enabled: boolean;
+  tier1: number;
+  tier2: number;
+  tier3: number;
+}
+
+export type PreviousTermsSource = "admin" | "first-rule" | "terms-change";
+
+/** The previous terms (or today's, unsaved: no savedAt). */
+export interface PreviousTermsView {
+  band: TermsBandSettings;
+  cardPaymentFee: TermsCardPaymentFee;
+  savedAt: string | null;
+  savedBy: string | null;
+  source: PreviousTermsSource | null;
+}
+
+export type PostponementKind = "users" | "referrals";
+export type PostponementRoute = "subscription" | "lock" | "balance";
+
+/** A rule as the dashboard lists it. */
+export interface TermsPostponementRule {
+  id: string;
+  kind: PostponementKind;
+  userCount: number;
+  referrer: { userId: string; username: string | null } | null;
+  includeReferrer: boolean;
+  tiers: CashbackBandsTier[];
+  hadTierBefore: string | null;
+  hadTierRoutes: PostponementRoute[];
+  until: string;
+  note: string;
+  status: "active" | "removed" | "ended";
+  createdAt: string;
+  createdBy: string;
+  removedAt: string | null;
+  removedBy: string | null;
+  matchedCount: number;
+  matchedAt: string | null;
+  confirmation: string;
+}
+
+export interface TermsPostponementOverview {
+  previous: PreviousTermsView | null;
+  current: { band: TermsBandSettings; cardPaymentFee: TermsCardPaymentFee };
+  differs: boolean;
+  rules: TermsPostponementRule[];
+  postponedMembers: number;
+}
+
+/** A rule as typed in the form. */
+export interface TermsPostponementInput {
+  kind: PostponementKind;
+  identifiers?: string;
+  referrer?: string;
+  includeReferrer?: boolean;
+  tiers: Array<1 | 2 | 3>;
+  hadTierBefore?: string | null;
+  hadTierRoutes?: PostponementRoute[];
+  until: string;
+  note?: string;
+}
+
+export interface TermsPostponementPreviewMember {
+  userId: string;
+  username: string | null;
+  tier: CashbackBandsTier | null;
+  coveredNow: boolean;
+  until: string;
+  excluded?: string;
+}
+
+export interface TermsPostponementPreview {
+  rule: {
+    kind: PostponementKind;
+    referrer: { userId: string; username: string | null } | null;
+    includeReferrer: boolean;
+    tiers: CashbackBandsTier[];
+    hadTierBefore: string | null;
+    hadTierRoutes: PostponementRoute[];
+    until: string;
+    note: string;
+  };
+  matchedCount: number;
+  byTier: Record<CashbackBandsTier, number>;
+  coveredNowCount: number;
+  excludedCount: number;
+  notFound: string[];
+  members: TermsPostponementPreviewMember[];
+  savesPreviousTerms: boolean;
+  previousTerms: PreviousTermsView;
+  warnings: string[];
+  confirmation: string;
+}
+
+export interface TermsPostponementRemovePreview {
+  rule: TermsPostponementRule;
+  membersReturning: number;
+  confirmation: string;
+}
+
+export interface PreviousTermsPreview {
+  stored: PreviousTermsView | null;
+  proposed: PreviousTermsView;
+  changes: Array<{ field: string; from: number | boolean; to: number | boolean }>;
+  postponedMembers: number;
+  warnings: string[];
+  confirmation: string;
 }
 
 // --- Cashback asset (T-505) -------------------------------------------------

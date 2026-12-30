@@ -295,6 +295,7 @@ const CONFIG_ENTRIES: SearchEntry[] = [
       ["referral-cashback", "Referral cashback program", ["referrer cashback"]],
       ["card-cashback", "Cashback on card transactions", ["cashback rate", "card rewards"]],
       ["cashback-bands", "Cashback bands", ["spend bands", "band limit", "base rate", "monthly cap", "cashback cap", "grandfather", "release", "preview"]],
+      ["postponed-terms", "Postponed terms", ["previous terms", "old terms", "postpone", "keep terms", "new terms", "card payment fee", "referrals", "kol", "complaints", "preview"]],
       ["cashback-asset", "Cashback asset", ["cashback in fuse", "btc cashback", "stock cashback", "reward asset", "referral pool", "fuse share", "asset picker", "blocked countries", "claim rewards", "minimum claim", "apy tag", "rewards to claim"]],
       ["yield-boost", "Yield boost", ["apy boost", "bonus yield"]],
       ["gift-packets", "Gift packets", ["christmas", "red packet", "gift link", "gift bonus", "peanut", "sender bonus", "new user bonus"]],
