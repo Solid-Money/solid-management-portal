@@ -4306,7 +4306,7 @@ export interface CardSplitNoticeResolved {
 export interface CardSplitNoticeConfig {
   settings: CardSplitNoticeSetting[];
   resolved: CardSplitNoticeResolved;
-  /** Cardholders with card spending on a network besides Fuse; null if unread. */
+  /** People with card spending on Fuse and another network; null if unread. */
   multiNetworkCardholders: number | null;
   /** On a save's answer only. */
   auditRecorded?: boolean;

@@ -132,9 +132,11 @@ function CardSplitNoticeSettings({
         In force: {describeCardSplitNotice(config.resolved)} Available to spend
         is always the most one payment can use, whatever these say.
         {config.multiNetworkCardholders !== null
-          ? ` ${config.multiNetworkCardholders.toLocaleString("en-US")} cardholder${
-              config.multiNetworkCardholders === 1 ? " has" : "s have"
-            } card spending on more than one network.`
+          ? ` ${config.multiNetworkCardholders.toLocaleString("en-US")} ${
+              config.multiNetworkCardholders === 1
+                ? "person has"
+                : "people have"
+            } card spending turned on for Fuse and another network.`
           : ""}
       </p>
 
