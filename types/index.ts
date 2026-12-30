@@ -3883,8 +3883,15 @@ export interface CashbackAssetWalletToken {
 }
 
 /**
+ * Which way owed rewards move at a vault's rate: `to_vault` into its shares
+ * (FUSE to soFUSE), `to_principal` back into the token it mints from (soFUSE
+ * to FUSE, once FUSE pays FUSE again).
+ */
+export type CashbackAssetConversionDirection = "to_vault" | "to_principal";
+
+/**
  * What converting rewards owed in a token their asset no longer pays to the
- * one it pays now (FUSE to soFUSE) would do, shown before Confirm.
+ * one it pays now (FUSE to soFUSE, or back) would do, shown before Confirm.
  */
 export interface CashbackAssetConversionPreview {
   groups: {
@@ -3892,7 +3899,12 @@ export interface CashbackAssetConversionPreview {
     label: string;
     fromToken: string;
     toToken: string;
-    /** How much `fromToken` one `toToken` is worth at the vault's rate now. */
+    /** Absent from servers before the way back: always `to_vault` there. */
+    direction?: CashbackAssetConversionDirection;
+    /**
+     * The vault's rate now: how much of the token it mints from one share is
+     * worth (FUSE per soFUSE), whichever way the rewards move.
+     */
     rate: string;
     users: number;
     claimable: { rows: number; fromAmount: string; toAmount: string; usd: number };
