@@ -559,8 +559,17 @@ export default function AiApiSettingsEditor() {
   let bonusChange = "";
   if (bonusPatch?.enabled) {
     bonusChange = `New accounts get $${bonusPatch.bonusUsd} extra on their first top-up of $${bonusPatch.minimumUsd} or more, once each. `;
-  } else if (bonusPatch && saved.firstTopUpBonus?.enabled) {
-    bonusChange = "The first top-up bonus stops within 5 minutes. Bonuses already given stay. ";
+  } else if (bonusPatch) {
+    const before = saved.firstTopUpBonus;
+    if (before?.enabled) {
+      bonusChange = "The first top-up bonus stops within 5 minutes. Bonuses already given stay. ";
+    }
+    if (
+      bonusPatch.bonusUsd !== before?.bonusUsd ||
+      bonusPatch.minimumUsd !== before?.minimumUsd
+    ) {
+      bonusChange += `Once turned on, the first top-up bonus will be $${bonusPatch.bonusUsd} on $${bonusPatch.minimumUsd} or more. `;
+    }
   }
   const updateBonus = (patch: Partial<FirstTopUpBonusDraft>) => {
     if (!draft.firstTopUpBonus) return;
