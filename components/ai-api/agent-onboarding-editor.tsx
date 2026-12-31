@@ -56,16 +56,24 @@ const minutes = (n: number) => `${n} minute${n === 1 ? "" : "s"}`;
 
 /**
  * The public links the feature hands out: the setup file agents read, the
- * connector URL for ChatGPT and Claude, and the sign-in approval page. Shown
- * once the settings have loaded; the editor below says when they could not.
+ * connector URL for ChatGPT and Claude, ChatGPT's own while its Get started
+ * card is on, and the sign-in approval page. Shown once the settings have
+ * loaded; the editor below says when they could not.
  */
 export function AiApiAgentOnboardingLinks() {
   const { data } = useAgentOnboarding();
   if (!data) return null;
-  const { links } = data.data;
+  const { links, settings } = data.data;
   const rows = [
-    { label: "Setup file", value: links.setupFileUrl, href: links.setupFileUrl },
+    {
+      label: "Setup file",
+      value: links.setupFileUrl,
+      href: links.setupFileUrl,
+    },
     { label: "Connector", value: links.connectorUrl },
+    ...(settings.connectorStartEnabled && links.chatgptConnectorUrl
+      ? [{ label: "ChatGPT connector", value: links.chatgptConnectorUrl }]
+      : []),
     { label: "Approval page", value: links.approvePageUrl },
   ];
   return (
@@ -75,7 +83,7 @@ export function AiApiAgentOnboardingLinks() {
           key={row.label}
           className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2"
         >
-          <dt className="w-28 shrink-0 text-gray-500">{row.label}</dt>
+          <dt className="w-36 shrink-0 text-gray-500">{row.label}</dt>
           <dd className="min-w-0 flex-1">
             <CopyableValue
               value={row.value}
@@ -111,8 +119,8 @@ export default function AiApiAgentOnboardingEditor() {
         className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
       >
         <span>
-          Agent onboarding settings could not be loaded, so they cannot be
-          shown or changed.
+          Agent onboarding settings could not be loaded, so they cannot be shown
+          or changed.
         </span>
         <button
           type="button"
@@ -511,7 +519,9 @@ function FieldRow({
                 spec.kind === "numbers" ? "w-48" : "w-28",
               )}
             />
-            <span className="w-16 text-xs text-gray-500">{spec.unit ?? ""}</span>
+            <span className="w-16 text-xs text-gray-500">
+              {spec.unit ?? ""}
+            </span>
           </div>
         )}
         {spec.kind === "numbers" && !error ? (
@@ -851,8 +861,7 @@ function ChangeRow({
   if (!long) {
     return (
       <li>
-        {change.label}: {from} →{" "}
-        <span className="font-medium">{to}</span>
+        {change.label}: {from} → <span className="font-medium">{to}</span>
         {repair}
       </li>
     );

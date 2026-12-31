@@ -496,7 +496,12 @@ export interface AiApiRoutingPreview {
       toFree: string[];
       toPaid: string[];
       /** How many models each list holds in all: the lists show the first 25. */
-      totals: { hidden: number; served: number; toFree: number; toPaid: number };
+      totals: {
+        hidden: number;
+        served: number;
+        toFree: number;
+        toPaid: number;
+      };
       /** Served both ways on the same route, by another seller. */
       sellerChanged: number;
     } | null;
@@ -632,6 +637,25 @@ export interface AiApiAgentOnboardingSettings {
   connectorAccessMinutes: number;
   connectorGrantDays: number;
   connectorAskMaxTokens: number;
+  /** The setup file sends someone in ChatGPT or Claude to the connector. */
+  chatAppRedirect: boolean;
+  /** Approval pages offer adding credits first while the balance is short. */
+  askTopUpFirst: boolean;
+  /** How long the setup file waits for credits; 0 to not wait. */
+  creditsWaitMinutes: number;
+  creditsCheckSeconds: number;
+  /** ChatGPT's own connector address, with a Get started card before sign-in. */
+  connectorStartEnabled: boolean;
+  connectorImagesEnabled: boolean;
+  /** "" for the cheapest image model served. */
+  connectorImageModel: string;
+  connectorVideosEnabled: boolean;
+  /** "" for the cheapest video model served. */
+  connectorVideoModel: string;
+  connectorVideoSeconds: number;
+  connectorVideoCheckSeconds: number;
+  /** How long a made image or video stays at its link. */
+  connectorMediaHours: number;
 }
 
 export type AiApiAgentOnboardingField = keyof AiApiAgentOnboardingSettings;
@@ -679,7 +703,13 @@ export interface AiApiAgentOnboardingView {
   defaults: AiApiAgentOnboardingSettings;
   fields: AiApiAgentOnboardingFieldSpec[];
   agentOptions: AiApiAgentOption[];
-  links: { setupFileUrl: string; connectorUrl: string; approvePageUrl: string };
+  links: {
+    setupFileUrl: string;
+    connectorUrl: string;
+    /** ChatGPT's own address. Absent from an older backend. */
+    chatgptConnectorUrl?: string;
+    approvePageUrl: string;
+  };
   updatedAt: string | null;
   propagationMinutes: number;
 }

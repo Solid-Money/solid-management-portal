@@ -79,6 +79,18 @@ const SETTINGS: AiApiAgentOnboardingSettings = {
   connectorAccessMinutes: 60,
   connectorGrantDays: 30,
   connectorAskMaxTokens: 1024,
+  chatAppRedirect: true,
+  askTopUpFirst: true,
+  creditsWaitMinutes: 15,
+  creditsCheckSeconds: 15,
+  connectorStartEnabled: false,
+  connectorImagesEnabled: true,
+  connectorImageModel: "",
+  connectorVideosEnabled: true,
+  connectorVideoModel: "",
+  connectorVideoSeconds: 5,
+  connectorVideoCheckSeconds: 15,
+  connectorMediaHours: 24,
 };
 
 const OPTIONS: AiApiAgentOption[] = [
@@ -143,9 +155,9 @@ describe("agent onboarding drafts", () => {
     };
     const parsed = parseAgentOnboardingDraft(draft, FIELD_LIST, SETTINGS);
     expect(parsed.settings.extraInstructions).toBe("Be brief.");
-    expect(
-      parseAgentOnboardingField(FIELDS.promptTemplate, "   "),
-    ).toEqual({ value: "" });
+    expect(parseAgentOnboardingField(FIELDS.promptTemplate, "   ")).toEqual({
+      value: "",
+    });
   });
 });
 
@@ -166,15 +178,15 @@ describe("agent onboarding fields", () => {
   });
 
   it("takes dollars to the cent and refuses more decimals", () => {
-    expect(parseAgentOnboardingField(FIELDS.defaultBudgetUsd, "12.5")).toEqual(
-      { value: 12.5 },
-    );
+    expect(parseAgentOnboardingField(FIELDS.defaultBudgetUsd, "12.5")).toEqual({
+      value: 12.5,
+    });
     expect(
       parseAgentOnboardingField(FIELDS.defaultBudgetUsd, "12.505"),
     ).toEqual({ error: "From 1 to 10,000, at most 2 decimals" });
-    expect(
-      parseAgentOnboardingField(FIELDS.defaultBudgetUsd, "20000"),
-    ).toEqual({ error: "From 1 to 10,000" });
+    expect(parseAgentOnboardingField(FIELDS.defaultBudgetUsd, "20000")).toEqual(
+      { error: "From 1 to 10,000" },
+    );
   });
 
   it("refuses text past its length", () => {
@@ -225,10 +237,10 @@ describe("agent onboarding fields", () => {
       value: ["codex"],
     });
     expect(
-      parseAgentOnboardingField(
-        { ...FIELDS.agents, maxItems: 1 },
-        ["codex", "claude"],
-      ),
+      parseAgentOnboardingField({ ...FIELDS.agents, maxItems: 1 }, [
+        "codex",
+        "claude",
+      ]),
     ).toEqual({ error: "Pick at most 1" });
   });
 
@@ -241,7 +253,10 @@ describe("agent onboarding fields", () => {
 describe("edits held across a save made elsewhere", () => {
   it("keeps the admin's edits and follows a save made elsewhere for the rest", () => {
     const base = draftFrom(SETTINGS, FIELD_LIST);
-    const edits = { signInMinutes: "20", agents: toggleAgent(SETTINGS.agents, "chatgpt") };
+    const edits = {
+      signInMinutes: "20",
+      agents: toggleAgent(SETTINGS.agents, "chatgpt"),
+    };
     // Another admin saves new presets and a new agent list meanwhile.
     const saved = draftFrom(
       {
@@ -326,12 +341,12 @@ describe("agent onboarding values in words", () => {
     );
     expect(describeAgentOnboardingValue(10, { unit: "USD" })).toBe("$10");
     expect(describeAgentOnboardingValue(12.5, { unit: "USD" })).toBe("$12.50");
-    expect(
-      describeAgentOnboardingValue([5, 10, 25.5], { unit: "USD" }),
-    ).toBe("$5, $10, $25.50");
-    expect(describeAgentOnboardingValue(["claude-code", "x"], { agentLabels })).toBe(
-      "Claude Code, x",
+    expect(describeAgentOnboardingValue([5, 10, 25.5], { unit: "USD" })).toBe(
+      "$5, $10, $25.50",
     );
+    expect(
+      describeAgentOnboardingValue(["claude-code", "x"], { agentLabels }),
+    ).toBe("Claude Code, x");
     expect(describeAgentOnboardingValue([])).toBe("None");
     expect(describeAgentOnboardingValue("")).toBe("Empty");
     expect(describeAgentOnboardingValue(null)).toBe("—");
