@@ -143,6 +143,18 @@ import type {
   BrevoListSyncSaveRequest,
   CohortEmailExport,
 } from "@/types/brevo-sync";
+import type {
+  CreatePrivacyRequestBody,
+  PrivacyConfigPatch,
+  PrivacyConfigPreview,
+  PrivacyConfigSaveRequest,
+  PrivacyErasurePreview,
+  PrivacyErasureRequestBody,
+  PrivacyExport,
+  PrivacyExportPreview,
+  PrivacyRequestView,
+  PrivacyRequestsOverview,
+} from "@/types/privacy-requests";
 
 declare module "axios" {
   interface AxiosRequestConfig {
@@ -1970,6 +1982,118 @@ export const runBrevoListSync = (body: BrevoListSyncRunRequest) =>
     "/admin/v1/cohort-snapshots/brevo-sync/run",
     body,
   );
+
+// --- Support → Privacy requests (GDPR erasure and copies) -------------------
+//
+// accounts-service decides who may act: operators (named in Settings) run,
+// approve and download; anyone signed in can read and record requests. The
+// admin on every action comes from the Firebase token, never these bodies.
+
+const PRIVACY_BASE = "/admin/v1/privacy-requests";
+
+/** Settings, the data catalog, providers set up, and recent requests. */
+export const getPrivacyRequests = () =>
+  api.get<{ data: PrivacyRequestsOverview }>(PRIVACY_BASE);
+
+/** What saving these settings would change, without saving. */
+export const previewPrivacySettings = (patch: PrivacyConfigPatch) =>
+  api.post<{ data: PrivacyConfigPreview }>(`${PRIVACY_BASE}/settings/preview`, {
+    patch,
+  });
+
+/** Save exactly what was previewed. 409: the settings moved since. */
+export const savePrivacySettings = (body: PrivacyConfigSaveRequest) =>
+  api.patch<{ data: PrivacyRequestsOverview }>(
+    `${PRIVACY_BASE}/settings`,
+    body,
+  );
+
+export const getPrivacyRequest = (id: string) =>
+  api.get<{ data: PrivacyRequestView }>(`${PRIVACY_BASE}/${id}`);
+
+export const getUserPrivacyRequests = (userId: string) =>
+  api.get<{ data: PrivacyRequestView[] }>(`${PRIVACY_BASE}/user/${userId}`);
+
+/** Record a request that reached us by chat or email. 409: one is open. */
+export const createPrivacyRequest = (body: CreatePrivacyRequestBody) =>
+  api.post<{ data: PrivacyRequestView }>(PRIVACY_BASE, body);
+
+export const holdPrivacyRequest = (id: string, reason: string) =>
+  api.post<{ data: PrivacyRequestView }>(`${PRIVACY_BASE}/${id}/hold`, {
+    reason,
+  });
+
+export const releasePrivacyHold = (id: string, reason: string) =>
+  api.post<{ data: PrivacyRequestView }>(
+    `${PRIVACY_BASE}/${id}/release-hold`,
+    { reason },
+  );
+
+/** Push the deadline out, within the legal limit in Settings. */
+export const extendPrivacyRequest = (
+  id: string,
+  body: { extendTo: string; reason: string },
+) => api.post<{ data: PrivacyRequestView }>(`${PRIVACY_BASE}/${id}/extend`, body);
+
+export const cancelPrivacyRequest = (id: string, reason: string) =>
+  api.post<{ data: PrivacyRequestView }>(`${PRIVACY_BASE}/${id}/cancel`, {
+    reason,
+  });
+
+/** Close a request answered outside the dashboard (a copy sent by email). */
+export const completePrivacyRequest = (id: string, note: string) =>
+  api.post<{ data: PrivacyRequestView }>(`${PRIVACY_BASE}/${id}/complete`, {
+    note,
+  });
+
+/** The checks and what an erasure would do now. Changes nothing. */
+export const previewPrivacyErasure = (id: string, releaseChecks: string[]) =>
+  api.post<{ data: PrivacyErasurePreview }>(
+    `${PRIVACY_BASE}/${id}/erasure/preview`,
+    { releaseChecks },
+  );
+
+/**
+ * Ask for the erasure a preview showed, quoting its fingerprint. Runs at once
+ * when no second approval is required; otherwise waits for one.
+ */
+export const requestPrivacyErasure = (
+  id: string,
+  body: PrivacyErasureRequestBody,
+) =>
+  api.post<{ data: PrivacyRequestView }>(
+    `${PRIVACY_BASE}/${id}/erasure/request`,
+    body,
+  );
+
+/** A second operator approves the same preview; the erasure then runs. */
+export const approvePrivacyErasure = (id: string, planFingerprint: string) =>
+  api.post<{ data: PrivacyRequestView }>(
+    `${PRIVACY_BASE}/${id}/erasure/approve`,
+    { planFingerprint },
+  );
+
+export const withdrawPrivacyErasure = (id: string, reason: string) =>
+  api.post<{ data: PrivacyRequestView }>(
+    `${PRIVACY_BASE}/${id}/erasure/withdraw`,
+    { reason },
+  );
+
+/** Run the steps that failed again; finished steps are not repeated. */
+export const retryPrivacyErasure = (id: string) =>
+  api.post<{ data: PrivacyRequestView }>(
+    `${PRIVACY_BASE}/${id}/erasure/retry`,
+  );
+
+/** What a copy of the customer's data holds, counts only. */
+export const previewPrivacyExport = (id: string) =>
+  api.get<{ data: PrivacyExportPreview }>(
+    `${PRIVACY_BASE}/${id}/export/preview`,
+  );
+
+/** The copy itself. Recorded on the request and in the audit log. */
+export const downloadPrivacyExport = (id: string) =>
+  api.post<{ data: PrivacyExport }>(`${PRIVACY_BASE}/${id}/export`);
 
 // --- Tier refunds (T-453) ---------------------------------------------------
 //
