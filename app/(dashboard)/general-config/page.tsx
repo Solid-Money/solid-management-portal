@@ -6,6 +6,7 @@ import {
   CreditCard,
   Hourglass,
   IdCard,
+  Layers,
   Link2,
   Loader2,
   Moon,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 
 import { CardNameRetrySection } from "@/components/config/card-name-retry-config";
+import { CardSplitNoticeSection } from "@/components/config/card-split-notice-config";
 import { ConfigSection } from "@/components/config/config-fields";
 import { DormantCardCancelSection } from "@/components/config/dormant-card-cancel";
 import { MinAppVersionSection } from "@/components/config/min-app-version-config";
@@ -120,6 +122,17 @@ export default function GeneralConfigPage() {
         defaultOpen
       >
         <CardNameRetrySection />
+      </ConfigSection>
+
+      {/* Its own read: a failure here leaves the rest of the page working. */}
+      <ConfigSection
+        id="card-split-notice"
+        title="Card balance split notice"
+        description="Whether the card screen, card panel and Solid AI say when a card balance is split across Fuse and Base"
+        icon={<Layers className="h-5 w-5 text-indigo-600" />}
+        defaultOpen
+      >
+        <CardSplitNoticeSection />
       </ConfigSection>
 
       {/* Its own read: a failure here leaves the rest of the page working. */}
