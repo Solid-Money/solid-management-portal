@@ -53,17 +53,28 @@ export function PrivacyActionDialog({
   onConfirm: (reason: string) => void;
 }) {
   const [reason, setReason] = useState("");
+  // Every close clears the reason (Cancel, Escape, or the parent closing it
+  // after a save), so a reopened dialog starts empty.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (!open) setReason("");
+  }
   const trimmed = reason.trim();
+  const close = () => {
+    // Held open while the request is in flight, so its outcome is seen.
+    if (pending) return;
+    setReason("");
+    onOpenChange(false);
+  };
   const missingReason = Boolean(reasonLabel) && reasonRequired && !trimmed;
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        // Held open while the request is in flight, so its outcome is seen.
-        if (pending) return;
-        if (!next) setReason("");
-        onOpenChange(next);
+        if (next) onOpenChange(true);
+        else close();
       }}
     >
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
@@ -84,6 +95,7 @@ export function PrivacyActionDialog({
             </Label>
             <Textarea
               id="privacy-action-reason"
+              aria-required={reasonRequired}
               value={reason}
               maxLength={TEXT_MAX}
               placeholder={reasonPlaceholder}
@@ -94,11 +106,7 @@ export function PrivacyActionDialog({
         )}
 
         <DialogFooter>
-          <Button
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={pending}
-          >
+          <Button variant="outline" onClick={close} disabled={pending}>
             Cancel
           </Button>
           <Button

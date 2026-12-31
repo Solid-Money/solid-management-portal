@@ -73,8 +73,15 @@ export function RecordPrivacyRequestDialog({
   const [taskRef, setTaskRef] = useState("");
   const [note, setNote] = useState("");
   const [bounds, setBounds] = useState(dayBounds);
+  // Each opening starts from an empty draft dated today, so a page left open
+  // past midnight (UTC) still offers today and a cancelled draft is gone.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) reset();
+  }
 
-  const reset = () => {
+  function reset() {
     setBounds(dayBounds());
     setType("erasure");
     setSource("support_chat");
@@ -82,6 +89,12 @@ export function RecordPrivacyRequestDialog({
     setConversationId("");
     setTaskRef("");
     setNote("");
+  }
+
+  const close = () => {
+    if (record.isPending) return;
+    reset();
+    onOpenChange(false);
   };
 
   const record = useMutation({
@@ -93,7 +106,9 @@ export function RecordPrivacyRequestDialog({
           source,
           // Today: the server's now (a time later today would be in the future).
           receivedAt:
-            receivedDay === today() ? undefined : `${receivedDay}T00:00:00.000Z`,
+            receivedDay === today()
+              ? undefined
+              : `${receivedDay}T00:00:00.000Z`,
           conversationId: conversationId.trim() || undefined,
           taskRef: taskRef.trim() || undefined,
           note: note.trim() || undefined,
@@ -116,9 +131,8 @@ export function RecordPrivacyRequestDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (record.isPending) return;
-        if (!next) reset();
-        onOpenChange(next);
+        if (next) onOpenChange(true);
+        else close();
       }}
     >
       <DialogContent className="sm:max-w-lg">
@@ -133,12 +147,12 @@ export function RecordPrivacyRequestDialog({
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label>They asked for</Label>
+            <Label htmlFor="privacy-request-type">They asked for</Label>
             <Select
               value={type}
               onValueChange={(v) => setType(v as PrivacyRequestType)}
             >
-              <SelectTrigger>
+              <SelectTrigger id="privacy-request-type">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -153,18 +167,16 @@ export function RecordPrivacyRequestDialog({
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label>Came in by</Label>
+            <Label htmlFor="privacy-request-source">Came in by</Label>
             <Select
               value={source}
               onValueChange={(v) => setSource(v as PrivacyRequestSource)}
             >
-              <SelectTrigger>
+              <SelectTrigger id="privacy-request-source">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {(
-                  Object.keys(PRIVACY_SOURCE_LABELS) as PrivacyRequestSource[]
-                )
+                {(Object.keys(PRIVACY_SOURCE_LABELS) as PrivacyRequestSource[])
                   .filter((key) => key !== "app")
                   .map((key) => (
                     <SelectItem key={key} value={key}>
@@ -196,7 +208,9 @@ export function RecordPrivacyRequestDialog({
             />
           </div>
           <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="privacy-conversation">Support conversation id</Label>
+            <Label htmlFor="privacy-conversation">
+              Support conversation id
+            </Label>
             <Input
               id="privacy-conversation"
               placeholder="The id after ?c= in the Inbox link"
@@ -218,11 +232,7 @@ export function RecordPrivacyRequestDialog({
         </div>
 
         <DialogFooter>
-          <Button
-            variant="outline"
-            disabled={record.isPending}
-            onClick={() => onOpenChange(false)}
-          >
+          <Button variant="outline" disabled={record.isPending} onClick={close}>
             Cancel
           </Button>
           <Button

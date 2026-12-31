@@ -108,9 +108,9 @@ function PrivacyRequestsPage() {
           Privacy requests
         </h1>
         <p className="mt-1 max-w-3xl text-sm text-gray-500">
-          Customers&apos; requests to erase their personal data or to get a
-          copy of it. Each must be answered within the deadline (one month
-          under GDPR). An erasure is previewed, checked for money, cards and
+          Customers&apos; requests to erase their personal data or to get a copy
+          of it. Each must be answered within the deadline (one month under
+          GDPR). An erasure is previewed, checked for money, cards and
           compliance holds, and approved by a second operator before it runs;
           records the law makes us keep are kept and shown with the reason.
           Record a request that came by chat or email from the user&apos;s
@@ -129,7 +129,11 @@ function PrivacyRequestsPage() {
               Privacy requests could not be loaded:{" "}
               {describeApiError(overview.error)}
             </p>
-            <Button variant="outline" size="sm" onClick={() => overview.refetch()}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => overview.refetch()}
+            >
               Try again
             </Button>
           </CardContent>
@@ -146,7 +150,10 @@ function PrivacyRequestsPage() {
         />
       )}
 
-      <Sheet open={Boolean(selected)} onOpenChange={(open) => !open && select(null)}>
+      <Sheet
+        open={Boolean(selected)}
+        onOpenChange={(open) => !open && select(null)}
+      >
         <SheetContent className="w-full overflow-y-auto sm:max-w-3xl">
           <SheetHeader>
             <SheetTitle>Privacy request</SheetTitle>
@@ -217,7 +224,10 @@ function Loaded({
             deadline first.
           </CardDescription>
           <CardAction className="flex items-center gap-2">
-            <Tabs value={view} onValueChange={(v) => onView(v as "open" | "closed")}>
+            <Tabs
+              value={view}
+              onValueChange={(v) => onView(v as "open" | "closed")}
+            >
               <TabsList>
                 <TabsTrigger value="open">Open</TabsTrigger>
                 <TabsTrigger value="closed">Closed</TabsTrigger>
@@ -230,14 +240,18 @@ function Loaded({
               disabled={refreshing}
               onClick={onRefresh}
             >
-              <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
+              <RefreshCw
+                className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`}
+              />
             </Button>
           </CardAction>
         </CardHeader>
         <CardContent>
           {rows.length === 0 ? (
             <p className="py-6 text-center text-sm text-gray-500">
-              {view === "open" ? "No open requests." : "Nothing closed recently."}
+              {view === "open"
+                ? "No open requests."
+                : "Nothing closed recently."}
             </p>
           ) : (
             <div className="rounded-md border">
@@ -265,13 +279,27 @@ function Loaded({
                           username={request.username}
                         />
                       </TableCell>
-                      <TableCell>{PRIVACY_TYPE_LABELS[request.type]}</TableCell>
+                      <TableCell>
+                        <Button
+                          variant="link"
+                          className="h-auto p-0"
+                          aria-label={`Open ${PRIVACY_TYPE_LABELS[request.type]} request`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onSelect(request.id);
+                          }}
+                        >
+                          {PRIVACY_TYPE_LABELS[request.type]}
+                        </Button>
+                      </TableCell>
                       <TableCell>
                         <div className="flex flex-wrap gap-1">
                           <Badge variant={statusTone(request.status)}>
                             {PRIVACY_STATUS_LABELS[request.status]}
                           </Badge>
-                          {request.hold && <Badge variant="danger">On hold</Badge>}
+                          {request.hold && (
+                            <Badge variant="danger">On hold</Badge>
+                          )}
                         </div>
                       </TableCell>
                       <TableCell>

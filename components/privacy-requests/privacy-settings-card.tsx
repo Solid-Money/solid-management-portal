@@ -215,6 +215,8 @@ export function PrivacySettingsCard({
     [overview.config, draft, overview.catalog],
   );
   const dirty = Object.keys(patch).length > 0;
+  // Unreadable settings are saved as shown to recover, with nothing edited.
+  const canPreview = errors.length === 0 && (dirty || overview.unreadable);
 
   const set = <K extends keyof SettingsForm>(key: K, value: SettingsForm[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
@@ -266,16 +268,16 @@ export function PrivacySettingsCard({
         {overview.unreadable && (
           <div className="flex gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            The saved settings could not be read. Defaults are shown and
-            nobody can erase until they are saved again.
+            The saved settings could not be read. Defaults are shown and nobody
+            can erase until they are saved again.
           </div>
         )}
         {noOperators && (
           <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            No operators yet: nobody can run an erasure, approve one or
-            download a copy. Add the first operators below; after that only
-            operators can change the list.
+            No operators yet: nobody can run an erasure, approve one or download
+            a copy. Add the first operators below; after that only operators can
+            change the list.
           </div>
         )}
 
@@ -513,7 +515,7 @@ export function PrivacySettingsCard({
           </div>
         </section>
 
-        {errors.length > 0 && dirty && (
+        {errors.length > 0 && (dirty || overview.unreadable) && (
           <ul className="list-disc space-y-1 rounded-md border border-red-200 bg-red-50 p-3 pl-7 text-sm text-red-800">
             {errors.map((error) => (
               <li key={error}>{error}</li>
@@ -532,7 +534,7 @@ export function PrivacySettingsCard({
           Reset
         </Button>
         <Button
-          disabled={!dirty || errors.length > 0 || previewMutation.isPending}
+          disabled={!canPreview || previewMutation.isPending}
           onClick={() => previewMutation.mutate(patch)}
         >
           {previewMutation.isPending ? (
@@ -540,7 +542,7 @@ export function PrivacySettingsCard({
           ) : (
             <Eye className="h-4 w-4" />
           )}
-          Preview changes
+          {dirty ? "Preview changes" : "Preview saving these settings"}
         </Button>
       </CardFooter>
 
@@ -564,7 +566,13 @@ export function PrivacySettingsCard({
                 {preview.result.refusal}
               </div>
             )}
-            <ul className="divide-y rounded-md border text-sm">
+            {preview.result.changes.length === 0 && (
+              <p className="text-sm text-gray-600">
+                No setting changes. Saving stores the settings shown, so they
+                can be read again.
+              </p>
+            )}
+            <ul className="divide-y rounded-md border text-sm empty:hidden">
               {preview.result.changes.map((change) => (
                 <li key={change.field} className="space-y-0.5 px-3 py-2">
                   <div className="font-medium text-gray-900">
@@ -664,8 +672,8 @@ function GroupRows({
               )}
               {missingKey && (
                 <div className="mt-1 text-red-700">
-                  This server has no key for it: an erasure is refused until
-                  the key is added or this is set to keep.
+                  This server has no key for it: an erasure is refused until the
+                  key is added or this is set to keep.
                 </div>
               )}
             </TableCell>

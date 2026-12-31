@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -156,6 +156,21 @@ export function PrivacyRequestDetail({
       query.state.data?.status === "in_progress" ? 5_000 : false,
   });
 
+  // A run followed here finishes on its own: when it does, the list and its
+  // counts need the new status too.
+  const status = request.data?.status;
+  const lastStatus = useRef(status);
+  useEffect(() => {
+    if (
+      lastStatus.current === "in_progress" &&
+      status &&
+      status !== "in_progress"
+    ) {
+      onChanged();
+    }
+    lastStatus.current = status;
+  }, [status, onChanged]);
+
   if (request.isPending) {
     return (
       <div className="flex justify-center py-10">
@@ -166,7 +181,9 @@ export function PrivacyRequestDetail({
   if (request.isError || !request.data) {
     return (
       <div className="space-y-2 py-6 text-sm text-gray-600">
-        <p>This request could not be loaded: {describeApiError(request.error)}</p>
+        <p>
+          This request could not be loaded: {describeApiError(request.error)}
+        </p>
         <Button variant="outline" size="sm" onClick={() => request.refetch()}>
           Try again
         </Button>
@@ -207,7 +224,8 @@ function RequestBody({
   const [releaseChecks, setReleaseChecks] = useState<string[]>([]);
   const [copy, setCopy] = useState<PrivacyExportPreview | null>(null);
   const latestDay = dayOf(
-    new Date(record.dueAt).getTime() + overview.config.maxExtensionDays * DAY_MS,
+    new Date(record.dueAt).getTime() +
+      overview.config.maxExtensionDays * DAY_MS,
   );
   const earliestDay = dayOf(new Date(record.dueAt).getTime() + DAY_MS);
   const [extendDay, setExtendDay] = useState(latestDay);
@@ -218,11 +236,24 @@ function RequestBody({
     onChanged();
   };
 
+  // Release boxes can change while a preview is on its way: only the answer
+  // to the latest one is shown, so Request and Approve never use a plan for
+  // a selection the operator has since changed.
+  const previewSeq = useRef(0);
   const previewErasure = useMutation({
-    mutationFn: async (release: string[]) =>
+    mutationFn: async ({ release }: { release: string[]; seq: number }) =>
       (await previewPrivacyErasure(record.id, release)).data.data,
-    onSuccess: (result) => setErasure(result),
+    onSuccess: (result, { seq }) => {
+      if (seq === previewSeq.current) setErasure(result);
+    },
+    onError: (_error, { seq }) => {
+      if (seq === previewSeq.current) setErasure(null);
+    },
   });
+  const runErasurePreview = (release: string[]) => {
+    previewSeq.current += 1;
+    previewErasure.mutate({ release, seq: previewSeq.current });
+  };
 
   const previewCopy = useMutation({
     mutationFn: async () => (await previewPrivacyExport(record.id)).data.data,
@@ -297,7 +328,7 @@ function RequestBody({
       : releaseChecks.filter((id) => id !== checkId);
     setReleaseChecks(next);
     // What may run depends on what is released: preview again with it.
-    previewErasure.mutate(next);
+    runErasurePreview(next);
   };
 
   const approval = record.approval;
@@ -346,7 +377,11 @@ function RequestBody({
         <Fact label="Came in by" value={PRIVACY_SOURCE_LABELS[record.source]} />
         <Fact
           label="Recorded by"
-          value={record.createdBy === "app" ? "The customer, in the app" : record.createdBy}
+          value={
+            record.createdBy === "app"
+              ? "The customer, in the app"
+              : record.createdBy
+          }
         />
         {record.conversationId && (
           <Fact
@@ -415,7 +450,7 @@ function RequestBody({
                 variant="outline"
                 size="sm"
                 disabled={previewErasure.isPending}
-                onClick={() => previewErasure.mutate(releaseChecks)}
+                onClick={() => runErasurePreview(releaseChecks)}
               >
                 {previewErasure.isPending ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -453,7 +488,12 @@ function RequestBody({
                   <Button
                     size="sm"
                     variant="destructive"
-                    disabled={!erasure || planMoved || !erasure.canRun}
+                    disabled={
+                      !erasure ||
+                      planMoved ||
+                      !erasure.canRun ||
+                      previewErasure.isPending
+                    }
                     onClick={() => setAction("approve")}
                   >
                     Approve and erase
@@ -670,7 +710,9 @@ function RequestBody({
         description={`GDPR allows an extension for complex or many requests, and the customer must be told why within the first month. At most ${overview.config.maxExtensionDays} days past the original deadline.`}
         reasonLabel="Why (tell the customer this too)"
         confirmLabel="Extend"
-        confirmDisabled={!extendDay || extendDay < earliestDay || extendDay > latestDay}
+        confirmDisabled={
+          !extendDay || extendDay < earliestDay || extendDay > latestDay
+        }
         pending={act.isPending}
         onConfirm={(text) => act.mutate({ kind: "extend", text })}
       >
@@ -863,8 +905,8 @@ function ErasurePreview({
           What happens to each place their data is
         </h4>
         <p className="text-sm text-gray-600">
-          {toErase.length} places erased ({erasedCount} records found), the
-          rest kept with the reason shown.
+          {toErase.length} places erased ({erasedCount} records found), the rest
+          kept with the reason shown.
         </p>
         <div className="max-h-[28rem] overflow-y-auto rounded-md border">
           <Table>
@@ -919,16 +961,16 @@ function GroupedPlanRows({
         <TableRow key={row.id}>
           <TableCell className="whitespace-normal">
             <div className="font-medium">{row.label}</div>
-            {row.note && <div className="text-xs text-gray-500">{row.note}</div>}
+            {row.note && (
+              <div className="text-xs text-gray-500">{row.note}</div>
+            )}
             {row.manualStep && (
               <div className="text-xs text-amber-700">
                 By hand: {row.manualStep}
               </div>
             )}
             {row.notConfigured && (
-              <div className="text-xs text-red-700">
-                No key on this server.
-              </div>
+              <div className="text-xs text-red-700">No key on this server.</div>
             )}
           </TableCell>
           <TableCell>

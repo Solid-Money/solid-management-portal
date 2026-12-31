@@ -2,7 +2,15 @@
 
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Eye, Loader2, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  Eye,
+  Loader2,
+  Play,
+  Plus,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -101,7 +109,9 @@ export function BrevoListSyncCard() {
       </Card>
     );
   }
-  if (overview.isError || !overview.data) {
+  // A failed background refresh keeps the last overview: the editor stays, so
+  // an unsaved draft or an open preview is not lost.
+  if (!overview.data) {
     return (
       <Card>
         <CardHeader>
@@ -109,7 +119,11 @@ export function BrevoListSyncCard() {
         </CardHeader>
         <CardContent className="py-6 text-sm text-gray-600">
           The sync settings could not be loaded.{" "}
-          <Button variant="link" className="px-0" onClick={() => overview.refetch()}>
+          <Button
+            variant="link"
+            className="px-0"
+            onClick={() => overview.refetch()}
+          >
             Try again
           </Button>
         </CardContent>
@@ -121,6 +135,8 @@ export function BrevoListSyncCard() {
       // A new revision (another admin saved) starts the form from it.
       key={overview.data.revision}
       overview={overview.data}
+      refreshFailed={overview.isRefetchError}
+      onRetryRefresh={() => void overview.refetch()}
       onSaved={(next) => queryClient.setQueryData(BREVO_LIST_SYNC_KEY, next)}
       onRefresh={() =>
         void queryClient.invalidateQueries({ queryKey: BREVO_LIST_SYNC_KEY })
@@ -131,15 +147,21 @@ export function BrevoListSyncCard() {
 
 function BrevoListSyncEditor({
   overview,
+  refreshFailed,
+  onRetryRefresh,
   onSaved,
   onRefresh,
 }: {
   overview: BrevoListSyncOverview;
+  refreshFailed: boolean;
+  onRetryRefresh: () => void;
   onSaved: (overview: BrevoListSyncOverview) => void;
   onRefresh: () => void;
 }) {
   const saved = overview.config;
-  const [draft, setDraft] = useState<BrevoListSyncConfig>(() => cloneConfig(saved));
+  const [draft, setDraft] = useState<BrevoListSyncConfig>(() =>
+    cloneConfig(saved),
+  );
   const [preview, setPreview] = useState<{
     patch: BrevoListSyncPatch;
     result: BrevoListSyncPreview;
@@ -147,6 +169,7 @@ function BrevoListSyncEditor({
   const [runPreview, setRunPreview] = useState<BrevoListSyncRunPreview | null>(
     null,
   );
+  const [newerSaved, setNewerSaved] = useState(false);
 
   const cohortName = useMemo(() => {
     const names = new Map(
@@ -175,8 +198,11 @@ function BrevoListSyncEditor({
     mutationFn: async (body: BrevoListSyncPatch) =>
       (await previewBrevoListSync(body)).data.data,
     onSuccess: (result, body) => {
+      // A newer revision (another admin saved) is not loaded here: that would
+      // start the form afresh and drop this draft. The preview already shows
+      // the result on top of their save, and Confirm sends its revision.
       setPreview({ patch: body, result });
-      if (result.revision !== overview.revision) onRefresh();
+      if (result.revision !== overview.revision) setNewerSaved(true);
     },
   });
 
@@ -208,7 +234,7 @@ function BrevoListSyncEditor({
     mutationFn: async () => (await previewBrevoListSyncRun()).data.data,
     onSuccess: (result) => {
       setRunPreview(result);
-      if (result.revision !== overview.revision) onRefresh();
+      if (result.revision !== overview.revision) setNewerSaved(true);
     },
   });
 
@@ -240,8 +266,10 @@ function BrevoListSyncEditor({
     runPreviewMutation.isPending ||
     runMutation.isPending;
 
-  const setField = (field: keyof Omit<BrevoListSyncConfig, "lists">, value: boolean) =>
-    setDraft((current) => ({ ...current, [field]: value }));
+  const setField = (
+    field: keyof Omit<BrevoListSyncConfig, "lists">,
+    value: boolean,
+  ) => setDraft((current) => ({ ...current, [field]: value }));
   const setMapping = (index: number, change: Partial<BrevoListMapping>) =>
     setDraft((current) => ({
       ...current,
@@ -284,6 +312,36 @@ function BrevoListSyncEditor({
       </CardHeader>
 
       <CardContent className="space-y-6 py-4">
+        {refreshFailed && (
+          <div className="flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span className="flex-1">
+              The latest sync status could not be loaded. What is shown may be
+              out of date; your edits are kept.
+            </span>
+            <Button size="sm" variant="outline" onClick={onRetryRefresh}>
+              Try again
+            </Button>
+          </div>
+        )}
+        {newerSaved && (
+          <div className="flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span className="flex-1">
+              Another admin saved these settings after you opened them. Previews
+              include their save. Reload to start from the latest settings (this
+              drops your unsaved edits).
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={onRefresh}
+            >
+              Reload
+            </Button>
+          </div>
+        )}
         <fieldset disabled={busy} className="space-y-3">
           <legend className="mb-2 text-sm font-semibold text-gray-900">
             Rules
@@ -341,9 +399,9 @@ function BrevoListSyncEditor({
             </Button>
           </div>
           <p className="text-xs text-gray-500">
-            Each list is fully managed: the sync removes anyone on it who is
-            not an eligible member of its cohort, including contacts added by
-            hand in Brevo.
+            Each list is fully managed: the sync removes anyone on it who is not
+            an eligible member of its cohort, including contacts added by hand
+            in Brevo.
           </p>
           <div className="overflow-x-auto rounded-md border">
             <Table>
@@ -453,7 +511,9 @@ function BrevoListSyncEditor({
                         </SelectTrigger>
                         <SelectContent>
                           {(
-                            Object.keys(BREVO_PURPOSE_LABELS) as BrevoListPurpose[]
+                            Object.keys(
+                              BREVO_PURPOSE_LABELS,
+                            ) as BrevoListPurpose[]
                           ).map((purpose) => (
                             <SelectItem key={purpose} value={purpose}>
                               {BREVO_PURPOSE_LABELS[purpose].label}
@@ -517,7 +577,10 @@ function BrevoListSyncEditor({
             <p className="text-xs text-red-600">{overview.lastRun.error}</p>
           )}
           {overview.lastRun && overview.lastRun.lists.length > 0 && (
-            <BrevoSyncImpactTable plans={overview.lastRun.lists} mode="result" />
+            <BrevoSyncImpactTable
+              plans={overview.lastRun.lists}
+              mode="result"
+            />
           )}
         </section>
       </CardContent>
