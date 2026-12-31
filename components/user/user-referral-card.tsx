@@ -98,6 +98,23 @@ function StatusCell({ row }: { row: AdminReferralRewardRow }) {
           {shortDate(row.reinstatedAt)}
         </p>
       )}
+      {row.clawbackHeldAt && row.status === "paid" && (
+        <p className="text-[11px] text-amber-700">
+          Clawback held since {shortDate(row.clawbackHeldAt)} — the
+          friend&apos;s spend fell under the bar with no refund to explain it;
+          nothing is booked against either side until an admin chooses Claw
+          back or Keep paid in Referral Review
+        </p>
+      )}
+      {row.clawbackHoldClearedAt && row.status === "paid" && (
+        <p
+          className="text-[11px] text-emerald-700"
+          title={row.clawbackHoldClearedNote}
+        >
+          Kept paid by {row.clawbackHoldClearedBy ?? "an admin"} ·{" "}
+          {shortDate(row.clawbackHoldClearedAt)}
+        </p>
+      )}
       <DebtOffsetLines row={row} />
       <ClawbackLines row={row} />
       {row.payoutTxUrl && (

@@ -263,7 +263,18 @@ export function AntiAbuseConfigEditor({ config }: { config: AntiAbuseConfig }) {
       >
         <ReferralRulesEditor
           rules={draft.referralRules}
-          defaults={config.defaults.referralRules}
+          defaults={
+            // A backend that reports the hold switch but not its default must
+            // not lose the switch on Restore defaults: it ships on.
+            config.referralRules.holdUnexplainedSpendDrops !== undefined
+              ? {
+                  ...config.defaults.referralRules,
+                  holdUnexplainedSpendDrops:
+                    config.defaults.referralRules.holdUnexplainedSpendDrops ??
+                    true,
+                }
+              : config.defaults.referralRules
+          }
           onChange={(referralRules) => edit((d) => ({ ...d, referralRules }))}
         />
       </ConfigSection>
@@ -533,6 +544,14 @@ function diff(
     ) {
       risky.push(
         "Qualified referrals are paid even if the friend stops using the card.",
+      );
+    }
+    if (
+      saved.referralRules.holdUnexplainedSpendDrops === true &&
+      draft.referralRules.holdUnexplainedSpendDrops === false
+    ) {
+      risky.push(
+        "A reward whose spend vanishes with no refund behind it is voided, or clawed back from both sides, automatically again — as happened to friends who switched card and read as $0.",
       );
     }
     if (
@@ -1401,6 +1420,27 @@ function ReferralRulesEditor({
           make this purchase, so they can nudge them before the payout.
         </p>
       </div>
+
+      {rules.holdUnexplainedSpendDrops !== undefined && (
+        <div className="space-y-3 rounded-lg border border-gray-200 p-4">
+          <ToggleField
+            label="Hold unexplained spend drops for review"
+            value={rules.holdUnexplainedSpendDrops}
+            onChange={(value) =>
+              onChange({ ...rules, holdUnexplainedSpendDrops: value })
+            }
+            tooltip={`When a friend's spend falls back under the bar with no refund on any of their cards to explain it, the payout holds the reward in Referral Review and the clawback stands down, instead of reversing it as a chargeback. Default ${defaults.holdUnexplainedSpendDrops === false ? "off" : "on"}.`}
+          />
+          <p className="text-xs text-gray-500">
+            Spend that disappears without a refund is usually a gap in what we
+            read, not a friend taking money back — in November friends who
+            switched to a new card read as $0 and were charged back. Refunds
+            that take a friend under the bar are still charged back as before.
+            A held reward is paid with &ldquo;Approve as goodwill&rdquo; or
+            voided with &ldquo;Reject&rdquo;.
+          </p>
+        </div>
+      )}
 
       {!same(rules, defaults) && (
         <button

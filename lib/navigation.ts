@@ -1,17 +1,21 @@
 import {
   Activity,
+  ArrowDownToLine,
+  Gavel,
   BadgePercent,
   AlertTriangle,
   BarChart2,
   BellRing,
   Headphones,
   Inbox,
+  KeyRound,
   LayoutDashboard,
   Settings2,
   ArrowRightLeft,
   BarChart3,
   BookOpen,
   Bot,
+  Briefcase,
   CircleAlert,
   Coins,
   CreditCard,
@@ -22,14 +26,18 @@ import {
   Image,
   Layers,
   LayoutTemplate,
+  LifeBuoy,
   ListTodo,
   Megaphone,
   Percent,
+  Presentation,
   Receipt,
+  Repeat,
   Share2,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Star,
   Terminal,
@@ -37,6 +45,8 @@ import {
   UserCog,
   Users,
   UsersRound,
+  Undo2,
+  Vault,
   Wallet,
   Workflow,
   Zap,
@@ -111,6 +121,13 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: CircleAlert,
       },
       {
+        href: "/support/card-spend-blocks",
+        label: "Card Blocks",
+        description:
+          "Cards declined on every payment by a backend block — preview, then lift",
+        icon: CreditCard,
+      },
+      {
         href: "/security/revoke-sessions",
         label: "Session Revoke",
         description:
@@ -148,10 +165,24 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: Activity,
       },
       {
+        href: "/swaps",
+        label: "Swaps",
+        description:
+          "Successful, failed and stuck swaps over time, and why they failed",
+        icon: Repeat,
+      },
+      {
         href: "/card-transactions",
         label: "Card Transactions",
         description: "Card spend with cashback and the fees charged on it",
         icon: CreditCard,
+      },
+      {
+        href: "/wallet-topups",
+        label: "Wallet Top-ups",
+        description:
+          "Apple Pay and Google Pay top-ups through Wirex, with their estimation ids",
+        icon: Smartphone,
       },
       {
         href: "/errors",
@@ -222,6 +253,41 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: Wallet,
       },
       {
+        href: "/tier-refunds",
+        label: "Tier refunds",
+        description:
+          "Refund paid Prime/Ultra memberships, approve and follow refunds",
+        icon: Undo2,
+      },
+      {
+        href: "/withdrawals",
+        label: "Withdrawals",
+        description:
+          "Earn withdrawal queues: free funds in protocols or by bridge, then propose the solve to the Safe",
+        icon: ArrowDownToLine,
+      },
+      {
+        href: "/liquidations",
+        label: "Liquidations",
+        description:
+          "Card credit loans by health: grace clocks, loans that can be sold, and the plan for each",
+        icon: Gavel,
+      },
+      {
+        href: "/vaults",
+        label: "Vaults",
+        description:
+          "Each vault's strategy: TVL and flows, allocation, depegged positions, share price, APY and fees",
+        icon: Vault,
+      },
+      {
+        href: "/stuck-transfers",
+        label: "Stuck transfers",
+        description:
+          "Pay out failed bank deposits and recover tokens stuck at deposit addresses — preview, then confirm",
+        icon: LifeBuoy,
+      },
+      {
         href: "/landing-apy",
         label: "Landing APY",
         description: "The APY figures shown on the marketing site",
@@ -280,6 +346,20 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: ShieldAlert,
       },
       {
+        href: "/sign-in-codes",
+        label: "Sign-in codes",
+        description:
+          "Email codes for signup, recovery and email changes: lifetimes, recovery session, email branding, older app builds",
+        icon: KeyRound,
+      },
+      {
+        href: "/address-poisoning",
+        label: "Address poisoning",
+        description:
+          "Planted lookalike transfers kept out of Activity and Recent, and the app's Send-screen warnings",
+        icon: ShieldCheck,
+      },
+      {
         href: "/tokens",
         label: "Tokens",
         description:
@@ -326,6 +406,13 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: Megaphone,
       },
       {
+        href: "/business-preorders",
+        label: "Business pre-orders",
+        description:
+          "Who reserved a Solid Business account: company details, refunds and the offer's price and settings",
+        icon: Briefcase,
+      },
+      {
         href: "/cohorts",
         label: "Cohorts",
         description: "User segments and email exports for lifecycle sends",
@@ -370,6 +457,13 @@ export const NAV_GROUPS: NavGroup[] = [
         description:
           "Limited-time multipliers on referral v4 card credit bonuses",
         icon: Zap,
+      },
+      {
+        href: "/investor-room",
+        label: "Investor room",
+        description:
+          "The deck on investors.solid.xyz: a link per investor, who opened it and time per slide",
+        icon: Presentation,
       },
       {
         href: "/kols",

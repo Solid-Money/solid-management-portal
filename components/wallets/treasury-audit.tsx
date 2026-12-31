@@ -82,6 +82,8 @@ const SETTING_LABELS: Record<string, string> = {
   minLegUsd: "Smallest refill ($)",
   maxSlippagePercent: "Max slippage (%)",
   masterGasReserve: "Master wallet gas reserve (ETH)",
+  forecastEnabled: "Payout estimates",
+  forecastHours: "Payout estimate hours",
 };
 
 // Exactly as stored, never rounded: see `exactAmount`.

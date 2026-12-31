@@ -84,8 +84,20 @@ export function reviewReasonLabel(reason: string): string {
       return "Referrer blocked (hold)";
     case "velocity_over_monthly_threshold":
       return "Referrer over the monthly threshold";
+    case "spend_drop_unexplained":
+      return "Spend fell under the bar with no refund to explain it — approve as goodwill to pay, or reject";
     default:
       return reason;
+  }
+}
+
+/** Why a paid reward's clawback is held for an admin, as one short phrase. */
+export function clawbackHoldReasonLabel(reason: string | undefined): string {
+  switch (reason) {
+    case "spend_drop_unexplained":
+      return "spend fell under the bar with no refund to explain it";
+    default:
+      return reason ?? "no reason recorded";
   }
 }
 

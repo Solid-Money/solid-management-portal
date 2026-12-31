@@ -5,13 +5,20 @@ import { toast } from "sonner";
 
 import { useAuth } from "@/components/auth-provider";
 import api from "@/lib/api";
+import { ALL_HOLDING_POINTS_VAULTS } from "@/lib/holding-points";
 import {
   FullRewardsConfig,
+  PointsEarningConfig,
   ProductFeesConfig,
   ReferralCashbackConfig,
   TierMembershipConfig,
   YieldBoostConfig,
+  GiftPacketsConfig,
 } from "@/types";
+import {
+  fillBalanceRates,
+  POINTS_PROGRAM_DEFAULTS,
+} from "@/lib/points-program";
 import type { ReferralV4Config } from "@/types/referral-v4";
 
 /** Shipped defaults for the referral cashback program (mirrors the backend). */
@@ -26,6 +33,55 @@ export const REFERRAL_CASHBACK_DEFAULTS: ReferralCashbackConfig = {
   reversalWindowDays: 60,
   autoReviewMonthlyThreshold: 20,
 };
+
+/**
+ * Shipped defaults for the holding points settings (mirror the backend), for a
+ * backend that does not send them yet: every vault counts, a measurement is
+ * good for 6 hours, a correction treats a balance 10% or more under its
+ * expected value as a failed read, a preview can be confirmed for 24 hours,
+ * and corrected points count toward referral rewards. New savers are found
+ * from measured savings (opted-in users only) and from vault deposits, and a
+ * first award pays back up to 24 hours; the backfill samples share history
+ * every 3 hours, its preview can be confirmed for 24 hours, and its points
+ * count toward referral rewards.
+ */
+export const HOLDING_POINTS_DEFAULTS: Pick<
+  PointsEarningConfig,
+  | "holdingFundsCountedVaults"
+  | "holdingFundsMaxBalanceAgeHours"
+  | "holdingCorrectionFailedReadTolerancePercent"
+  | "holdingCorrectionPreviewTtlHours"
+  | "holdingCorrectionEarnsReferralRewards"
+  | "holdingFundsDiscoveryAccountsEnabled"
+  | "holdingFundsDiscoveryOptedInOnly"
+  | "holdingFundsDiscoverySubgraphEnabled"
+  | "holdingFundsFirstAccrualLookbackHours"
+  | "holdingBackfillSampleIntervalHours"
+  | "holdingBackfillPreviewTtlHours"
+  | "holdingBackfillEarnsReferralRewards"
+> = {
+  holdingFundsCountedVaults: ALL_HOLDING_POINTS_VAULTS,
+  holdingFundsMaxBalanceAgeHours: 6,
+  holdingCorrectionFailedReadTolerancePercent: 10,
+  holdingCorrectionPreviewTtlHours: 24,
+  holdingCorrectionEarnsReferralRewards: true,
+  holdingFundsDiscoveryAccountsEnabled: true,
+  holdingFundsDiscoveryOptedInOnly: true,
+  holdingFundsDiscoverySubgraphEnabled: true,
+  holdingFundsFirstAccrualLookbackHours: 24,
+  holdingBackfillSampleIntervalHours: 3,
+  holdingBackfillPreviewTtlHours: 24,
+  holdingBackfillEarnsReferralRewards: true,
+};
+
+/** `values` without its undefined and null entries, to spread over defaults. */
+function definedOnly<T extends Record<string, unknown>>(values: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(values).filter(
+      ([, value]) => value !== undefined && value !== null,
+    ),
+  ) as Partial<T>;
+}
 
 /**
  * Shipped defaults for referral v4 (mirrors the contract). Off until launch.
@@ -105,6 +161,10 @@ export const PRODUCT_FEES_DEFAULTS: ProductFeesConfig = {
   offRamp: { ...DEFAULT_RATES },
   bankDeposit: { ...DEFAULT_RATES },
   transfi: { ...DEFAULT_RATES },
+  // The two card purchase fees: the same on Core and Prime, free on Ultra. Only the Credit one is on
+  // by default.
+  cardSpend: { enabled: false, tier1: 0.005, tier2: 0.005, tier3: 0 },
+  creditSpend: { enabled: true, tier1: 0.005, tier2: 0.005, tier3: 0 },
   // $10 is the number the product shipped on, and the same number the savings
   // gate this replaced asked applicants to hold.
   rainCardOnboarding: { enabled: false, amountUsd: 10, countryOverrides: {} },
@@ -179,6 +239,24 @@ export const YIELD_BOOST_DEFAULTS: YieldBoostConfig = {
   maxDailyPayoutUsd: 2500,
 };
 
+/** Shipped gift packet settings (mirror the backend's GIFT_PACKETS_DEFAULTS). */
+export const GIFT_PACKETS_DEFAULTS: GiftPacketsConfig = {
+  enabled: true,
+  minPacketUsd: 5,
+  maxPacketUsd: 100,
+  maxDailySendUsd: 300,
+  bonusEnabled: true,
+  bonusPaidTo: "both",
+  bonusUsd: 5,
+  senderBonusUsd: 5,
+  bonusMaxSoFuse: 20000,
+  bonusBudgetUsd: 20000,
+  bonusMinPacketUsd: 5,
+  bonusMaxPerSender: 10,
+  bonusSignupWindowDays: 7,
+  bonusPurchaseWindowDays: 30,
+};
+
 /**
  * Shipped euro caps (mirror the backend): what a euro cardholder's card
  * cashback and subscription cashback are held to each month, per tier, and the
@@ -212,18 +290,15 @@ export function withConfigDefaults(
       ...cashback,
       tier1: {
         ...cashback.tier1,
-        monthlyCapEur:
-          cashback.tier1.monthlyCapEur ?? euroCaps.cashback.tier1,
+        monthlyCapEur: cashback.tier1.monthlyCapEur ?? euroCaps.cashback.tier1,
       },
       tier2: {
         ...cashback.tier2,
-        monthlyCapEur:
-          cashback.tier2.monthlyCapEur ?? euroCaps.cashback.tier2,
+        monthlyCapEur: cashback.tier2.monthlyCapEur ?? euroCaps.cashback.tier2,
       },
       tier3: {
         ...cashback.tier3,
-        monthlyCapEur:
-          cashback.tier3.monthlyCapEur ?? euroCaps.cashback.tier3,
+        monthlyCapEur: cashback.tier3.monthlyCapEur ?? euroCaps.cashback.tier3,
       },
     },
     subscriptionDiscount: {
@@ -254,6 +329,32 @@ export function withConfigDefaults(
       cardBalanceEnabled: config.points.cardBalanceEnabled ?? false,
       cardBalancePointsPerDollarPerHour:
         config.points.cardBalancePointsPerDollarPerHour ?? 1,
+      ...HOLDING_POINTS_DEFAULTS,
+      ...definedOnly({
+        holdingFundsCountedVaults: config.points.holdingFundsCountedVaults,
+        holdingFundsMaxBalanceAgeHours:
+          config.points.holdingFundsMaxBalanceAgeHours,
+        holdingCorrectionFailedReadTolerancePercent:
+          config.points.holdingCorrectionFailedReadTolerancePercent,
+        holdingCorrectionPreviewTtlHours:
+          config.points.holdingCorrectionPreviewTtlHours,
+        holdingCorrectionEarnsReferralRewards:
+          config.points.holdingCorrectionEarnsReferralRewards,
+        holdingFundsDiscoveryAccountsEnabled:
+          config.points.holdingFundsDiscoveryAccountsEnabled,
+        holdingFundsDiscoveryOptedInOnly:
+          config.points.holdingFundsDiscoveryOptedInOnly,
+        holdingFundsDiscoverySubgraphEnabled:
+          config.points.holdingFundsDiscoverySubgraphEnabled,
+        holdingFundsFirstAccrualLookbackHours:
+          config.points.holdingFundsFirstAccrualLookbackHours,
+        holdingBackfillSampleIntervalHours:
+          config.points.holdingBackfillSampleIntervalHours,
+        holdingBackfillPreviewTtlHours:
+          config.points.holdingBackfillPreviewTtlHours,
+        holdingBackfillEarnsReferralRewards:
+          config.points.holdingBackfillEarnsReferralRewards,
+      }),
     },
     referralCashback: {
       ...REFERRAL_CASHBACK_DEFAULTS,
@@ -270,18 +371,46 @@ export function withConfigDefaults(
           },
         }
       : {}),
+    ...(config.pointsProgram
+      ? {
+          pointsProgram: {
+            ...POINTS_PROGRAM_DEFAULTS,
+            ...config.pointsProgram,
+            balanceRates: fillBalanceRates(config.pointsProgram.balanceRates),
+            bonuses: {
+              ...POINTS_PROGRAM_DEFAULTS.bonuses,
+              ...config.pointsProgram.bonuses,
+            },
+            // One spelling for "not set", so a date cleared in the form (null)
+            // does not read as an unsaved change against a stored "".
+            startAt: config.pointsProgram.startAt || null,
+            endAt: config.pointsProgram.endAt || null,
+          },
+        }
+      : {}),
     productFees: {
       ...PRODUCT_FEES_DEFAULTS,
       ...fees,
       swap: { ...PRODUCT_FEES_DEFAULTS.swap, ...fees?.swap },
       stocks: { ...PRODUCT_FEES_DEFAULTS.stocks, ...fees?.stocks },
       fx: { ...PRODUCT_FEES_DEFAULTS.fx, ...fees?.fx },
-      offRamp: { ...PRODUCT_FEES_DEFAULTS.offRamp, ...fees?.offRamp },
+      // The backend reads this out as `bankWithdrawal` but takes it back as
+      // `offRamp`. Every save on the fees page sends every product, so missing
+      // it here would publish the defaults over the live rates.
+      offRamp: {
+        ...PRODUCT_FEES_DEFAULTS.offRamp,
+        ...(fees?.offRamp ?? fees?.bankWithdrawal),
+      },
       bankDeposit: {
         ...PRODUCT_FEES_DEFAULTS.bankDeposit,
         ...fees?.bankDeposit,
       },
       transfi: { ...PRODUCT_FEES_DEFAULTS.transfi, ...fees?.transfi },
+      cardSpend: { ...PRODUCT_FEES_DEFAULTS.cardSpend, ...fees?.cardSpend },
+      creditSpend: {
+        ...PRODUCT_FEES_DEFAULTS.creditSpend,
+        ...fees?.creditSpend,
+      },
       rainCardOnboarding: {
         ...PRODUCT_FEES_DEFAULTS.rainCardOnboarding,
         ...fees?.rainCardOnboarding,
@@ -307,6 +436,13 @@ export function withConfigDefaults(
       tier2: { ...YIELD_BOOST_DEFAULTS.tier2, ...boost?.tier2 },
       tier3: { ...YIELD_BOOST_DEFAULTS.tier3, ...boost?.tier3 },
     },
+    // Left absent when the backend doesn't send it, so the section can say it
+    // isn't available yet instead of editing settings nothing reads.
+    ...(config.giftPackets
+      ? {
+          giftPackets: { ...GIFT_PACKETS_DEFAULTS, ...config.giftPackets },
+        }
+      : {}),
   };
 }
 
@@ -360,6 +496,13 @@ export interface ConfigEditor {
      * others' Save buttons keep reflecting their own unsaved edits.
      */
     field?: string,
+    /**
+     * The section as the save published it, when that differs from the draft
+     * (trimmed text, numbers parsed): both the draft and the pristine copy take
+     * it, so later checks compare against what is actually stored. Whole
+     * sections only; ignored with `field`.
+     */
+    published?: unknown,
   ) => Promise<void>;
   clearCache: () => Promise<void>;
   refetch: () => Promise<void>;
@@ -428,7 +571,13 @@ export function useConfigEditor(): ConfigEditor {
     (
       section: keyof FullRewardsConfig,
       field: string,
-      value: string | number | boolean | string[] | Record<string, number> | null,
+      value:
+        | string
+        | number
+        | boolean
+        | string[]
+        | Record<string, number>
+        | null,
     ) => {
       setConfig((prev) => {
         if (!prev) return prev;
@@ -501,6 +650,7 @@ export function useConfigEditor(): ConfigEditor {
       data: Record<string, unknown>,
       configKey: keyof FullRewardsConfig,
       field?: string,
+      published?: unknown,
     ) => {
       try {
         setSaving(true);
@@ -522,7 +672,12 @@ export function useConfigEditor(): ConfigEditor {
             JSON.parse(JSON.stringify(value)) as unknown;
 
           if (!field) {
-            return { ...prev, [configKey]: clone(config[configKey]) };
+            return {
+              ...prev,
+              [configKey]: clone(
+                published !== undefined ? published : config[configKey],
+              ),
+            };
           }
 
           const current = config[configKey] as unknown as Record<
@@ -537,6 +692,16 @@ export function useConfigEditor(): ConfigEditor {
             },
           };
         });
+        if (published !== undefined && !field) {
+          setConfig((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  [configKey]: JSON.parse(JSON.stringify(published)) as unknown,
+                }
+              : prev,
+          );
+        }
       } catch (error) {
         console.error(`Failed to save ${section} config:`, error);
         toast.error(`Failed to save ${section} configuration`);

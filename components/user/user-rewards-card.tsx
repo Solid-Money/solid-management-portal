@@ -16,6 +16,7 @@ import {
 } from "@/lib/cashback-bands";
 import { formatBandUsd } from "@/lib/cashback-percentage";
 import { formatUtcDay } from "@/lib/referral-v4";
+import { lifetimeCashbackValue } from "@/lib/lifetime-cashback";
 import { tierTrialRemaining } from "@/lib/tier-trial";
 import { CashbackCurrency, UserRewardsData } from "@/types";
 import { Badge } from "@/components/ui/badge";
@@ -159,6 +160,7 @@ export default function UserRewardsCard({ userId }: { userId: string }) {
 
   const rewards = data?.data;
   const month = rewards ? monthCashbackOf(rewards) : undefined;
+  const lifetime = rewards ? lifetimeCashbackValue(rewards) : undefined;
 
   return (
     <Card>
@@ -206,6 +208,13 @@ export default function UserRewardsCard({ userId }: { userId: string }) {
                   label="Cashback this month"
                   value={monthCashbackValue(rewards, month)}
                   hint={monthCashbackHint(rewards, month)}
+                />
+              )}
+              {lifetime && (
+                <Stat
+                  label="Lifetime cashback"
+                  value={lifetime}
+                  hint="Paid on every card, plus pending — the app's lifetime figure"
                 />
               )}
               <Stat

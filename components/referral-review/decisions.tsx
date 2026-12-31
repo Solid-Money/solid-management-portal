@@ -56,6 +56,17 @@ export const DECISIONS: Record<
       "Cancelled: neither the friend nor the referrer is paid. Approve undoes it.",
     destructive: true,
   },
+  clawback: {
+    label: "Claw back",
+    description:
+      "For a paid reward whose clawback is held. Reverses it and books what each side was paid as a debt, netted from their next referral payout (written off if none comes). Refused when the friend's spend clears the bar again, or a refund is flagged but not sized yet.",
+    destructive: true,
+  },
+  keep_paid: {
+    label: "Keep paid",
+    description:
+      "For a paid reward whose clawback is held. It stays paid, nothing is booked, and the nightly sweep stops holding it for this drop. A refund that later takes the spend under the bar still claws it back.",
+  },
 };
 
 /** The two things a goodwill approval can pay — no typed-in amounts. */

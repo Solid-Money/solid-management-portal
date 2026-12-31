@@ -1,11 +1,16 @@
 "use client";
 
-import { BadgeDollarSign, Percent, RefreshCw, Save } from "lucide-react";
-
+import { useQueryClient } from "@tanstack/react-query";
 import {
-  ConfigSection,
-  InputField,
-} from "@/components/config/config-fields";
+  BadgeDollarSign,
+  Globe,
+  Percent,
+  RefreshCw,
+  Save,
+  Smartphone,
+} from "lucide-react";
+
+import { ConfigSection, InputField } from "@/components/config/config-fields";
 import {
   FEE_PRODUCTS,
   FeeProductRates,
@@ -17,14 +22,17 @@ import {
   OnboardingFeeCharge,
   type OnboardingFeeDefinition,
 } from "@/components/config/onboarding-fee-charge";
+import CardFxPricingSection from "@/components/config/card-fx-pricing";
+import WalletTopupFeeSection from "@/components/config/wallet-topup-fee";
 import { useConfigEditor } from "@/hooks/use-config-editor";
+import { WALLET_TOPUP_FEE_KEYS } from "@/hooks/use-wallet-topup-fee";
 import { FeeFlatCharge, FeeRates, ProductFeesConfig } from "@/types";
 
 /**
  * Flattens one product's rates into the field names the endpoint expects.
  *
- * `PATCH card-fees` takes all six products in one payload, so every save has to
- * send all six — see {@link FeesConfigPage} for why the other five come from the
+ * `PATCH card-fees` takes every product in one payload, so every save has to
+ * send them all — see {@link FeesConfigPage} for why the others come from the
  * saved copy rather than the working one.
  */
 function productFields(
@@ -76,8 +84,8 @@ function onboardingFields(
  * the five you are not. The stored config still carries a program flag, which
  * this page keeps on — the per-product toggles are the real gate.
  *
- * Because all six products share one endpoint, a save has to send all six. It
- * sends the OTHER five from the last copy the server confirmed, so saving Swaps
+ * Because the products share one endpoint, a save has to send them all. It
+ * sends the OTHERS from the last copy the server confirmed, so saving Swaps
  * cannot publish half-finished edits sitting in the Stocks section.
  */
 export default function FeesConfigPage() {
@@ -92,6 +100,7 @@ export default function FeesConfigPage() {
     saveSection,
     clearCache,
   } = useConfigEditor();
+  const queryClient = useQueryClient();
 
   /**
    * Saves one block, taking every other block from the saved copy.
@@ -124,22 +133,33 @@ export default function FeesConfigPage() {
       Object.assign(published, onboardingFields(fee.key, saved[fee.key]));
     }
 
-    await saveSection(
-      label,
-      // Endpoint keeps its original path, which is also what the stored config
-      // keys are named after.
-      "card-fees",
-      {
-        ...published,
-        minChargeUsd: Number(saved.minChargeUsd),
-        // The per-product toggles are the gate, so the program flag stays on.
-        // Sending it false here would silently zero every rate on the page.
-        enabled: true,
-        ...overrides,
-      },
-      "productFees",
-      field,
-    );
+    try {
+      await saveSection(
+        label,
+        // Endpoint keeps its original path, which is also what the stored config
+        // keys are named after.
+        "card-fees",
+        {
+          ...published,
+          minChargeUsd: Number(saved.minChargeUsd),
+          // The per-product toggles are the gate, so the program flag stays on.
+          // Sending it false here would silently zero every rate on the page.
+          enabled: true,
+          ...overrides,
+        },
+        "productFees",
+        field,
+      );
+    } finally {
+      // The top-up fee section reads the program's minimum charge and switch
+      // from its own query, which this save does not refresh. After every
+      // attempt, since saveSection does not say whether it saved. An unsaved
+      // top-up draft survives: that editor remounts only when the top-up's own
+      // settings change, and this save never sends them.
+      void queryClient.invalidateQueries({
+        queryKey: WALLET_TOPUP_FEE_KEYS.view,
+      });
+    }
   };
 
   const saveProduct = (product: FeeProductDefinition) =>
@@ -205,14 +225,16 @@ export default function FeesConfigPage() {
         <p className="mt-1">
           Percentages are entered as percentages (0.5 means 0.5% of the
           transaction). Each fee is switched on and saved on its own, so turning
-          one on never arms the rest. How a fee is collected differs by product —
-          the line under each toggle says which — and that difference decides
+          one on never arms the rest. How a fee is collected differs by product
+          — the line under each toggle says which — and that difference decides
           what happens when a user is short: an on-chain fee cannot fail, a
           withheld fee never touches a balance, and a billed fee can push one
-          negative. Fees apply only at the edges, so holding a card and spending
-          in USD is free on every tier, Core included. Rates taper down the
-          tiers, so at Ultra every fee drops to zero, however the tier was
-          reached.
+          negative. Holding a card and a balance is free on every tier, Core
+          included. Card Payments, below, is charged on every card purchase.
+          Credit Purchases gives those paid with Credit their own rates while it
+          is on; while it is off they pay Card Payments. Rates taper down the
+          tiers to zero at Ultra, however the tier was reached; the two card
+          purchase fees are the same on Core and Prime.
         </p>
       </div>
 
@@ -252,6 +274,29 @@ export default function FeesConfigPage() {
           </button>
         </ConfigSection>
       ))}
+
+      {/* Its own endpoint, preview and history: these keys are not part of the
+          product fee document, and a save here never touches the sections
+          above. */}
+      <ConfigSection
+        id="fee-fx-pricing"
+        title="Wirex Card FX Pricing"
+        description="Each tier's FX fee on Wirex card purchases in another currency, with its mode and guards"
+        icon={<Globe className="h-5 w-5 text-amber-600" />}
+      >
+        <CardFxPricingSection />
+      </ConfigSection>
+
+      {/* Its own endpoint, preview and history too: saved only through the
+          Preview and Confirm there. */}
+      <ConfigSection
+        id="fee-wallet-topup"
+        title="Apple Pay / Google Pay Top-up Fee"
+        description="Solid's own fee on each tier's Apple Pay and Google Pay top-ups, on top of Wirex's checkout fee"
+        icon={<Smartphone className="h-5 w-5 text-amber-600" />}
+      >
+        <WalletTopupFeeSection />
+      </ConfigSection>
 
       {ONBOARDING_FEES.map((fee) => (
         <ConfigSection

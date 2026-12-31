@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -35,12 +35,19 @@ import {
   autoRefillKey,
   BalanceStatus,
   ChainAssetReading,
+  forecastOf,
+  forecastWording,
+  ForecastWording,
   formatAmount,
   formatDateTime,
   getAutoRefillOverview,
   groupByRole,
+  hoursText,
+  lowGas,
   monitoredAssets,
   percentOf,
+  plainDecimal,
+  savedFullApplies,
   setAutoRefillAsset,
   severityOf,
   truncateAddress,
@@ -51,6 +58,10 @@ import {
   ChainBalance,
   WALLET_ROLE_ORDER,
   WalletFilter,
+  WalletForecastEstimate,
+  WalletForecastReading,
+  WalletFuseCardCashback,
+  WalletFuseCardCashbackDay,
   WalletInfo,
   WalletStatusResponse,
 } from "@/types";
@@ -331,49 +342,87 @@ function WalletCard({
                   chain.chainId,
                   reading.asset
                 );
+                const forecast = forecastOf(chain, reading.asset);
+                const dailyBuy =
+                  reading.asset === "FUSE" ? chain.fuseCardCashback : undefined;
                 return (
-                  <TableRow
-                    key={`${chain.chainId}:${reading.asset}`}
-                    id={id}
-                    className={`scroll-mt-24 ${
-                      anchor === id
-                        ? pinging
-                          ? "treasury-ping"
-                          : "treasury-anchored"
-                        : ""
-                    }`}
-                  >
-                    <TableCell className="pl-4">
-                      <div className="font-medium text-gray-900">
-                        {reading.label}
-                      </div>
-                      <div className="text-xs text-gray-500">
-                        {chain.chainName}
-                      </div>
-                    </TableCell>
-                    <TableCell>{formatAmount(reading.balance)}</TableCell>
-                    <TableCell>
-                      <ThresholdEditor
-                        walletName={wallet.name}
-                        chainId={chain.chainId}
-                        asset={reading.asset}
-                        symbol={reading.label}
-                        full={reading.threshold}
-                        override={chain.overrides?.[reading.asset]}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <PercentBadge status={reading.status} percent={percent} />
-                    </TableCell>
-                    <TableCell className="pr-4 text-right">
-                      <AutoRefillSwitch
-                        option={switches.get(
-                          autoRefillKey(wallet.name, chain.chainId, reading.asset)
-                        )}
-                        state={switchState}
-                      />
-                    </TableCell>
-                  </TableRow>
+                  <Fragment key={`${chain.chainId}:${reading.asset}`}>
+                    <TableRow
+                      id={id}
+                      className={`scroll-mt-24 ${forecast || dailyBuy ? "border-b-0" : ""} ${
+                        anchor === id
+                          ? pinging
+                            ? "treasury-ping"
+                            : "treasury-anchored"
+                          : ""
+                      }`}
+                    >
+                      <TableCell className="pl-4">
+                        <div className="font-medium text-gray-900">
+                          {reading.label}
+                        </div>
+                        <div className="text-xs text-gray-500">
+                          {chain.chainName}
+                        </div>
+                      </TableCell>
+                      <TableCell>{formatAmount(reading.balance)}</TableCell>
+                      <TableCell>
+                        {/* With an estimate, the full amount comes from what
+                            it needs (and, for some, the saved one as a floor);
+                            an admin sets the saved one. */}
+                        <ThresholdEditor
+                          walletName={wallet.name}
+                          chainId={chain.chainId}
+                          asset={reading.asset}
+                          symbol={reading.label}
+                          full={
+                            forecast?.available
+                              ? plainDecimal(forecast.savedFull)
+                              : reading.threshold
+                          }
+                          override={chain.overrides?.[reading.asset]}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <PercentBadge status={reading.status} percent={percent} />
+                      </TableCell>
+                      <TableCell className="pr-4 text-right">
+                        <AutoRefillSwitch
+                          option={switches.get(
+                            autoRefillKey(wallet.name, chain.chainId, reading.asset)
+                          )}
+                          state={switchState}
+                        />
+                      </TableCell>
+                    </TableRow>
+                    {forecast && (
+                      <TableRow className="hover:bg-transparent">
+                        <TableCell
+                          colSpan={5}
+                          className="pt-0 pl-4 whitespace-normal"
+                        >
+                          <ForecastLine
+                            forecast={forecast}
+                            symbol={reading.label}
+                            chain={chain}
+                          />
+                        </TableCell>
+                      </TableRow>
+                    )}
+                    {dailyBuy && (
+                      <TableRow className="hover:bg-transparent">
+                        <TableCell
+                          colSpan={5}
+                          className="pt-0 pl-4 whitespace-normal"
+                        >
+                          <FuseDailyBuyLine
+                            reading={dailyBuy}
+                            symbol={reading.label}
+                          />
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </Fragment>
                 );
               })}
             </TableBody>
@@ -457,6 +506,239 @@ function AutoRefillSwitch({
       onCheckedChange={(enabled) => save.mutate(enabled)}
       aria-label={`Auto-refill ${option.symbol} on ${option.chainName}`}
     />
+  );
+}
+
+/**
+ * A payout token's one number: what to send so it lasts the next hours, or
+ * that it already does, and whether the chain's gas is low too. The working
+ * is one click away.
+ */
+function ForecastLine({
+  forecast,
+  symbol,
+  chain,
+}: {
+  forecast: WalletForecastReading;
+  symbol: string;
+  chain: ChainBalance;
+}) {
+  const [open, setOpen] = useState(false);
+  const gas = lowGas(chain);
+
+  if (!forecast.available) {
+    return (
+      <div className="text-xs">
+        <p className="text-gray-500" title={forecast.reason}>
+          Estimate unavailable. Judged by its full amount until it can be
+          worked out.
+        </p>
+        {gas && <GasFlag gas={gas} />}
+      </div>
+    );
+  }
+
+  const hours = hoursText(forecast.hours);
+  const wording = forecastWording(forecast);
+  const shortNow = Number(forecast.balance) < Number(forecast.readyNow);
+  return (
+    <div className="text-sm">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {Number(forecast.send) > 0 ? (
+          <span className="font-medium text-gray-900">
+            Send {formatAmount(forecast.send)} {symbol} to cover the next{" "}
+            {hours}
+            {shortNow && (
+              <span className="font-normal text-red-700">
+                {" "}
+                · {wording.shortNow}
+              </span>
+            )}
+          </span>
+        ) : (
+          <span className="text-gray-700">Enough for the next {hours}</span>
+        )}
+        <button
+          type="button"
+          className="text-xs text-indigo-600 hover:underline"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          How is this worked out?
+        </button>
+      </div>
+      {gas && <GasFlag gas={gas} />}
+      {open && (
+        <ForecastWorking
+          forecast={forecast}
+          wording={wording}
+          symbol={symbol}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * The daily FUSE buy: card cashback credited in FUSE yesterday (UTC), and
+ * what to buy on the exchange once claims buy their Aero share.
+ */
+function FuseDailyBuyLine({
+  reading,
+  symbol,
+}: {
+  reading: WalletFuseCardCashback;
+  symbol: string;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!reading.available) {
+    return (
+      <p className="text-xs text-gray-500" title={reading.reason}>
+        Card cashback in {symbol} yesterday could not be read just now.
+      </p>
+    );
+  }
+  const { yesterday, today } = reading;
+  const where = yesterday.exchangePair
+    ? `on MEXC (${yesterday.exchangePair})`
+    : "elsewhere";
+  return (
+    <div className="text-sm">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="text-gray-700">
+          Card cashback in {symbol} yesterday:{" "}
+          <span className="font-medium text-gray-900">
+            {formatAmount(yesterday.fuse)} {symbol}
+          </span>{" "}
+          (${formatAmount(yesterday.usd)})
+        </span>
+        {yesterday.aeroSharePercent < 100 && Number(yesterday.buyFuse) > 0 && (
+          <span
+            className="inline-flex items-center gap-1 font-medium text-gray-900"
+            title={
+              yesterday.aeroSkipsPaidFromBalance
+                ? "Assumes every Aero buy runs. See Details."
+                : undefined
+            }
+          >
+            Buy {formatAmount(yesterday.buyFuse)} {symbol} {where}
+            <CopyButton
+              value={plainDecimal(yesterday.buyFuse)}
+              label={`${symbol} to buy`}
+            />
+          </span>
+        )}
+        <button
+          type="button"
+          className="text-xs text-indigo-600 hover:underline"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? "Hide" : "Details"}
+        </button>
+      </div>
+      {open && (
+        <ul className="mt-1 space-y-0.5 text-xs text-gray-600">
+          <FuseDailyBuyDetail day={yesterday} symbol={symbol} />
+          <FuseDailyBuyDetail day={today} symbol={symbol} />
+          <li>
+            {yesterday.aeroSharePercent >= 100
+              ? `Claims buy all of it on Aero with USDC: none to buy ${where}.`
+              : yesterday.aeroSharePercent > 0
+                ? `Claims buy ${yesterday.aeroSharePercent}% of it on Aero with USDC (Aero buy share in Config, Cashback asset); the rest is paid from this wallet's ${symbol}.`
+                : `Claims pay all of it from this wallet's ${symbol}. Set an Aero buy share in Config, Cashback asset to buy part of it on Aero instead.`}{" "}
+            {yesterday.aeroSkipsPaidFromBalance &&
+              `The amount to buy assumes every Aero buy runs: a claim whose buy is skipped (the pool too far from the market price, too little USDC) is paid from this wallet's ${symbol} instead, so it may need up to ${formatAmount(yesterday.fuse)} ${symbol}. `}
+            Days are UTC.
+          </li>
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** One day's card cashback in FUSE, and how much of it is still converting. */
+function FuseDailyBuyDetail({
+  day,
+  symbol,
+}: {
+  day: WalletFuseCardCashbackDay;
+  symbol: string;
+}) {
+  return (
+    <li>
+      {day.partial ? `Today so far (${day.day})` : `Yesterday (${day.day})`}:{" "}
+      {day.count} {day.count === 1 ? "reward" : "rewards"},{" "}
+      {formatAmount(day.fuse)} {symbol} (${formatAmount(day.usd)})
+      {Number(day.unpricedUsd) > 0 &&
+        `, of which $${formatAmount(day.unpricedUsd)} is still converting and counted at the ${symbol} price now`}
+      {day.aeroSharePercent < 100 &&
+        `. To buy: ${formatAmount(day.buyFuse)} ${symbol} ($${formatAmount(day.buyUsd)})`}
+      .
+    </li>
+  );
+}
+
+/** The chain's gas is yellow or red: nothing is paid out without it. */
+function GasFlag({ gas }: { gas: ChainAssetReading }) {
+  return (
+    <p
+      className={`mt-1 text-xs ${
+        gas.status === "CRITICAL" ? "text-red-700" : "text-yellow-800"
+      }`}
+    >
+      {gas.label} for gas is low too: {formatAmount(gas.balance)} of{" "}
+      {formatAmount(gas.threshold)}. Nothing is paid out without it.
+    </p>
+  );
+}
+
+/** The lines behind the number, and what is left to send. */
+function ForecastWorking({
+  forecast,
+  wording,
+  symbol,
+}: {
+  forecast: WalletForecastEstimate;
+  wording: ForecastWording;
+  symbol: string;
+}) {
+  const hours = hoursText(forecast.hours);
+  const amount = (value: string) => `${formatAmount(value)} ${symbol}`;
+
+  return (
+    <div className="mt-2 max-w-lg rounded-md border bg-gray-50 p-3 text-xs text-gray-700">
+      <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1">
+        <dt>{wording.readyNow}</dt>
+        <dd className="text-right">{amount(forecast.readyNow)}</dd>
+        <dt>{wording.expected}</dt>
+        <dd className="text-right">+ {amount(forecast.expected)}</dd>
+        {wording.parts.map((part) => (
+          <Fragment key={part.key}>
+            <dt className="pl-3 text-gray-500">{part.label}</dt>
+            <dd className="text-right text-gray-500">{amount(part.amount)}</dd>
+          </Fragment>
+        ))}
+        <dt>Already in the wallet</dt>
+        <dd className="text-right">− {amount(forecast.balance)}</dd>
+        <dt className="border-t pt-1 font-medium text-gray-900">Send</dt>
+        <dd className="border-t pt-1 text-right font-medium text-gray-900">
+          {Number(forecast.send) > 0 ? amount(forecast.send) : "Nothing"}
+        </dd>
+      </dl>
+      {savedFullApplies(forecast) && (
+        <p className="mt-2 text-gray-500">
+          The saved full amount ({amount(forecast.savedFull)}) is more than the
+          next {hours} need, so a top-up brings it up to that.
+        </p>
+      )}
+      {forecast.savedFullRole === "fallback" && (
+        <p className="mt-2 text-gray-500">
+          The saved full amount ({amount(forecast.savedFull)}) is used only
+          when this estimate can&apos;t be worked out.
+        </p>
+      )}
+    </div>
   );
 }
 

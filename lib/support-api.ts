@@ -1,4 +1,4 @@
-import api from "@/lib/api";
+import api, { describeApiError } from "@/lib/api";
 import type {
   SupportAgentCase,
   SupportAgentMessage,
@@ -94,7 +94,7 @@ type CaseAction =
       body: { type: string; noticeReceivedAt?: string; reason?: string };
     }
   | { action: "intent"; body: { intent: string } }
-  | { action: "resolve" }
+  | { action: "resolve"; body?: { confirmOpenTask?: boolean } }
   | { action: "reopen" }
   | { action: "draft/approve" }
   | { action: "draft/discard"; body: { reason?: string } }
@@ -104,9 +104,21 @@ export const runSupportCaseAction = async (caseId: string, input: CaseAction) =>
   (
     await api.post<SupportAgentCase>(
       `${base}/cases/${caseId}/${input.action}`,
-      "body" in input ? input.body : {},
+      "body" in input ? (input.body ?? {}) : {},
+      // Resolve shows its own errors: a 428 is a question, not a failure.
+      input.action === "resolve" ? { quietErrors: true } : undefined,
     )
   ).data;
+
+/**
+ * The service's question when a resolve waits for a yes (428): the case is on
+ * an open task, so the chat won't come back to the queue when that task is
+ * done. Null for any other error.
+ */
+export function openTaskQuestion(error: unknown): string | null {
+  const status = (error as { response?: { status?: number } })?.response?.status;
+  return status === 428 ? describeApiError(error) : null;
+}
 
 /** The user page card shows its own message when this fails. */
 /**

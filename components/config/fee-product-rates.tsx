@@ -3,10 +3,12 @@
 import {
   ArrowLeftRight,
   ArrowUpFromLine,
+  CreditCard,
   Globe,
   Landmark,
   ShoppingCart,
   TrendingUp,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 
@@ -28,7 +30,9 @@ export type FeeProductKey =
   | "stocks"
   | "fx"
   | "offRamp"
-  | "transfi";
+  | "transfi"
+  | "cardSpend"
+  | "creditSpend";
 
 export interface FeeProductDefinition {
   key: FeeProductKey;
@@ -122,7 +126,7 @@ export const FEE_PRODUCTS: FeeProductDefinition[] = [
     // The app's tier pages quote Wirex cardholders the flat tier FX price, which
     // this fee is charged on top of — see `cardFx` on the tier-benefits payload.
     caution:
-      "This is not the \"Card FX fee\" on the app's tier pages. Wirex purchases are priced by flat tier FX pricing (card_fees.fx_pricing): each tier's rate replaces Wirex's own fee, and the tier pages quote that rate to Wirex cardholders. This fee is charged on top of it, so any tier given a rate above 0 here pays more on Wirex than its tier page says.",
+      "This is not the \"Card FX fee\" on the app's tier pages. Wirex purchases are priced by flat tier FX pricing (card_fees.fx_pricing): each tier's rate replaces Wirex's own fee, and the tier pages quote that rate to Wirex cardholders. This fee is charged on top of it, so any tier given a rate above 0 here pays more on Wirex than its tier page says. Those tier rates are edited in Wirex Card FX Pricing below.",
   },
   {
     key: "offRamp",
@@ -154,6 +158,40 @@ export const FEE_PRODUCTS: FeeProductDefinition[] = [
       tier3: "Keep at 0 so Ultra buys crypto for free.",
     },
   },
+  {
+    key: "cardSpend",
+    label: "Card Payments",
+    summary: "Charged on every card purchase",
+    icon: Wallet,
+    collection:
+      "Taken together with the purchase, on top of its amount: from the cardholder's Safe, added to their debt when they pay with Credit, or from their card credit when that pays for all of it. A refund gives its share back. A purchase is never declined over it: when there is only enough for the purchase and others in flight, no fee is charged. The minimum charge below does not apply.",
+    toggleTooltip:
+      "Charged on every Wirex purchase, in any currency. While Credit Purchases below is on, purchases paid with Credit pay that fee instead, never both.",
+    tierTooltips: {
+      tier1: "Rate for Core.",
+      tier2: "Rate for Prime. Starts the same as Core.",
+      tier3: "Keep at 0 so Ultra pays by card for free.",
+    },
+    caution:
+      "Switching this on ends free spending on every tier with a rate above 0, on top of any card FX fee. It applies from the next purchase, so give users notice first.",
+  },
+  {
+    key: "creditSpend",
+    label: "Credit Purchases",
+    summary: "A separate rate for card purchases paid with Credit",
+    icon: CreditCard,
+    collection:
+      "Added to the cardholder's debt together with the purchase, so it is collected when they repay. A refund gives its share back. A purchase is never declined over it: when the credit line covers only the purchase, no fee is charged. The minimum charge below does not apply.",
+    toggleTooltip:
+      "While on, Wirex purchases paid with Credit pay these rates instead of the Card Payments fee. While off, they pay the Card Payments fee like any other purchase.",
+    tierTooltips: {
+      tier1: "Rate for Core.",
+      tier2: "Rate for Prime. Starts the same as Core.",
+      tier3: "Keep at 0 so Ultra spends on Credit for free.",
+    },
+    caution:
+      "Switching this off does not make Credit purchases free while Card Payments is on: they move to its rates. To make them free on a tier, leave this on and set that tier to 0. The fee is on top of any card FX fee and the borrow APY, and applies from the next purchase; loans already open are not changed.",
+  },
 ];
 
 export const FEE_TIERS: { key: FeeTierKey; card: string; tierName: string }[] =
@@ -169,8 +207,8 @@ export type ProductFeeRatesMap = Pick<ProductFeesConfig, FeeProductKey>;
 /**
  * One product's enable toggle and its three per-tier rates.
  *
- * Rendered per product rather than written out six times: the blocks are
- * identical apart from their labels, and six copies is how a rate ends up
+ * Rendered per product rather than written out each time: the blocks are
+ * identical apart from their labels, and separate copies is how a rate ends up
  * validated on one product and not another.
  *
  * The product's own toggle is the only gate. There is no program-wide switch

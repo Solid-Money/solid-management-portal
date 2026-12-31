@@ -1,10 +1,17 @@
 "use client";
 
-import { CircleDollarSign, Layers, RotateCcw, Sparkles } from "lucide-react";
+import {
+  CircleDollarSign,
+  Layers,
+  RotateCcw,
+  ScanSearch,
+  Sparkles,
+} from "lucide-react";
 
 import BulkSection from "@/components/bulk/bulk-section";
 import PartialRefundCashbackBulk from "@/components/bulk/partial-refund-cashback-bulk";
 import StuckCashbackBulk from "@/components/bulk/stuck-cashback-bulk";
+import StuckSendCashbackBulk from "@/components/bulk/stuck-send-cashback-bulk";
 import TierTrialsBulk from "@/components/bulk/tier-trials-bulk";
 
 /**
@@ -39,6 +46,15 @@ export default function BulkPage() {
           icon={CircleDollarSign}
         >
           {(open) => <StuckCashbackBulk open={open} />}
+        </BulkSection>
+
+        <BulkSection
+          id="stuck-send-cashback"
+          title="Cashback stuck mid-send"
+          description="Cashback a payout stopped on between sending and recording it — check each on chain, then close it as paid or release it to be paid again"
+          icon={ScanSearch}
+        >
+          {(open) => <StuckSendCashbackBulk open={open} />}
         </BulkSection>
 
         <BulkSection

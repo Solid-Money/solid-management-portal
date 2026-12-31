@@ -13,6 +13,7 @@ import {
 import { formatUsd } from "@/lib/utils";
 import type { AdminReferralV4Debt } from "@/types/referral-v4";
 import WriteOffReferralV4DebtDialog from "@/components/user/write-off-referral-v4-debt-dialog";
+import DebtRefundDialog from "@/components/user/debt-refund-dialog";
 import UserLink from "@/components/user-link";
 import { Badge } from "@/components/ui/badge";
 
@@ -64,6 +65,46 @@ function Recoveries({ debt }: { debt: AdminReferralV4Debt }) {
       )}
     </div>
   );
+}
+
+/**
+ * Under the status: whether what was netted under a cancelled debt has been
+ * paid back — or is still owed back to the user.
+ */
+function RefundStatus({ debt }: { debt: AdminReferralV4Debt }) {
+  if (debt.refund) {
+    const { status, amountUsd, txHash, lastError, stalled } = debt.refund;
+    const tone =
+      status === "paid"
+        ? "text-emerald-700"
+        : status === "failed" || stalled
+          ? "text-red-700"
+          : "text-amber-700";
+    const label =
+      status === "paid"
+        ? `${formatUsd(amountUsd)} paid back`
+        : status === "failed"
+          ? `Pay back of ${formatUsd(amountUsd)} failed`
+          : stalled
+            ? `Pay back of ${formatUsd(amountUsd)} never reported back — can be sent again`
+            : `Paying back ${formatUsd(amountUsd)}`;
+    return (
+      <p
+        className={`mt-1 text-[11px] ${tone}`}
+        title={txHash ?? lastError ?? undefined}
+      >
+        {label}
+      </p>
+    );
+  }
+  if (debt.refundableUsd !== undefined) {
+    return (
+      <p className="mt-1 text-[11px] text-amber-700">
+        {formatUsd(debt.refundableUsd)} taken — owed back
+      </p>
+    );
+  }
+  return null;
 }
 
 /**
@@ -190,6 +231,7 @@ export default function ReferralV4DebtsSection({
                         </td>
                         <td className="px-3 py-2">
                           <Badge variant={status.variant}>{status.label}</Badge>
+                          <RefundStatus debt={debt} />
                         </td>
                         <td className="px-3 py-2 whitespace-nowrap text-gray-500">
                           {formatUtcDay(debt.createdAt)}
@@ -223,6 +265,27 @@ export default function ReferralV4DebtsSection({
                         >
                           {canWriteOff && isOpen && (
                             <WriteOffReferralV4DebtDialog debt={debt} />
+                          )}
+                          {/* Mounted with the row, whatever its state: the
+                              refresh after a pay-back makes the debt no
+                              longer payable, and must not close the dialog
+                              showing its result. Only the button follows
+                              whether it can be paid back. */}
+                          {canWriteOff && (
+                            <DebtRefundDialog
+                              debtIds={[debt.id]}
+                              showTrigger={
+                                debt.refundableUsd !== undefined ||
+                                debt.refund?.status === "failed" ||
+                                debt.refund?.stalled === true
+                              }
+                              label={
+                                debt.refund?.status === "failed" ||
+                                debt.refund?.stalled
+                                  ? "Retry pay back"
+                                  : `Pay back ${formatUsd(debt.refundableUsd ?? 0)}`
+                              }
+                            />
                           )}
                         </td>
                       </tr>

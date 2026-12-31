@@ -28,6 +28,7 @@ const TOKEN_FRACTION_DIGITS: Record<string, number> = {
   WBTC: 8,
   CBBTC: 8,
   BTC: 8,
+  SOBTC: 8,
   // ETH in each of the forms a deposit arrives or is saved as, and the assets
   // priced like it.
   ETH: 6,
@@ -151,6 +152,15 @@ export function getExplorerTxUrl(
 ): string {
   const base = EXPLORER_URLS[chainId ?? 122] ?? EXPLORER_URLS[122];
   return `${base}/tx/${hash}`;
+}
+
+/** An address on its chain's explorer. No chain, or an unknown one, reads as Fuse. */
+export function getExplorerAddressUrl(
+  address: string,
+  chainId: number | null | undefined
+): string {
+  const base = EXPLORER_URLS[chainId ?? 122] ?? EXPLORER_URLS[122];
+  return `${base}/address/${address}`;
 }
 
 /**

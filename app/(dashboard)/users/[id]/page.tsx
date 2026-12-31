@@ -19,12 +19,14 @@ import { Activity, Balance, User, UserCardOverview } from "@/types";
 import ActivityList from "@/components/activity-list";
 import ResyncActivityDialog from "@/components/user/resync-activity-dialog";
 import RestoreHiddenActivityDialog from "@/components/user/restore-hidden-activity-dialog";
+import PoisonedActivityDialog from "@/components/user/poisoned-activity-dialog";
 import BalancesCard from "@/components/balances-card";
 import CardTransactionsTable from "@/components/card-transactions-table";
 import DepositSummaryCard from "@/components/deposit-summary-card";
 import UserErrors from "@/components/errors/user-errors";
 import UserCardPanel from "@/components/user/user-card-panel";
 import UserCardCreditCard from "@/components/user/user-card-credit-card";
+import UserCashbackAssetCard from "@/components/user/user-cashback-asset-card";
 import UserCashbackBandsCard from "@/components/user/user-cashback-bands-card";
 import UserCashbackCard from "@/components/user/user-cashback-card";
 import UserRtfCard from "@/components/user/user-rtf-card";
@@ -37,6 +39,7 @@ import UserSupportCard from "@/components/user/user-support-card";
 import UserKycCard from "@/components/user/user-kyc-card";
 import UserRainSunsetCard from "@/components/user/user-rain-sunset-card";
 import UserVirtualAccountOnboardingCard from "@/components/user/user-virtual-account-onboarding-card";
+import UserWirexBankAccountsCard from "@/components/user/user-wirex-bank-accounts-card";
 import UserProfileCard from "@/components/user/user-profile-card";
 import UserRecoveryCard from "@/components/user/user-recovery-card";
 import UserReferralCard from "@/components/user/user-referral-card";
@@ -304,6 +307,7 @@ export default function UserDetailPage({
               reads what is new, so support re-reads the wallet from here. */}
           <div className="flex justify-end gap-2">
             <RestoreHiddenActivityDialog userId={id} />
+            <PoisonedActivityDialog userId={id} />
             <ResyncActivityDialog userId={id} />
           </div>
           {activityLoading ? (
@@ -353,6 +357,12 @@ export default function UserDetailPage({
               userId={id}
               username={displayName}
             />
+          </SectionAnchor>
+          {/* Wirex no longer tells us when a bank account fails, is blocked
+              or is closed: this is what we last read from Wirex, and the
+              button that reads it again for a ticket. */}
+          <SectionAnchor id="user-wirex-bank-accounts">
+            <UserWirexBankAccountsCard userId={id} />
           </SectionAnchor>
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <SectionAnchor id="user-card">
@@ -413,6 +423,11 @@ export default function UserDetailPage({
               this purchase only earn 1%?" is answered here. */}
           <SectionAnchor id="user-cashback-bands">
             <UserCashbackBandsCard userId={id} />
+          </SectionAnchor>
+          {/* What their cashback and referral rewards are paid in, and their
+              picks: "why am I not getting BTC?" is answered here. */}
+          <SectionAnchor id="user-cashback-asset">
+            <UserCashbackAssetCard userId={id} />
           </SectionAnchor>
 
           <SectionAnchor id="user-tier-trial">

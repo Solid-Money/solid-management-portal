@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   AlarmClock,
@@ -34,7 +34,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { runSupportCaseAction } from "@/lib/support-api";
+import { describeApiError } from "@/lib/api";
+import { openTaskQuestion, runSupportCaseAction } from "@/lib/support-api";
 import { useSupportSettings } from "@/hooks/use-support";
 import {
   COMPLAINT_LABELS,
@@ -88,21 +89,52 @@ export default function CaseActions({
   const [externalRef, setExternalRef] = useState("");
   const [followUpAt, setFollowUpAt] = useState(() => toLocalInput(nextMorning(null)));
   const [unflagReason, setUnflagReason] = useState("");
+  // Set when resolving waits for a yes: an open task still tracks the case.
+  // It belongs to the case that returned the 428, never to the one on screen later.
+  const [openTaskWarning, setOpenTaskWarning] = useState<{ caseId: string; message: string } | null>(null);
+  // The case resolved from this bar: its Reopen takes focus once, when the resolved
+  // view replaces the bar, and the mark is spent. Per case, since one CaseActions
+  // serves every case in a thread; a later remote resolve never moves focus.
+  const [justResolved, setJustResolved] = useState<string | null>(null);
 
   const act = useMutation({
-    mutationFn: (action: Action) => runSupportCaseAction(supportCase.id, action),
-    onSuccess: (_data, action) => {
+    // The case id travels with the request so a late answer never lands on another case.
+    mutationFn: ({ caseId, action }: { caseId: string; action: Action }) =>
+      runSupportCaseAction(caseId, action),
+    onSuccess: (_data, { caseId, action }) => {
       void queryClient.invalidateQueries({ queryKey: ["support", "conversation", conversationId] });
       void queryClient.invalidateQueries({ queryKey: ["support", "queue"] });
       void queryClient.invalidateQueries({ queryKey: ["support", "counts"] });
-      if (action.action === "resolve") toast.success(`Case #${supportCase.number} resolved; the customer is asked to rate it`);
+      if (action.action === "resolve") {
+        setOpenTaskWarning(null);
+        setJustResolved(caseId);
+        toast.success(`Case #${supportCase.number} resolved; the customer is asked to rate it`);
+      }
+      // A question from before the case was resolved elsewhere must not return after a reopen.
+      if (action.action === "reopen") {
+        setOpenTaskWarning(null);
+        setJustResolved(null);
+      }
       if (action.action === "hand-back-to-ai")
         toast.success(`Case #${supportCase.number} is back with Solid AI`);
     },
+    // Other actions' errors are shown by the API client; resolve asks first.
+    onError: (error, { caseId, action }) => {
+      if (action.action !== "resolve") return;
+      const question = openTaskQuestion(error);
+      if (question) setOpenTaskWarning({ caseId, message: question });
+      else if ((error as { response?: { status?: number } })?.response?.status === 401)
+        toast.error("Session expired. Please sign in again.", { id: "session-expired" });
+      else toast.error(describeApiError(error));
+    },
   });
   const settings = useSupportSettings();
+  const run = (action: Action, options?: Parameters<typeof act.mutate>[1]) =>
+    act.mutate({ caseId: supportCase.id, action }, options);
+  const resolveButtonRef = useRef<HTMLButtonElement>(null);
 
   const resolved = supportCase.status === "resolved";
+  const warningForCase = openTaskWarning?.caseId === supportCase.id ? openTaskWarning.message : null;
   const mine = supportCase.assigneeEmail === me;
   // Escalations and complaints stay with a person; the service refuses them too.
   const canHandBack =
@@ -114,7 +146,18 @@ export default function CaseActions({
   if (resolved) {
     return (
       <div className="flex items-center gap-2">
-        <Button size="sm" variant="outline" onClick={() => act.mutate({ action: "reopen" })} disabled={act.isPending}>
+        <Button
+          size="sm"
+          variant="outline"
+          ref={(button) => {
+            if (button && justResolved === supportCase.id) {
+              button.focus();
+              setJustResolved(null);
+            }
+          }}
+          onClick={() => run({ action: "reopen" })}
+          disabled={act.isPending}
+        >
           <RotateCcw /> Reopen
         </Button>
       </div>
@@ -124,7 +167,7 @@ export default function CaseActions({
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {!mine && (
-        <Button size="sm" variant="outline" onClick={() => act.mutate({ action: "assign", body: { assigneeEmail: me } })} disabled={act.isPending}>
+        <Button size="sm" variant="outline" onClick={() => run({ action: "assign", body: { assigneeEmail: me } })} disabled={act.isPending}>
           <Hand /> Take
         </Button>
       )}
@@ -139,14 +182,14 @@ export default function CaseActions({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
           {agents.map((email) => (
-            <DropdownMenuItem key={email} onSelect={() => act.mutate({ action: "assign", body: { assigneeEmail: email } })}>
+            <DropdownMenuItem key={email} onSelect={() => run({ action: "assign", body: { assigneeEmail: email } })}>
               {email === me ? `${agentShortName(email)} (me)` : agentShortName(email)}
             </DropdownMenuItem>
           ))}
           {supportCase.assigneeEmail && (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => act.mutate({ action: "assign", body: { assigneeEmail: null } })}>
+              <DropdownMenuItem onSelect={() => run({ action: "assign", body: { assigneeEmail: null } })}>
                 Back to the queue
               </DropdownMenuItem>
             </>
@@ -161,12 +204,12 @@ export default function CaseActions({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
-          <DropdownMenuItem onSelect={() => act.mutate({ action: "snooze", body: { until: at(1) } })}>1 hour</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => act.mutate({ action: "snooze", body: { until: at(4) } })}>4 hours</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => act.mutate({ action: "snooze", body: { until: nextMorning(null) } })}>Tomorrow 9:00</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => act.mutate({ action: "snooze", body: { until: nextMorning(1) } })}>Monday 9:00</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => run({ action: "snooze", body: { until: at(1) } })}>1 hour</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => run({ action: "snooze", body: { until: at(4) } })}>4 hours</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => run({ action: "snooze", body: { until: nextMorning(null) } })}>Tomorrow 9:00</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => run({ action: "snooze", body: { until: nextMorning(1) } })}>Monday 9:00</DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => act.mutate({ action: "snooze", body: { until: null } })}>Until the customer replies</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => run({ action: "snooze", body: { until: null } })}>Until the customer replies</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 
@@ -179,7 +222,7 @@ export default function CaseActions({
           size="sm"
           variant="outline"
           title="Solid AI takes the case again, with no owner, and answers the customer's last message if nobody has"
-          onClick={() => act.mutate({ action: "hand-back-to-ai" })}
+          onClick={() => run({ action: "hand-back-to-ai" })}
           disabled={act.isPending}
         >
           <Sparkles /> Hand back to Solid AI
@@ -202,7 +245,7 @@ export default function CaseActions({
             <DropdownMenuItem
               key={type}
               disabled={supportCase.complaint?.type === type}
-              onSelect={() => act.mutate({ action: "complaint", body: { type } })}
+              onSelect={() => run({ action: "complaint", body: { type } })}
             >
               {label}
             </DropdownMenuItem>
@@ -222,7 +265,7 @@ export default function CaseActions({
         aria-label="Intent"
         className={selectClass}
         value={supportCase.intent ?? ""}
-        onChange={(event) => event.target.value && act.mutate({ action: "intent", body: { intent: event.target.value } })}
+        onChange={(event) => event.target.value && run({ action: "intent", body: { intent: event.target.value } })}
         disabled={act.isPending}
       >
         {!supportCase.intent && <option value="">Set intent…</option>}
@@ -233,9 +276,38 @@ export default function CaseActions({
         ))}
       </select>
 
-      <Button size="sm" className="ml-auto" onClick={() => act.mutate({ action: "resolve" })} disabled={act.isPending}>
+      <Button ref={resolveButtonRef} size="sm" className="ml-auto" onClick={() => run({ action: "resolve" })} disabled={act.isPending}>
         <CheckCircle2 /> Resolve
       </Button>
+
+      <Dialog
+        open={warningForCase !== null}
+        onOpenChange={(open) => !open && !act.isPending && setOpenTaskWarning(null)}
+      >
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            // This dialog has no trigger, so hand focus back to Resolve ourselves.
+            event.preventDefault();
+            resolveButtonRef.current?.focus();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Case #{supportCase.number} is still on an open task</DialogTitle>
+            <DialogDescription>{warningForCase}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" disabled={act.isPending} onClick={() => setOpenTaskWarning(null)}>
+              Keep open
+            </Button>
+            <Button
+              disabled={act.isPending}
+              onClick={() => run({ action: "resolve", body: { confirmOpenTask: true } })}
+            >
+              Resolve anyway
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={escalateOpen} onOpenChange={setEscalateOpen}>
         <DialogContent>
@@ -276,7 +348,7 @@ export default function CaseActions({
             <Button
               disabled={reason.trim().length < 3 || !followUpAt || act.isPending}
               onClick={() =>
-                act.mutate(
+                run(
                   {
                     action: "escalate",
                     body: {
@@ -318,7 +390,7 @@ export default function CaseActions({
               variant="destructive"
               disabled={unflagReason.trim().length < 3 || act.isPending}
               onClick={() =>
-                act.mutate(
+                run(
                   { action: "complaint", body: { type: "none", reason: unflagReason.trim() } },
                   { onSuccess: () => { setUnflagOpen(false); setUnflagReason(""); } },
                 )
