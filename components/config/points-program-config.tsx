@@ -542,7 +542,7 @@ export default function PointsProgramConfigSection({
           </button>
 
           <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-            <DialogContent>
+            <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>
                   {turningOn

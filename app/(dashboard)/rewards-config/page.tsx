@@ -57,6 +57,7 @@ import { Label } from "@/components/ui/label";
 import ConfirmationModal from "@/components/ui/confirmation-modal";
 import { useConfigEditor } from "@/hooks/use-config-editor";
 import api from "@/lib/api";
+import { configSectionChanges } from "@/lib/config-changes";
 import { formatUtc, isoToUtcInput, utcInputToIso } from "@/lib/referral-v4";
 import {
   HOLDING_POINTS_VAULTS,
@@ -487,8 +488,8 @@ export default function RewardsConfigPage() {
    * The FUSE amounts live under `fuseStaking` because a tier costs the same
    * FUSE whether it is held or locked — one pair of numbers, two features. The
    * v3 section edits them in place rather than sending the admin up the page,
-   * so its save has to cover them too. Skipped when untouched, so saving the
-   * annual charge does not rewrite the staking config.
+   * so its save has to cover them too. Skipped when the save would change
+   * nothing there, so the annual charge can still be saved.
    */
   const saveTierMembershipConfig = async () => {
     if (!config) return;
@@ -522,8 +523,14 @@ export default function RewardsConfigPage() {
 
     // A refused FUSE save stops this one: no success follows a refusal. Each
     // is its own save, so each has its own review.
-    if (hasChanges("fuseStaking") && !(await saveFuseStakingConfig())) return;
-    if (!hasChanges("tierMembership")) return;
+    const fuseChanges = configSectionChanges(
+      "fuseStaking",
+      savedConfig?.fuseStaking,
+      config.fuseStaking,
+    );
+    if (fuseChanges.length > 0 && !(await saveFuseStakingConfig())) return;
+    // Nothing in either is left to the save below, which says so.
+    if (fuseChanges.length > 0 && !hasChanges("tierMembership")) return;
 
     await saveSection(
       "Tier Membership",

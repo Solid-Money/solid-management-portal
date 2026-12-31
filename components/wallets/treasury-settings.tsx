@@ -204,7 +204,7 @@ export default function TreasurySettings() {
     (previewHours === proposedHours && !preview.isFetching && !preview.isPending);
 
   const save = useMutation({
-    mutationFn: () => updateTreasurySettings(changes),
+    mutationFn: updateTreasurySettings,
     onSuccess: (next) => {
       queryClient.setQueryData(["treasury-settings"], next);
       // Colours, alerts and auto-refill all read these.
@@ -230,7 +230,8 @@ export default function TreasurySettings() {
       title: "Wallet settings",
       changes: settingChanges(saved, changes, { labels: SETTING_LABELS }),
     });
-    if (confirmed) save.mutate();
+    // What was shown, not what a refetch meanwhile made of the draft.
+    if (confirmed) save.mutate(changes);
   };
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>

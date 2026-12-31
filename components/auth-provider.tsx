@@ -88,6 +88,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // would see the last one's answers until each refetched.
   const queryClient = useQueryClient();
   const queryClientRef = useRef(queryClient);
+  // Whose answers the cache holds.
+  const cachedForUid = useRef<string | null>(null);
 
   // Keep router ref up to date
   useEffect(() => {
@@ -156,6 +158,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           routerRef.current.push('/login');
         } else if (isValid) {
           console.log('[AuthProvider] User domain is valid, setting user');
+          // Signing in over an open session reports the new account without
+          // a signed-out moment in between, so the clear below never runs.
+          if (cachedForUid.current !== firebaseUser.uid) {
+            if (cachedForUid.current) queryClientRef.current.clear();
+            cachedForUid.current = firebaseUser.uid;
+          }
           setUser(firebaseUser);
           
           // Redirect away from login if already authenticated
@@ -192,6 +200,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Signed out here, in another tab, or refused for the domain above
         // (whose signOut lands here too): drop the previous admin's data.
         queryClientRef.current.clear();
+        cachedForUid.current = null;
         // Redirect to login if trying to access protected routes
         const currentPath = window.location.pathname;
         console.log('[AuthProvider] Current path:', currentPath);

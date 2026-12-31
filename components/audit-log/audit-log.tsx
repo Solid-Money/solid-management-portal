@@ -83,6 +83,12 @@ export default function AuditLog() {
   const params = useSearchParams();
   const filters = filtersFromParams(params);
   const [typedUser, setTypedUser] = useState(filters.user);
+  // The address bar can change under the box: back, forward, a shared link.
+  const [appliedUser, setAppliedUser] = useState(filters.user);
+  if (appliedUser !== filters.user) {
+    setAppliedUser(filters.user);
+    setTypedUser(filters.user);
+  }
 
   const problem = filterProblem(filters);
   const log = useAuditLog(filters);
@@ -248,11 +254,21 @@ export default function AuditLog() {
               <AuditLogEntryRow key={entry.id} entry={entry} />
             ))}
           </ul>
+          {log.isError ? (
+            <p
+              role="alert"
+              className="rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+            >
+              {log.isFetchNextPageError
+                ? "Older entries could not be loaded. Use Load more to try again."
+                : "The audit log could not be refreshed, so newer entries may be missing. Use Refresh to try again."}
+            </p>
+          ) : null}
           {log.hasNextPage ? (
             <div className="flex justify-center">
               <Button
                 variant="outline"
-                disabled={log.isFetchingNextPage}
+                disabled={log.isFetching}
                 onClick={() => void log.fetchNextPage()}
               >
                 {log.isFetchingNextPage ? (

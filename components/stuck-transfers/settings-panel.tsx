@@ -45,7 +45,7 @@ export default function SettingsPanel({ canOperate }: { canOperate: boolean }) {
   const edited = Object.keys(draft).length > 0;
 
   const save = useMutation({
-    mutationFn: () => updateStuckTransfersSettings(changes),
+    mutationFn: updateStuckTransfersSettings,
     onSuccess: (next) => {
       queryClient.setQueryData(["stuck-transfers", "settings"], next);
       setDraft({});
@@ -65,7 +65,8 @@ export default function SettingsPanel({ canOperate }: { canOperate: boolean }) {
       ),
       note: "Applies to the next preview.",
     });
-    if (confirmed) save.mutate();
+    // What was shown, not what a refetch meanwhile made of the draft.
+    if (confirmed) save.mutate(changes);
   };
 
   if (isLoading) {

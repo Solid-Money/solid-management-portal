@@ -53,6 +53,8 @@ export function SettingsReviewProvider({ children }: { children: ReactNode }) {
   const [review, setReview] = useState<SettingsReview | null>(null);
   const [open, setOpen] = useState(false);
   const answer = useRef<((confirmed: boolean) => void) | null>(null);
+  // Opened from code, so the dialog has no trigger to give focus back to.
+  const opener = useRef<HTMLElement | null>(null);
 
   const settle = useCallback((confirmed: boolean) => {
     // The first answer counts: closing the dialog after Confirm is not a no.
@@ -65,6 +67,10 @@ export function SettingsReviewProvider({ children }: { children: ReactNode }) {
     answer.current?.(false);
     return new Promise<boolean>((resolve) => {
       answer.current = resolve;
+      opener.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
       setReview(next);
       setOpen(true);
     });
@@ -77,7 +83,14 @@ export function SettingsReviewProvider({ children }: { children: ReactNode }) {
     <SettingsReviewContext.Provider value={ask}>
       {children}
       <Dialog open={open} onOpenChange={(next) => !next && settle(false)}>
-        <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-xl">
+        <DialogContent
+          className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-xl"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            opener.current?.focus();
+            opener.current = null;
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Review changes: {review?.title}</DialogTitle>
             <DialogDescription>

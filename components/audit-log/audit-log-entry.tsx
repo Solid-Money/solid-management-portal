@@ -76,6 +76,11 @@ export default function AuditLogEntryRow({ entry }: { entry: AuditLogEntry }) {
       {entry.error ? (
         <p className="break-words text-red-600">{entry.error}</p>
       ) : null}
+      {changes.length > 0 && !entry.success ? (
+        <p className="font-medium text-gray-700">
+          Saved before it failed:
+        </p>
+      ) : null}
       {changes.length > 0 ? <ChangeList changes={changes} /> : null}
 
       <button
