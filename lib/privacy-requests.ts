@@ -1,6 +1,7 @@
 import type {
   PrivacyCatalogEntry,
   PrivacyConfigPatch,
+  PrivacyErasurePreview,
   PrivacyLocationAction,
   PrivacyLocationGroup,
   PrivacyRequestSource,
@@ -307,15 +308,43 @@ export function outcomeTone(outcome: PrivacyStepOutcome): BadgeTone {
 }
 
 /**
- * An erasure whose run stopped part way: approved, some steps recorded, back
- * to open. Run again repeats only what did not finish.
+ * An approved erasure that did not finish: back to open with some steps
+ * recorded, or still marked running after its run stopped. Run again repeats
+ * only what did not finish.
  */
 export function canRetryErasure(request: PrivacyRequestView): boolean {
-  return (
-    request.type === "erasure" &&
-    request.status === "open" &&
-    Boolean(request.approval?.approvedAt) &&
-    (request.steps?.length ?? 0) > 0
+  if (request.type !== "erasure" || !request.approval?.approvedAt) {
+    return false;
+  }
+  if (request.status === "in_progress") return request.runStale === true;
+  return request.status === "open" && (request.steps?.length ?? 0) > 0;
+}
+
+/** An erasure running now (not one whose run stopped). */
+export function isErasureRunning(request: PrivacyRequestView): boolean {
+  return request.status === "in_progress" && request.runStale !== true;
+}
+
+/**
+ * The failing checks a release already made covers, as the server judged in
+ * this preview: not blocking, and not among those being released now. A
+ * release made for an ask that was withdrawn, or for a failure that has
+ * changed since, covers nothing, so the server has it blocking again.
+ */
+export function checksReleasedBefore(
+  preview: Pick<PrivacyErasurePreview, "checks" | "blockingChecks">,
+  releasingNow: readonly string[],
+): Set<string> {
+  return new Set(
+    preview.checks
+      .filter(
+        (check) =>
+          !check.ok &&
+          check.releasable &&
+          !preview.blockingChecks.includes(check.id) &&
+          !releasingNow.includes(check.id),
+      )
+      .map((check) => check.id),
   );
 }
 

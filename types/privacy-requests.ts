@@ -70,6 +70,8 @@ export interface PrivacyHold {
 
 export interface PrivacyCheckRelease {
   checkIds: string[];
+  /** Each released check as it failed when released: all it covers. */
+  checks?: Array<{ id: string; detail: string }>;
   reason: string;
   by: string;
   at: string;
@@ -130,6 +132,11 @@ export interface PrivacyRequestView {
   approval?: PrivacyErasureApproval | null;
   steps?: PrivacyStepResult[];
   exports?: PrivacyExportRecord[];
+  /**
+   * Marked running, but its run stopped before it finished (its lease ran
+   * out): run it again.
+   */
+  runStale?: boolean;
   completedAt?: string | null;
   completedBy?: string | null;
   completionNote?: string | null;

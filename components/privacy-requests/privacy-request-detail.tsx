@@ -53,8 +53,10 @@ import {
   PRIVACY_STATUS_LABELS,
   PRIVACY_TYPE_LABELS,
   canRetryErasure,
+  checksReleasedBefore,
   describeDue,
   dueTone,
+  isErasureRunning,
   isOpenRequest,
   outcomeTone,
   privacyExportFileName,
@@ -153,7 +155,7 @@ export function PrivacyRequestDetail({
     queryFn: async () => (await getPrivacyRequest(requestId)).data.data,
     // A running erasure takes seconds to a minute; follow it.
     refetchInterval: (query) =>
-      query.state.data?.status === "in_progress" ? 5_000 : false,
+      query.state.data && isErasureRunning(query.state.data) ? 5_000 : false,
   });
 
   // A run followed here finishes on its own: when it does, the list and its
@@ -218,7 +220,7 @@ function RequestBody({
 }) {
   const operator = overview.youAreOperator;
   const open = isOpenRequest(record);
-  const running = record.status === "in_progress";
+  const running = isErasureRunning(record);
   const [action, setAction] = useState<ActionKind | null>(null);
   const [erasure, setErasure] = useState<PrivacyErasurePreview | null>(null);
   const [releaseChecks, setReleaseChecks] = useState<string[]>([]);
@@ -339,9 +341,10 @@ function RequestBody({
       ? erasure.planFingerprint !== approval.planFingerprint
       : false;
   const retryable = canRetryErasure(record);
-  const alreadyReleased = new Set(
-    (record.releases ?? []).flatMap((release) => release.checkIds),
-  );
+  // As the server judged in the preview: an old release may no longer count.
+  const alreadyReleased = erasure
+    ? checksReleasedBefore(erasure, releaseChecks)
+    : new Set<string>();
 
   return (
     <div className="space-y-6">
@@ -547,8 +550,10 @@ function RequestBody({
           {retryable && operator && (
             <div className="flex items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
               <span>
-                The last run did not finish every step. Running again repeats
-                only what did not finish.
+                {record.runStale
+                  ? "The last run stopped before it finished."
+                  : "The last run did not finish every step."}{" "}
+                Running again repeats only what did not finish.
               </span>
               <Button size="sm" onClick={() => setAction("retry")}>
                 <RefreshCw className="h-4 w-4" />

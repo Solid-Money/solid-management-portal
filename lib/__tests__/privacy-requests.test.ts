@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   canRetryErasure,
+  checksReleasedBefore,
   describeDue,
   describePrivacyValue,
   effectivePrivacyAction,
+  isErasureRunning,
   parsePrivacyList,
   privacyFieldLabel,
   privacySettingsErrors,
@@ -205,5 +207,39 @@ describe("deadlines and retries", () => {
     expect(
       canRetryErasure(view({ approval, steps: [step], status: "completed" })),
     ).toBe(false);
+  });
+
+  it("offers a retry for a run that stopped, and follows only a live one", () => {
+    const approval = {
+      requestedBy: "a@fuse.io",
+      requestedAt: "2026-12-02T00:00:00.000Z",
+      planFingerprint: "f",
+      approvedBy: "b@fuse.io",
+      approvedAt: "2026-12-02T00:00:00.000Z",
+    };
+    const stopped = view({ approval, status: "in_progress", runStale: true });
+    const live = view({ approval, status: "in_progress", runStale: false });
+    expect(canRetryErasure(stopped)).toBe(true);
+    expect(isErasureRunning(stopped)).toBe(false);
+    expect(canRetryErasure(live)).toBe(false);
+    expect(isErasureRunning(live)).toBe(true);
+  });
+
+  it("shows a check as gone past only when the server still counts its release", () => {
+    const check = (id: "balance" | "kyc_labels", ok: boolean) => ({
+      id,
+      ok,
+      title: id,
+      detail: "",
+      releasable: true,
+    });
+    const preview = {
+      checks: [check("balance", false), check("kyc_labels", false)],
+      // The balance release no longer counts (withdrawn, or the balance grew).
+      blockingChecks: ["balance"],
+    };
+    expect([...checksReleasedBefore(preview, [])]).toEqual(["kyc_labels"]);
+    // Being released now is not "already gone past".
+    expect([...checksReleasedBefore(preview, ["kyc_labels"])]).toEqual([]);
   });
 });
