@@ -10,6 +10,10 @@ import api from "@/lib/api";
 import type {
   AiApiAccountAction,
   AiApiAdminOverview,
+  AiApiAgentOnboardingPreview,
+  AiApiAgentOnboardingSettings,
+  AiApiAgentOnboardingStats,
+  AiApiAgentOnboardingView,
   AiApiAdminUser,
   AiApiAdminUsersPage,
   AiApiKeyAction,
@@ -33,6 +37,9 @@ export const AI_API_KEYS = {
   upstreamModels: ["ai-api", "upstream-models"] as const,
   routing: ["ai-api", "routing"] as const,
   modelStatus: ["ai-api", "model-status"] as const,
+  agentOnboarding: ["ai-api", "agent-onboarding"] as const,
+  agentOnboardingStats: (days: number) =>
+    ["ai-api", "agent-onboarding-stats", days] as const,
 };
 
 export function useAiApiOverview(range: { from?: string; to?: string }) {
@@ -231,5 +238,67 @@ export function useAiApiModelStatus(refreshMs = 30_000) {
         .data,
     refetchInterval: refreshMs,
     refetchIntervalInBackground: false,
+  });
+}
+
+/**
+ * Onboarding through an agent: what runs now, what is saved, each field's
+ * range, the agents on offer and the public links.
+ */
+export function useAgentOnboarding() {
+  return useQuery<{ data: AiApiAgentOnboardingView; canEdit: boolean }>({
+    queryKey: AI_API_KEYS.agentOnboarding,
+    queryFn: async () =>
+      (await api.get("/admin/v1/ai-api/agent-onboarding")).data,
+  });
+}
+
+/** What saving these agent onboarding settings would change. Saves nothing. */
+export function usePreviewAgentOnboarding() {
+  return useMutation({
+    mutationFn: async (settings: AiApiAgentOnboardingSettings) =>
+      (
+        (
+          await api.post("/admin/v1/ai-api/agent-onboarding/preview", {
+            settings,
+          })
+        ).data as { data: AiApiAgentOnboardingPreview }
+      ).data,
+  });
+}
+
+/** Save exactly the agent onboarding settings previewed under `previewHash`. */
+export function useConfirmAgentOnboarding() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      settings: AiApiAgentOnboardingSettings;
+      previewHash: string;
+      note?: string;
+    }) =>
+      (await api.post("/admin/v1/ai-api/agent-onboarding/confirm", input))
+        .data as { data: AiApiAgentOnboardingView; canEdit: boolean },
+    onSuccess: (result) =>
+      queryClient.setQueryData(AI_API_KEYS.agentOnboarding, result),
+    onSettled: () =>
+      void queryClient.invalidateQueries({
+        queryKey: AI_API_KEYS.agentOnboarding,
+      }),
+  });
+}
+
+/** Setup file reads, sign-ins, connections and what followed, over `days`. */
+export function useAgentOnboardingStats(days: number) {
+  return useQuery<{ data: AiApiAgentOnboardingStats }>({
+    queryKey: AI_API_KEYS.agentOnboardingStats(days),
+    queryFn: async () =>
+      // The panel shows its own error and a retry.
+      (
+        await api.get("/admin/v1/ai-api/agent-onboarding/stats", {
+          params: { days },
+          quietErrors: true,
+        })
+      ).data,
+    placeholderData: keepPreviousData,
   });
 }

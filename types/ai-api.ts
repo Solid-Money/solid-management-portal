@@ -589,3 +589,155 @@ export interface AiApiModelStatusReport {
   };
   models: AiApiModelStatus[];
 }
+
+/**
+ * Onboarding through an agent (`ai_api.agent_onboarding`): the card that
+ * copies a one-line prompt into a coding agent, the setup file the agent
+ * reads, its browser sign-in, and the ChatGPT and Claude connector. Saved only
+ * through Preview and Confirm. Mirrors AgentOnboardingSettings in solid-backend.
+ */
+export type AiApiAgentId =
+  | "claude-code"
+  | "codex"
+  | "opencode"
+  | "openclaw"
+  | "hermes"
+  | "cline"
+  | "kilo-code"
+  | "custom"
+  | "chatgpt"
+  | "claude";
+
+export interface AiApiAgentOnboardingSettings {
+  enabled: boolean;
+  connectorEnabled: boolean;
+  /** The picker's order. */
+  agents: AiApiAgentId[];
+  /** Must contain {url}; may contain {agent}. */
+  promptTemplate: string;
+  /** May contain {app}. */
+  connectorHint: string;
+  extraInstructions: string;
+  claudeCodeModel: string;
+  /** "" when not set. */
+  claudeCodeFastModel: string;
+  codexModel: string;
+  defaultModel: string;
+  /** "" for the first free chat model. */
+  testModel: string;
+  signInMinutes: number;
+  pollSeconds: number;
+  budgetPresetsUsd: number[];
+  defaultBudgetUsd: number;
+  connectorAccessMinutes: number;
+  connectorGrantDays: number;
+  connectorAskMaxTokens: number;
+}
+
+export type AiApiAgentOnboardingField = keyof AiApiAgentOnboardingSettings;
+
+export interface AiApiAgentOnboardingFieldSpec {
+  field: AiApiAgentOnboardingField;
+  label: string;
+  group: "card" | "models" | "sign-in" | "connector";
+  kind:
+    | "boolean"
+    | "integer"
+    | "number"
+    | "text"
+    | "textarea"
+    | "agents"
+    | "numbers";
+  /** integer/number: the value's range. numbers: each item's range. */
+  min?: number;
+  max?: number;
+  /** text/textarea. */
+  maxLength?: number;
+  /** agents/numbers. */
+  minItems?: number;
+  maxItems?: number;
+  unit?: string;
+  /** Placeholders the text takes, such as {url}: shown as a hint. */
+  placeholders?: string[];
+  hint: string;
+  /** As saved; null when nothing is saved and the default applies. */
+  stored: unknown | null;
+  /** Saved as something the field doesn't take, so the default is used. */
+  unreadable: boolean;
+}
+
+export interface AiApiAgentOption {
+  id: AiApiAgentId;
+  label: string;
+  /** prompt: a coding agent that copies a prompt. connector: a chat app. */
+  kind: "prompt" | "connector";
+}
+
+export interface AiApiAgentOnboardingView {
+  /** What runs now. */
+  settings: AiApiAgentOnboardingSettings;
+  defaults: AiApiAgentOnboardingSettings;
+  fields: AiApiAgentOnboardingFieldSpec[];
+  agentOptions: AiApiAgentOption[];
+  links: { setupFileUrl: string; connectorUrl: string; approvePageUrl: string };
+  updatedAt: string | null;
+  propagationMinutes: number;
+}
+
+export interface AiApiAgentOnboardingChange {
+  field: string;
+  label: string;
+  unit?: string;
+  from: unknown;
+  to: unknown;
+  repair?: true;
+}
+
+export interface AiApiAgentOnboardingPreview {
+  current: AiApiAgentOnboardingSettings;
+  proposed: AiApiAgentOnboardingSettings;
+  changes: AiApiAgentOnboardingChange[];
+  warnings: string[];
+  rendered: {
+    /** What the card copies, per agent (connector rows: the hint and URL). */
+    prompts: { agent: AiApiAgentId; label: string; text: string }[];
+    /** The setup file's markdown for Claude Code, as proposed. */
+    setupFile: string;
+  };
+  previewHash: string;
+}
+
+export interface AiApiAgentStatsRow {
+  setupFileReads: number;
+  signInsStarted: number;
+  signInsApproved: number;
+  /** Coding agents: keys handed to the agent. */
+  keysClaimed: number;
+  /** ChatGPT and Claude: connections approved. */
+  connectorsConnected: number;
+  /** Accounts opened during the sign-in or connection. */
+  newAccounts: number;
+  /** The agent's key made at least one request. */
+  accountsWithRequests: number;
+  /** Accounts that bought credits after connecting. */
+  payingAccounts: number;
+  /** What they bought after connecting. */
+  paidUsd: number;
+}
+
+export interface AiApiAgentOnboardingDay {
+  date: string;
+  setupFileReads: number;
+  signInsStarted: number;
+  keysClaimed: number;
+  connectorsConnected: number;
+}
+
+export interface AiApiAgentOnboardingStats {
+  from: string;
+  to: string;
+  days: number;
+  totals: AiApiAgentStatsRow;
+  byAgent: (AiApiAgentStatsRow & { agent: string; label: string })[];
+  daily: AiApiAgentOnboardingDay[];
+}

@@ -4,6 +4,10 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Bot, Loader2, Search } from "lucide-react";
 
+import AiApiAgentOnboardingEditor, {
+  AiApiAgentOnboardingLinks,
+} from "@/components/ai-api/agent-onboarding-editor";
+import AiApiAgentOnboardingStats from "@/components/ai-api/agent-onboarding-stats";
 import AiApiModelStatusPanel from "@/components/ai-api/model-status";
 import AiApiRoutingEditor from "@/components/ai-api/routing-editor";
 import AiApiSettingsEditor from "@/components/ai-api/settings-editor";
@@ -45,18 +49,21 @@ function rangeParams(key: RangeKey): { from?: string; to?: string } {
 }
 
 function Section({
+  id,
   title,
   description,
   actions,
   children,
 }: {
+  /** An anchor, and where focus returns after an editor's preview closes. */
+  id?: string;
   title: string;
   description?: string;
   actions?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-lg bg-white p-6 shadow-sm">
+    <section id={id} className="scroll-mt-20 rounded-lg bg-white p-6 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
@@ -537,6 +544,18 @@ export default function AiApiPage() {
         description="How sellers are chosen and checked, how long one is kept after it last passed, the fallbacks within a key's accepted price, and the per-key and free-model limits. Saved through Preview and Confirm."
       >
         <AiApiRoutingEditor />
+      </Section>
+
+      <Section
+        id="agent-onboarding"
+        title="Agent onboarding"
+        description="Set up through a coding agent: the visitor copies a one-line prompt, the agent reads the setup file and signs them in through the approval page. ChatGPT and Claude users add the connector instead. Saved through Preview and Confirm."
+      >
+        <div className="space-y-6">
+          <AiApiAgentOnboardingLinks />
+          <AiApiAgentOnboardingStats />
+          <AiApiAgentOnboardingEditor />
+        </div>
       </Section>
 
       <Section title="Settings">
