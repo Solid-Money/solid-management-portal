@@ -7,12 +7,14 @@ import { toast } from "sonner";
 
 import { FallbackNote, SourceBadge } from "@/components/config/rain-rtf-config";
 import RecheckWirexDialog from "@/components/user/recheck-wirex-dialog";
+import { useSettingsReview } from "@/components/settings-review/settings-review-provider";
 import { Badge } from "@/components/ui/badge";
 import {
   useUpdateWirexRecheckConfig,
   useWirexRecheckConfig,
 } from "@/hooks/use-general-config";
 import { describeApiError } from "@/lib/api";
+import { layeredSettingChanges } from "@/lib/setting-changes";
 import { formatDateTime } from "@/lib/utils";
 import { formatWaitMinutes as formatWait } from "@/lib/wirex-recheck";
 import type {
@@ -94,6 +96,7 @@ export function WirexRecheckSection() {
 function WirexRecheckSettings({ config }: { config: WirexRecheckConfig }) {
   const update = useUpdateWirexRecheckConfig();
   const [edits, setEdits] = useState<UpdateWirexRecheckConfig>({});
+  const review = useSettingsReview();
   const saving = update.isPending;
   const hasChanges = Object.keys(edits).length > 0;
 
@@ -107,11 +110,19 @@ function WirexRecheckSettings({ config }: { config: WirexRecheckConfig }) {
     return settingFor(spec.name)?.effective ?? "";
   };
 
-  const save = () => {
+  const save = async () => {
     if (!hasChanges) {
       toast.info("Nothing to save.");
       return;
     }
+    const confirmed = await review({
+      title: "Waiting on Wirex",
+      changes: layeredSettingChanges(
+        config.settings,
+        ROWS.map(({ name, field }) => ({ name, value: edits[field] })),
+      ),
+    });
+    if (!confirmed) return;
     update.mutate(edits, {
       // The hook says whether it was saved, and warns of a missing audit
       // entry, even if this editor has unmounted by then.
@@ -215,7 +226,7 @@ function WirexRecheckSettings({ config }: { config: WirexRecheckConfig }) {
         ) : null}
         <button
           type="button"
-          onClick={save}
+          onClick={() => void save()}
           disabled={saving || !hasChanges}
           className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
