@@ -463,7 +463,19 @@ export default function AiApiSettingsEditor() {
   const saved = data?.data;
   const draft = edits ?? (saved ? toDraft(saved) : null);
   const base = editBase ?? (saved ? toDraft(saved) : null);
-  const parsed = draft && base ? parseDraft(draft, base) : null;
+  // It can stop loading halfway through an edit of it, which then has to wait:
+  // left out of a save, the edit would be gone while the page says "saved".
+  const bonusUnreadable = !!saved?.firstTopUpBonusUnreadable;
+  const bonusEditWaits =
+    bonusUnreadable &&
+    JSON.stringify(draft?.firstTopUpBonus) !== JSON.stringify(base?.firstTopUpBonus);
+  let parsed = draft && base ? parseDraft(draft, base) : null;
+  if (bonusEditWaits) {
+    parsed = {
+      error:
+        "Your first top-up bonus change can't be saved until the bonus loads again. Try again, or discard your changes.",
+    };
+  }
   const isDirty = !!edits && !!base && JSON.stringify(edits) !== JSON.stringify(base);
 
   const setDraft = (next: Draft | null) => {
@@ -789,7 +801,17 @@ export default function AiApiSettingsEditor() {
         </Field>
       </div>
 
-      {draft.firstTopUpBonus ? (
+      {bonusUnreadable ? (
+        <div className="flex items-center justify-between gap-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <span>
+            The first top-up bonus couldn&apos;t be loaded, so it can&apos;t be
+            changed right now.
+          </span>
+          <Button variant="outline" size="sm" onClick={() => void refetch()}>
+            Try again
+          </Button>
+        </div>
+      ) : draft.firstTopUpBonus ? (
         <div className="space-y-4 rounded-md border border-gray-200 px-4 py-3">
           <div className="flex items-center justify-between gap-4">
             <div>
@@ -829,11 +851,6 @@ export default function AiApiSettingsEditor() {
               />
             </Field>
           </div>
-        </div>
-      ) : saved.firstTopUpBonusUnreadable ? (
-        <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-          The first top-up bonus couldn&apos;t be loaded, so it can&apos;t be
-          changed right now. Reload the page to try again.
         </div>
       ) : null}
 
