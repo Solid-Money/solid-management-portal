@@ -350,6 +350,13 @@ export interface AiApiTierCashback {
   monthlyCapUsd: number;
 }
 
+/** The one-time bonus on an account's first top-up of `minimumUsd` or more. */
+export interface AiApiFirstTopUpBonus {
+  enabled: boolean;
+  bonusUsd: number;
+  minimumUsd: number;
+}
+
 export interface AiApiSettings {
   enabled: boolean;
   /** Core, Prime and Ultra, in that order. */
@@ -371,6 +378,10 @@ export interface AiApiSettings {
    * a markup on every such model.
    */
   defaultMarkup?: number;
+  /** Absent from an older API, which has no such bonus, and while it can't be read. */
+  firstTopUpBonus?: AiApiFirstTopUpBonus;
+  /** The bonus is missing because reading it failed just now. */
+  firstTopUpBonusUnreadable?: boolean;
   /** As saved, with their fixed prices; what users pay now is in `autoPrices`. */
   models: AiApiModelConfig[];
   /** What the pricing pass last read from AntSeed, by model id. Absent from an older API. */
@@ -399,6 +410,8 @@ export interface AiApiSettingsPatch {
   maxUnpaidUsd?: number;
   balanceHeadroomUsd?: number;
   defaultMarkup?: number;
+  /** Always sent whole. */
+  firstTopUpBonus?: AiApiFirstTopUpBonus;
   models?: AiApiModelConfig[];
 }
 
