@@ -27,8 +27,10 @@ import {
   lowestNetAtReference,
   modelSaveEffects,
   netMultiple,
+  parseFirstTopUpBonus,
   priceMultiple,
   sameUpstream,
+  type FirstTopUpBonusDraft,
 } from "@/lib/ai-api";
 import { fromPercentInput, toPercentInput } from "@/lib/cashback-percentage";
 import { formatDateTime } from "@/lib/utils";
@@ -104,6 +106,8 @@ interface Draft {
   balanceHeadroomUsd: string;
   /** Blank only when the API has no default markup (an older one). */
   defaultMarkup: string;
+  /** Null when the API has no such bonus (an older one). */
+  firstTopUpBonus: FirstTopUpBonusDraft | null;
   models: ModelDraft[];
 }
 
@@ -123,6 +127,13 @@ const toDraft = (settings: AiApiSettings): Draft => ({
   maxUnpaidUsd: String(settings.maxUnpaidUsd),
   balanceHeadroomUsd: String(settings.balanceHeadroomUsd),
   defaultMarkup: priceText(settings.defaultMarkup),
+  firstTopUpBonus: settings.firstTopUpBonus
+    ? {
+        enabled: settings.firstTopUpBonus.enabled,
+        bonusUsd: String(settings.firstTopUpBonus.bonusUsd),
+        minimumUsd: String(settings.firstTopUpBonus.minimumUsd),
+      }
+    : null,
   models: settings.models.map((model) => ({
     id: model.id,
     name: model.name,
@@ -302,6 +313,8 @@ function parseDraft(
   if (Number.isNaN(balanceHeadroom) || balanceHeadroom < 0 || balanceHeadroom > 100) {
     return { error: "Wallet headroom must be $0 to $100." };
   }
+  const bonus = draft.firstTopUpBonus ? parseFirstTopUpBonus(draft.firstTopUpBonus) : null;
+  if (bonus && "error" in bonus) return bonus;
   // Only an API that reports a default markup takes one, and lets a row
   // priced from AntSeed go without its own.
   const followsDefault = base.defaultMarkup.trim() !== "";
@@ -388,6 +401,7 @@ function parseDraft(
       ...(followsDefault && defaultMarkup !== null && changed("defaultMarkup")
         ? { defaultMarkup }
         : {}),
+      ...(bonus && changed("firstTopUpBonus") ? { firstTopUpBonus: bonus.bonus } : {}),
       // The table is saved whole: two admins editing it at once is still last
       // save wins, but an edit elsewhere no longer replaces it.
       ...(changed("models") ? { models } : {}),
@@ -538,6 +552,20 @@ export default function AiApiSettingsEditor() {
         ),
     )
     .map((before) => before.id.trim());
+
+  // For the save confirmation, when this edit changes the bonus.
+  const bonusPatch =
+    parsed && "patch" in parsed ? (parsed.patch.firstTopUpBonus ?? null) : null;
+  let bonusChange = "";
+  if (bonusPatch?.enabled) {
+    bonusChange = `New accounts get $${bonusPatch.bonusUsd} extra on their first top-up of $${bonusPatch.minimumUsd} or more, once each. `;
+  } else if (bonusPatch && saved.firstTopUpBonus?.enabled) {
+    bonusChange = "The first top-up bonus stops within 5 minutes. Bonuses already given stay. ";
+  }
+  const updateBonus = (patch: Partial<FirstTopUpBonusDraft>) => {
+    if (!draft.firstTopUpBonus) return;
+    setDraft({ ...draft, firstTopUpBonus: { ...draft.firstTopUpBonus, ...patch } });
+  };
 
   const updateTier = (index: number, patch: Partial<TierDraft>) =>
     setDraft({
@@ -751,6 +779,49 @@ export default function AiApiSettingsEditor() {
           />
         </Field>
       </div>
+
+      {draft.firstTopUpBonus ? (
+        <div className="space-y-4 rounded-md border border-gray-200 px-4 py-3">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <h3 className="text-sm font-semibold text-gray-900">First top-up bonus</h3>
+              <p className="text-xs text-gray-500">
+                Extra AI credit for an account&apos;s first top-up of the amount
+                below or more. Once per email login, by card, crypto or Solid
+                balance. A refund that takes the top-up under that amount takes
+                the bonus back.
+              </p>
+            </div>
+            <Switch
+              aria-label="First top-up bonus on"
+              checked={draft.firstTopUpBonus.enabled}
+              disabled={disabled}
+              onCheckedChange={(enabled) => updateBonus({ enabled })}
+            />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Bonus (USD)" hint="Added on top of what the user pays.">
+              <Input
+                inputMode="decimal"
+                value={draft.firstTopUpBonus.bonusUsd}
+                disabled={disabled}
+                onChange={(e) => updateBonus({ bonusUsd: e.target.value })}
+              />
+            </Field>
+            <Field
+              label="Top-up needed (USD)"
+              hint="The least a top-up must be to get it. Card top-ups are $10, $25, $50 or $100."
+            >
+              <Input
+                inputMode="decimal"
+                value={draft.firstTopUpBonus.minimumUsd}
+                disabled={disabled}
+                onChange={(e) => updateBonus({ minimumUsd: e.target.value })}
+              />
+            </Field>
+          </div>
+        </div>
+      ) : null}
 
       <div className="space-y-2">
         <div>
@@ -1430,7 +1501,7 @@ export default function AiApiSettingsEditor() {
                         : markupsCleared.join(", ")
                     } drop${markupsCleared.length === 1 ? "s its" : " their"} own markup and follow${markupsCleared.length === 1 ? "s" : ""} the default${defaultMarkup !== null ? ` (${defaultMarkup}×)` : ""}. `
                   : ""
-              }New prices apply to requests made after the change. What has already been used keeps the price it was metered at.${
+              }${bonusChange}New prices apply to requests made after the change. What has already been used keeps the price it was metered at.${
                 anyAuto
                   ? " Models priced from AntSeed are repriced as soon as this is saved."
                   : ""

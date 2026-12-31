@@ -4,6 +4,7 @@ import type {
   AiApiCashbackStatus,
   AiApiChargeFailure,
   AiApiChargeStatus,
+  AiApiFirstTopUpBonus,
   AiApiKeyStatus,
   AiApiModelPriceState,
   AiApiPauseReason,
@@ -20,6 +21,34 @@ export function formatKeyCampaign(key: Pick<AiApiAdminKey, "googleAdsCampaignId"
     ? `First success ${formatDateTime(key.firstUsedAt)}`
     : "No successful request yet";
   return `Google Ads ${key.googleAdsCampaignId} · ${status}`;
+}
+
+/** The first top-up bonus as it is typed. */
+export interface FirstTopUpBonusDraft {
+  enabled: boolean;
+  bonusUsd: string;
+  minimumUsd: string;
+}
+
+/** Dollars and cents typed in, or null when it isn't that. */
+const dollarsAndCents = (text: string): number | null =>
+  /^\d+(\.\d{1,2})?$/.test(text.trim()) ? Number(text) : null;
+
+/** The bonus as the API takes it, or what is wrong with it. Same bounds as the backend's. */
+export function parseFirstTopUpBonus(
+  draft: FirstTopUpBonusDraft,
+): { bonus: AiApiFirstTopUpBonus } | { error: string } {
+  const minimumUsd = dollarsAndCents(draft.minimumUsd);
+  if (minimumUsd === null || minimumUsd < 1 || minimumUsd > 100) {
+    return { error: "The top-up needed for the bonus must be $1 to $100." };
+  }
+  const bonusUsd = dollarsAndCents(draft.bonusUsd);
+  if (bonusUsd === null || bonusUsd <= 0 || bonusUsd > minimumUsd) {
+    return {
+      error: "The bonus must be more than $0, and no more than the top-up needed for it.",
+    };
+  }
+  return { bonus: { enabled: draft.enabled, bonusUsd, minimumUsd } };
 }
 
 type BadgeVariant = "success" | "warning" | "danger" | "info" | "muted";

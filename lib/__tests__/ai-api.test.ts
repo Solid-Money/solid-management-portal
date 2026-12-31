@@ -13,9 +13,34 @@ import {
   modelSaveEffects,
   NEAR_LIMIT_PERCENT,
   netMultiple,
+  parseFirstTopUpBonus,
   sameUpstream,
   usedPercent,
 } from "@/lib/ai-api";
+
+describe("first top-up bonus", () => {
+  const draft = { enabled: true, bonusUsd: "5", minimumUsd: "25" };
+
+  it("reads what was typed", () => {
+    expect(parseFirstTopUpBonus({ ...draft, bonusUsd: " 7.50 " })).toEqual({
+      bonus: { enabled: true, bonusUsd: 7.5, minimumUsd: 25 },
+    });
+  });
+
+  it.each([
+    { minimumUsd: "" },
+    { minimumUsd: "0" },
+    { minimumUsd: "101" },
+    { bonusUsd: "" },
+    { bonusUsd: "0" },
+    { bonusUsd: "-5" },
+    { bonusUsd: "5.005" },
+    { bonusUsd: "1e1" },
+    { bonusUsd: "26" },
+  ])("refuses %j", (change) => {
+    expect(parseFirstTopUpBonus({ ...draft, ...change })).toHaveProperty("error");
+  });
+});
 
 describe("AI API formatting", () => {
   it("only labels keys attributed to a campaign and distinguishes confirmed use", () => {
