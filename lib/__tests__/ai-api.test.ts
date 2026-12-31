@@ -38,7 +38,10 @@ describe("first top-up bonus", () => {
     { bonusUsd: "1e1" },
     { bonusUsd: "26" },
   ])("refuses %j", (change) => {
-    expect(parseFirstTopUpBonus({ ...draft, ...change })).toHaveProperty("error");
+    expect(parseFirstTopUpBonus({ ...draft, ...change })).toEqual({
+      error: expect.any(String),
+      field: Object.keys(change)[0],
+    });
   });
 });
 

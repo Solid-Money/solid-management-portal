@@ -461,8 +461,14 @@ export default function AiApiSettingsEditor() {
   const catalog = useAiApiUpstreamModels(showRates);
 
   const saved = data?.data;
-  const draft = edits ?? (saved ? toDraft(saved) : null);
-  const base = editBase ?? (saved ? toDraft(saved) : null);
+  const fresh = saved ? toDraft(saved) : null;
+  // Editing can begin while the bonus can't be loaded: it joins in once it is.
+  const withBonus = (kept: Draft | null) =>
+    kept && fresh && !kept.firstTopUpBonus
+      ? { ...kept, firstTopUpBonus: fresh.firstTopUpBonus }
+      : kept;
+  const draft = withBonus(edits) ?? fresh;
+  const base = withBonus(editBase) ?? fresh;
   // It can stop loading halfway through an edit of it, which then has to wait:
   // left out of a save, the edit would be gone while the page says "saved".
   const bonusUnreadable = !!saved?.firstTopUpBonusUnreadable;
@@ -476,11 +482,11 @@ export default function AiApiSettingsEditor() {
         "Your first top-up bonus change can't be saved until the bonus loads again. Try again, or discard your changes.",
     };
   }
-  const isDirty = !!edits && !!base && JSON.stringify(edits) !== JSON.stringify(base);
+  const isDirty = !!edits && !!base && JSON.stringify(draft) !== JSON.stringify(base);
 
   const setDraft = (next: Draft | null) => {
-    if (next && !edits && saved) setEditBase(toDraft(saved));
-    if (!next) setEditBase(null);
+    // The one this edit was made on, with a bonus that joined in since.
+    setEditBase(next && base);
     setEdits(next);
   };
 
@@ -583,6 +589,14 @@ export default function AiApiSettingsEditor() {
       bonusChange += `Once turned on, the first top-up bonus will be $${bonusPatch.bonusUsd} on $${bonusPatch.minimumUsd} or more. `;
     }
   }
+  const bonusParsed = draft.firstTopUpBonus ? parseFirstTopUpBonus(draft.firstTopUpBonus) : null;
+  const bonusError = bonusParsed && "error" in bonusParsed ? bonusParsed : null;
+  const bonusInputProps = (field: "bonusUsd" | "minimumUsd") => ({
+    "aria-required": true,
+    ...(bonusError?.field === field
+      ? { "aria-invalid": true, "aria-describedby": "first-top-up-bonus-error" }
+      : {}),
+  });
   const updateBonus = (patch: Partial<FirstTopUpBonusDraft>) => {
     if (!draft.firstTopUpBonus) return;
     setDraft({ ...draft, firstTopUpBonus: { ...draft.firstTopUpBonus, ...patch } });
@@ -834,6 +848,7 @@ export default function AiApiSettingsEditor() {
             <Field label="Bonus (USD)" hint="Added on top of what the user pays.">
               <Input
                 inputMode="decimal"
+                {...bonusInputProps("bonusUsd")}
                 value={draft.firstTopUpBonus.bonusUsd}
                 disabled={disabled}
                 onChange={(e) => updateBonus({ bonusUsd: e.target.value })}
@@ -845,12 +860,18 @@ export default function AiApiSettingsEditor() {
             >
               <Input
                 inputMode="decimal"
+                {...bonusInputProps("minimumUsd")}
                 value={draft.firstTopUpBonus.minimumUsd}
                 disabled={disabled}
                 onChange={(e) => updateBonus({ minimumUsd: e.target.value })}
               />
             </Field>
           </div>
+          {bonusError ? (
+            <p id="first-top-up-bonus-error" className="text-sm text-red-600">
+              {bonusError.error}
+            </p>
+          ) : null}
         </div>
       ) : null}
 

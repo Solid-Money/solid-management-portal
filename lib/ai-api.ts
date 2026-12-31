@@ -37,15 +37,19 @@ const dollarsAndCents = (text: string): number | null =>
 /** The bonus as the API takes it, or what is wrong with it. Same bounds as the backend's. */
 export function parseFirstTopUpBonus(
   draft: FirstTopUpBonusDraft,
-): { bonus: AiApiFirstTopUpBonus } | { error: string } {
+): { bonus: AiApiFirstTopUpBonus } | { error: string; field: "bonusUsd" | "minimumUsd" } {
   const minimumUsd = dollarsAndCents(draft.minimumUsd);
   if (minimumUsd === null || minimumUsd < 1 || minimumUsd > 100) {
-    return { error: "The top-up needed for the bonus must be $1 to $100." };
+    return {
+      error: "The top-up needed for the bonus must be $1 to $100.",
+      field: "minimumUsd",
+    };
   }
   const bonusUsd = dollarsAndCents(draft.bonusUsd);
   if (bonusUsd === null || bonusUsd <= 0 || bonusUsd > minimumUsd) {
     return {
       error: "The bonus must be more than $0, and no more than the top-up needed for it.",
+      field: "bonusUsd",
     };
   }
   return { bonus: { enabled: draft.enabled, bonusUsd, minimumUsd } };
