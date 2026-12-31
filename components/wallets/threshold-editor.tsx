@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, Loader2, Pencil, RotateCcw, X } from "lucide-react";
 import { toast } from "sonner";
 
+import { useSettingsReview } from "@/components/settings-review/settings-review-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatAmount, setWalletThreshold } from "@/lib/wallets";
@@ -35,6 +36,7 @@ export default function ThresholdEditor({
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(full);
   const queryClient = useQueryClient();
+  const review = useSettingsReview();
 
   const save = useMutation({
     mutationFn: (next: { threshold?: string; reset?: boolean }) =>
@@ -77,11 +79,21 @@ export default function ThresholdEditor({
     );
   }
 
+  const confirmed = (to: string) =>
+    review({
+      title: `${symbol} full amount`,
+      changes: [{ label: `${symbol} on ${walletName}`, from: full, to }],
+    });
+
   // Enter and the Save button share these guards.
-  const submit = () => {
+  const submit = async () => {
     const threshold = value.trim();
     if (threshold === "" || save.isPending) return;
-    save.mutate({ threshold });
+    if (await confirmed(threshold)) save.mutate({ threshold });
+  };
+
+  const reset = async () => {
+    if (await confirmed("the default")) save.mutate({ reset: true });
   };
 
   return (
@@ -95,7 +107,7 @@ export default function ThresholdEditor({
         inputMode="decimal"
         onChange={(event) => setValue(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter") submit();
+          if (event.key === "Enter") void submit();
           if (event.key === "Escape") setEditing(false);
         }}
         className="h-7 w-28 text-xs"
@@ -105,7 +117,7 @@ export default function ThresholdEditor({
         type="button"
         variant="ghost"
         size="icon-xs"
-        onClick={submit}
+        onClick={() => void submit()}
         disabled={save.isPending || value.trim() === ""}
         aria-label="Save"
       >
@@ -116,7 +128,7 @@ export default function ThresholdEditor({
           type="button"
           variant="ghost"
           size="icon-xs"
-          onClick={() => save.mutate({ reset: true })}
+          onClick={() => void reset()}
           disabled={save.isPending}
           aria-label="Reset to the default"
           title="Reset to the default"

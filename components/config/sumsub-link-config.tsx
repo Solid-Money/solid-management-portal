@@ -7,12 +7,14 @@ import { toast } from "sonner";
 
 import { FallbackNote, SourceBadge } from "@/components/config/rain-rtf-config";
 import LinkSumsubCheckDialog from "@/components/user/link-sumsub-check-dialog";
+import { useSettingsReview } from "@/components/settings-review/settings-review-provider";
 import { Badge } from "@/components/ui/badge";
 import {
   useSumsubLinkConfig,
   useUpdateSumsubLinkConfig,
 } from "@/hooks/use-general-config";
 import { describeApiError } from "@/lib/api";
+import { layeredSettingChanges } from "@/lib/setting-changes";
 import { formatDateTime } from "@/lib/utils";
 import type {
   SumsubLinkConfig,
@@ -107,6 +109,7 @@ export function SumsubLinkSection() {
 function SumsubLinkSettings({ config }: { config: SumsubLinkConfig }) {
   const update = useUpdateSumsubLinkConfig();
   const [edits, setEdits] = useState<UpdateSumsubLinkConfig>({});
+  const review = useSettingsReview();
   const saving = update.isPending;
   const hasChanges = Object.keys(edits).length > 0;
 
@@ -136,11 +139,19 @@ function SumsubLinkSettings({ config }: { config: SumsubLinkConfig }) {
     return settingFor(SETTING.POA_MAX_AGE_DAYS)?.effective ?? "";
   };
 
-  const save = () => {
+  const save = async () => {
     if (!hasChanges) {
       toast.info("Nothing to save.");
       return;
     }
+    const confirmed = await review({
+      title: "Existing Sumsub checks",
+      changes: layeredSettingChanges(
+        config.settings,
+        ROWS.map(({ name, field }) => ({ name, value: edits[field] })),
+      ),
+    });
+    if (!confirmed) return;
     update.mutate(edits, {
       onSuccess: () => {
         setEdits({});
@@ -302,7 +313,7 @@ function SumsubLinkSettings({ config }: { config: SumsubLinkConfig }) {
         ) : null}
         <button
           type="button"
-          onClick={save}
+          onClick={() => void save()}
           disabled={saving || !hasChanges}
           className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
         >

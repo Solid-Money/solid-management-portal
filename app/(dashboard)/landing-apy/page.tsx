@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useSettingsReview } from "@/components/settings-review/settings-review-provider";
 import api from "@/lib/api";
+import { settingChanges } from "@/lib/setting-changes";
 import { Save, RefreshCw, TrendingUp } from "lucide-react";
 import { toast } from "sonner";
 
@@ -31,6 +33,15 @@ const WINDOWS: { key: ApyWindow; label: string }[] = [
   { key: "fifteenDay", label: "15-day" },
   { key: "thirtyDay", label: "30-day" },
 ];
+
+/** The page's own words for each stored field, for the review before a save. */
+const FIELD_LABELS: Record<string, string> = {
+  overrideEnabled: "Override the auto-computed APY",
+  apy: "APY value",
+  apys: "Advanced values",
+  ...Object.fromEntries(ASSETS.map(({ key, label }) => [key, label])),
+  ...Object.fromEntries(WINDOWS.map(({ key, label }) => [key, label])),
+};
 
 const emptyWindows = (): ApyWindows => ({
   allTime: 0,
@@ -97,6 +108,7 @@ function ApyInput({
 }
 
 export default function LandingApyPage() {
+  const review = useSettingsReview();
   const [config, setConfig] = useState<LandingApyConfig | null>(null);
   const [originalConfig, setOriginalConfig] = useState<LandingApyConfig | null>(
     null,
@@ -171,6 +183,17 @@ export default function LandingApyPage() {
         return;
       }
     }
+
+    const confirmed = await review({
+      title: "Landing page APY",
+      changes: settingChanges(originalConfig, config, {
+        labels: FIELD_LABELS,
+        format: (_path, value) =>
+          typeof value === "number" ? `${value}%` : undefined,
+      }),
+      note: "Shown to everyone who opens solid.xyz.",
+    });
+    if (!confirmed) return;
 
     try {
       setSaving(true);
