@@ -1472,7 +1472,7 @@ export default function AiApiSettingsEditor() {
         title={turningOff ? "Turn the AI API off?" : "Save AI API settings?"}
         message={
           turningOff
-            ? "Every user's keys stop working within 5 minutes and no new keys can be made. Usage already made is still charged and its cashback still paid."
+            ? `Every user's keys stop working within 5 minutes and no new keys can be made. Usage already made is still charged and its cashback still paid. ${bonusChange}`.trim()
             : `${
                 modelsOff.length
                   ? `Requests for ${modelsOff.join(", ")} are refused within 5 minutes. `
