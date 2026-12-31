@@ -15,8 +15,6 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const { user, loading } = useAuth();
-  // Card transaction views update as Rain and Wirex report changes.
-  useLiveCardTransactions(!!user);
 
   if (loading) {
     return (
@@ -29,6 +27,17 @@ export default function DashboardLayout({
   if (!user) {
     return null; // Will be redirected by AuthProvider
   }
+
+  // Keyed by the admin: signing in over an open session swaps the account with
+  // no signed-out moment, and AuthProvider emptying the query cache doesn't
+  // reach the queries already on screen. Mounting everything again does, and
+  // it takes the last admin's drafts, open dialogs and live connection with it.
+  return <SignedInPortal key={user.uid}>{children}</SignedInPortal>;
+}
+
+function SignedInPortal({ children }: { children: React.ReactNode }) {
+  // Card transaction views update as Rain and Wirex report changes.
+  useLiveCardTransactions(true);
 
   return (
     <CommandPaletteProvider>

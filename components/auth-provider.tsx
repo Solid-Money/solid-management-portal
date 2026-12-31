@@ -160,6 +160,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           console.log('[AuthProvider] User domain is valid, setting user');
           // Signing in over an open session reports the new account without
           // a signed-out moment in between, so the clear below never runs.
+          // The dashboard layout remounts what is on screen for the new uid.
           if (cachedForUid.current !== firebaseUser.uid) {
             if (cachedForUid.current) queryClientRef.current.clear();
             cachedForUid.current = firebaseUser.uid;
