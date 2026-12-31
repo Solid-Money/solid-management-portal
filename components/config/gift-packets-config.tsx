@@ -129,7 +129,7 @@ export default function GiftPacketsConfigSection({
               label="Gifts Enabled"
               value={gift.enabled}
               onChange={(v) => updateConfig("giftPackets", "enabled", v)}
-              tooltip="Off hides Send a gift in the app. Gifts already sent can still be claimed or taken back: the money is in the escrow, not with us."
+              tooltip="Off hides Send a gift in the app. On shows it to the internal team only (Config → Internal Team) until GIFTS_COHORT_ONLY is set to false on the backend. Gifts already sent can still be claimed or taken back: the money is in the escrow, not with us."
             />
             <ToggleField
               label="Bonus Enabled"
