@@ -55,7 +55,11 @@ const DAILY_SERIES: {
   { key: "setupFileReads", label: "Setup file reads", color: "var(--chart-1)" },
   { key: "signInsStarted", label: "Sign-ins started", color: "var(--chart-2)" },
   { key: "keysClaimed", label: "Keys claimed", color: "var(--chart-3)" },
-  { key: "connectorsConnected", label: "Connectors connected", color: "var(--chart-4)" },
+  {
+    key: "connectorsConnected",
+    label: "Connectors connected",
+    color: "var(--chart-4)",
+  },
 ];
 
 const count = (value: number) => formatNumber(value, 0, 0);
@@ -110,29 +114,40 @@ export default function AiApiAgentOnboardingStats() {
         <div className="flex justify-center py-8">
           <Loader2 className="h-6 w-6 animate-spin text-indigo-600" />
         </div>
-      ) : isError && !stats ? (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
-        >
-          <span>Agent onboarding results could not be loaded.</span>
-          <button
-            type="button"
-            onClick={() => void refetch()}
-            disabled={isFetching}
-            className="inline-flex items-center gap-2 rounded-md border border-red-300 bg-white px-3 py-1 text-sm font-medium text-red-800 hover:bg-red-100 disabled:opacity-50 cursor-pointer"
-          >
-            {isFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            Retry
-          </button>
+      ) : (
+        <div className="space-y-4">
+          {isError ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+            >
+              <span>
+                {stats
+                  ? "Agent onboarding results could not be refreshed. The results below may be out of date."
+                  : "Agent onboarding results could not be loaded."}
+              </span>
+              <button
+                type="button"
+                onClick={() => void refetch()}
+                disabled={isFetching}
+                className="inline-flex items-center gap-2 rounded-md border border-red-300 bg-white px-3 py-1 text-sm font-medium text-red-800 hover:bg-red-100 disabled:opacity-50 cursor-pointer"
+              >
+                {isFetching ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : null}
+                Retry
+              </button>
+            </div>
+          ) : null}
+          {stats ? (
+            <div className={cn("space-y-5", isFetching && "opacity-60")}>
+              <Totals stats={stats} />
+              <ByAgent stats={stats} />
+              <Daily daily={stats.daily} />
+            </div>
+          ) : null}
         </div>
-      ) : stats ? (
-        <div className={cn("space-y-5", isFetching && "opacity-60")}>
-          <Totals stats={stats} />
-          <ByAgent stats={stats} />
-          <Daily daily={stats.daily} />
-        </div>
-      ) : null}
+      )}
     </div>
   );
 }
@@ -153,7 +168,10 @@ function Totals({ stats }: { stats: AiApiAgentOnboardingStats }) {
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
       {AGENT_STATS_COLUMNS.map(({ key, label }) => (
-        <div key={key} className="rounded-lg border border-gray-200 bg-white p-3">
+        <div
+          key={key}
+          className="rounded-lg border border-gray-200 bg-white p-3"
+        >
           <div className="text-xs text-gray-500">{label}</div>
           <div className="mt-1 text-xl font-semibold text-gray-900">
             {formatAgentStat(key, totals[key])}
