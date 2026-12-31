@@ -830,6 +830,11 @@ export default function AiApiSettingsEditor() {
             </Field>
           </div>
         </div>
+      ) : saved.firstTopUpBonusUnreadable ? (
+        <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          The first top-up bonus couldn&apos;t be loaded, so it can&apos;t be
+          changed right now. Reload the page to try again.
+        </div>
       ) : null}
 
       <div className="space-y-2">
