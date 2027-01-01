@@ -136,6 +136,13 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: ShieldAlert,
       },
       {
+        href: "/support/privacy-requests",
+        label: "Privacy requests",
+        description:
+          "GDPR erasure and data-copy requests: deadlines, checks, preview and approve",
+        icon: ShieldCheck,
+      },
+      {
         href: "/support/articles",
         label: "Help Center",
         description: "Articles on support.solid.xyz, in the app and behind Solid AI",

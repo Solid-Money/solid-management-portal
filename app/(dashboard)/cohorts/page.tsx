@@ -21,8 +21,23 @@ import {
   CohortGroup,
   CohortSnapshot,
 } from "@/types";
+import type { BrevoListPurpose } from "@/types/brevo-sync";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { BrevoListSyncCard } from "@/components/cohorts/brevo-list-sync-card";
+import {
+  BREVO_EXCLUSION_LABELS,
+  BREVO_PURPOSE_LABELS,
+  totalExcluded,
+} from "@/lib/brevo-sync";
 import {
   Collapsible,
   CollapsibleContent,
@@ -33,14 +48,18 @@ import { cn } from "@/lib/utils";
 /** Order the sections are rendered in; inactive always last. */
 const GROUP_ORDER: CohortGroup[] = ["general", "rain", "wirex", "inactive"];
 
-function downloadCsv(emails: string[], cohortName: string) {
+function downloadCsv(
+  emails: string[],
+  cohortName: string,
+  purpose: BrevoListPurpose,
+) {
   const csvContent = "email\n" + emails.join("\n");
   const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
 
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${cohortName.toLowerCase().replace(/\s+/g, "_")}_emails.csv`;
+  link.download = `${cohortName.toLowerCase().replace(/\s+/g, "_")}_${purpose}_emails.csv`;
   link.click();
 
   URL.revokeObjectURL(url);
@@ -65,7 +84,7 @@ function CohortTable({
 }: {
   cohorts: CohortSnapshot[];
   exportingCohortId: string | null;
-  onExport: (cohort: CohortSnapshot) => void;
+  onExport: (cohort: CohortSnapshot, purpose: BrevoListPurpose) => void;
 }) {
   return (
     <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
@@ -107,20 +126,42 @@ function CohortTable({
                 </Badge>
               </td>
               <td className="px-6 py-4 text-right">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onExport(cohort)}
-                  disabled={exportingCohortId === cohort.cohortId}
-                  className="cursor-pointer text-indigo-600 hover:bg-indigo-50 hover:text-indigo-700"
-                >
-                  {exportingCohortId === cohort.cohortId ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Download className="h-4 w-4" />
-                  )}
-                  Export Emails
-                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={exportingCohortId === cohort.cohortId}
+                      className="cursor-pointer text-indigo-600 hover:bg-indigo-50 hover:text-indigo-700"
+                    >
+                      {exportingCohortId === cohort.cohortId ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Download className="h-4 w-4" />
+                      )}
+                      Export Emails
+                      <ChevronDown className="h-3 w-3" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-72">
+                    <DropdownMenuLabel>What is the email for?</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    {(["marketing", "service"] as const).map((purpose) => (
+                      <DropdownMenuItem
+                        key={purpose}
+                        onSelect={() => onExport(cohort, purpose)}
+                        className="flex-col items-start gap-0.5"
+                      >
+                        <span className="font-medium">
+                          {BREVO_PURPOSE_LABELS[purpose].label}
+                        </span>
+                        <span className="text-xs text-gray-500">
+                          {BREVO_PURPOSE_LABELS[purpose].description}
+                        </span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </td>
             </tr>
           ))}
@@ -144,7 +185,7 @@ function CohortSection({
   group: CohortGroup;
   cohorts: CohortSnapshot[];
   exportingCohortId: string | null;
-  onExport: (cohort: CohortSnapshot) => void;
+  onExport: (cohort: CohortSnapshot, purpose: BrevoListPurpose) => void;
 }) {
   const isInactive = group === "inactive";
   const [open, setOpen] = useState(!isInactive);
@@ -226,22 +267,43 @@ export default function CohortsPage() {
     );
   }, [cohorts]);
 
-  const handleExport = async (cohort: CohortSnapshot) => {
+  const handleExport = async (
+    cohort: CohortSnapshot,
+    purpose: BrevoListPurpose,
+  ) => {
     try {
       setExportingCohortId(cohort.cohortId);
-      const response = await getCohortEmails(cohort.cohortId);
-      const { emails, cohortName } = response.data;
+      const response = await getCohortEmails(cohort.cohortId, purpose);
+      const { emails, cohortName, excluded } = response.data;
+      const leftOut = totalExcluded(excluded);
+      const leftOutDetail =
+        leftOut > 0
+          ? `Left out: ${(
+              Object.keys(excluded) as (keyof typeof excluded)[]
+            )
+              .filter((reason) => excluded[reason] > 0)
+              .map(
+                (reason) =>
+                  `${BREVO_EXCLUSION_LABELS[reason].toLowerCase()} ${excluded[reason].toLocaleString("en-US")}`,
+              )
+              .join(", ")}`
+          : undefined;
 
       if (emails.length === 0) {
-        toast.error("No emails found for this cohort");
+        toast.error(`No one in "${cohortName}" can get a ${purpose} email`, {
+          description: leftOutDetail,
+        });
         return;
       }
 
-      downloadCsv(emails, cohortName);
-      toast.success(`Exported ${emails.length} emails from "${cohortName}"`);
+      downloadCsv(emails, cohortName, purpose);
+      toast.success(
+        `Exported ${emails.length.toLocaleString("en-US")} ${purpose} emails from "${cohortName}"`,
+        { description: leftOutDetail },
+      );
     } catch (error) {
+      // The API client already showed what went wrong.
       console.error("Failed to export emails:", error);
-      toast.error("Failed to export emails");
     } finally {
       setExportingCohortId(null);
     }
@@ -277,7 +339,7 @@ export default function CohortsPage() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Cohorts</h1>
           <p className="mt-1 text-sm text-gray-500">
-            View user cohorts and export email addresses
+            View user cohorts, export email addresses and sync them to Brevo
             {formattedDate && (
               <span className="ml-2 text-gray-400">
                 • Snapshot from {formattedDate}
@@ -337,6 +399,8 @@ export default function CohortsPage() {
           </p>
         </div>
       )}
+
+      {user && <BrevoListSyncCard />}
     </div>
   );
 }

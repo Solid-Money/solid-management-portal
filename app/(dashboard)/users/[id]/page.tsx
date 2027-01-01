@@ -49,6 +49,7 @@ import UserSavingsCard from "@/components/user/user-savings-card";
 import UserTierMembershipCard from "@/components/user/user-tier-membership-card";
 import UserTierBalanceCard from "@/components/user/user-tier-balance-card";
 import UserTierTrialCard from "@/components/user/user-tier-trial-card";
+import UserPrivacyRequestsCard from "@/components/privacy-requests/user-privacy-requests-card";
 import { Badge } from "@/components/ui/badge";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -494,6 +495,9 @@ export default function UserDetailPage({
           </SectionAnchor>
           <SectionAnchor id="user-support">
             <UserSupportCard userId={id} userLabel={user?.username || undefined} email={user?.email} />
+          </SectionAnchor>
+          <SectionAnchor id="user-privacy-requests">
+            <UserPrivacyRequestsCard userId={id} />
           </SectionAnchor>
           <SectionAnchor id="user-audit-log">
             <UserAuditLogCard userId={id} />

@@ -270,6 +270,14 @@ const TREASURY_ENTRIES: SearchEntry[] = [
     description: "Offer on or off, price, launch, refund deadline, email template, testers",
     keywords: ["business", "pre-order", "price", "launch", "testers", "brevo"],
   }),
+  section("/support/privacy-requests#privacy-request-list", "Privacy requests", "Support › Privacy requests", ShieldCheck, {
+    description: "Customers' requests to erase their data or get a copy, with deadlines",
+    keywords: ["gdpr", "erasure", "delete data", "right to be forgotten", "data copy", "access request", "dsar", "privacy"],
+  }),
+  section("/support/privacy-requests#privacy-settings", "Privacy request settings", "Support › Privacy requests", ShieldCheck, {
+    description: "Deadlines, operators, second approval, holds, erase or keep per data location",
+    keywords: ["gdpr", "erasure", "operators", "retention", "keep", "hold"],
+  }),
   section("/tier-refunds#open-refunds", "Refunds waiting for approval", "Treasury › Tier refunds", Undo2, {
     description: "Approve, send or reject refunds of paid memberships",
     keywords: ["refund", "prime", "ultra", "membership", "subscription", "approve"],
@@ -539,6 +547,7 @@ const USER_TARGETS: UserTarget[] = [
   { key: "errors", kind: "section", label: "Errors", tab: "support", anchor: "user-errors", icon: CircleAlert, keywords: ["ref", "failures", "error lookup"] },
   { key: "app-performance", kind: "section", label: "App performance", tab: "support", anchor: "user-app-performance", icon: Gauge, keywords: ["slow", "loading", "stuck loading", "skeleton", "balances not showing", "startup", "launch", "resume", "speed"] },
   { key: "support", kind: "section", label: "Support conversations", tab: "support", anchor: "user-support", icon: MessagesSquare, keywords: ["intercom", "chats", "tickets", "cases"] },
+  { key: "privacy-requests", kind: "section", label: "Privacy requests", tab: "support", anchor: "user-privacy-requests", icon: ShieldCheck, keywords: ["gdpr", "erasure", "delete data", "data copy", "right to be forgotten"] },
   { key: "audit", kind: "section", label: "Admin audit log", tab: "support", anchor: "user-audit-log", icon: FileClock, keywords: ["who changed", "admin actions", "history"] },
 
   { key: "freeze-card", kind: "action", label: "Freeze or unfreeze card", tab: "card", anchor: "user-card", icon: Snowflake, keywords: ["lock card", "block card"] },
